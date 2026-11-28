@@ -5,7 +5,7 @@
     :activeKey="activeSection"
     title="Panel Administrativo - Control Total"
     subtitle="Supervisión de finanzas, inventario y gestión completa de personal"
-    @navigate="activeSection = $event"
+    @navigate="handleNavigate"
     @toggle-theme="$emit('toggle-theme')"
     @logout="$emit('change-view', 'login')"
   >
@@ -374,6 +374,8 @@
 </template>
 
 <script setup>
+import { useRouter } from 'vue-router'
+import { LayoutDashboard,  ClipboardList } from 'lucide-vue-next'
 import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import {
   Users, Search, DollarSign, TrendingDown, Settings, Eye, Edit3, UserPlus, UserMinus, X,
@@ -385,16 +387,24 @@ import InventoryPanel from '../components/InventoryPanel.vue'
 import WorkersMetrics from '../components/WorkersMetrics.vue'
 import { getProducts, formatCOP } from '../data/productos'
 
+const handleNavigate = (key) => {
+  if (key === 'ordenes') {
+    router.push('/ordenes')
+    return
+  }
+  activeSection.value = key
+}
 defineProps({ isDarkMode: Boolean })
 defineEmits(['change-view', 'toggle-theme'])
 
 const navItems = [
+  { key: 'ordenes', label: 'Órdenes', icon: ClipboardList },
   { key: 'finanzas', label: 'Finanzas', icon: DollarSign },
   { key: 'inventario', label: 'Inventario', icon: Package },
   { key: 'trabajadores', label: 'Trabajadores', icon: Users }
 ]
 const activeSection = ref('finanzas') // Finanzas es la sección fija e inicial del Administrador
-
+const router = useRouter()
 const searchQuery = ref('')
 const activeMenuId = ref(null)
 const closeMenus = () => { activeMenuId.value = null }
