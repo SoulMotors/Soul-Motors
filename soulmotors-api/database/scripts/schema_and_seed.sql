@@ -509,6 +509,144 @@ AFTER INSERT OR UPDATE OR DELETE ON pieza
 FOR EACH ROW EXECUTE FUNCTION fn_audit_log_generico();
 
 
+-- ============================================================================
+-- SPRINT 3 - TAREA S3-T01 (SCRUM-29)
+-- Tablas: venta_mostrador, detalle_venta, pago y mov_caja
+-- ============================================================================
+
+-- 1. Tabla de Ventas de Mostrador
+CREATE TABLE IF NOT EXISTS venta_mostrador (
+    id BIGSERIAL PRIMARY KEY,
+    cliente_id BIGINT NULL,
+    vendedor_id BIGINT NOT NULL,
+    fecha_venta TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    total NUMERIC(12, 2) NOT NULL DEFAULT 0 CHECK (total >= 0),
+    estado VARCHAR(20) NOT NULL DEFAULT 'COMPLETADA'
+        CHECK (estado IN ('PENDIENTE', 'COMPLETADA', 'ANULADA')),
+    observaciones TEXT,
+    creado_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    actualizado_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_venta_cliente
+        FOREIGN KEY (cliente_id) REFERENCES cliente(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_venta_vendedor
+        FOREIGN KEY (vendedor_id) REFERENCES usuario(id) ON DELETE RESTRICT
+);
+
+-- 2. Tabla de Detalle de Venta de Mostrador
+CREATE TABLE IF NOT EXISTS detalle_venta (
+    id BIGSERIAL PRIMARY KEY,
+    venta_id BIGINT NOT NULL,
+    pieza_id BIGINT NOT NULL,
+    cantidad INT NOT NULL CHECK (cantidad > 0),
+    precio_unitario_historico NUMERIC(12, 2) NOT NULL CHECK (precio_unitario_historico >= 0),
+    subtotal NUMERIC(12, 2) NOT NULL CHECK (subtotal >= 0),
+    creado_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    actualizado_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_detalle_venta_cabecera
+        FOREIGN KEY (venta_id) REFERENCES venta_mostrador(id) ON DELETE CASCADE,
+    CONSTRAINT fk_detalle_venta_pieza
+        FOREIGN KEY (pieza_id) REFERENCES pieza(id) ON DELETE RESTRICT
+);
+
+-- 3. Tabla de Pagos (Orden de Trabajo o Venta de Mostrador)
+CREATE TABLE IF NOT EXISTS pago (
+    id BIGSERIAL PRIMARY KEY,
+    orden_id BIGINT NULL,
+    venta_id BIGINT NULL,
+    usuario_id BIGINT NOT NULL,
+    metodo_pago VARCHAR(30) NOT NULL
+        CHECK (metodo_pago IN ('EFECTIVO', 'TARJETA', 'TRANSFERENCIA', 'NEQUI', 'DAVIPLATA')),
+    monto NUMERIC(12, 2) NOT NULL CHECK (monto > 0),
+    referencia_comprobante VARCHAR(100),
+    fecha_pago TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    creado_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    actualizado_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_pago_orden
+        FOREIGN KEY (orden_id) REFERENCES orden_trabajo(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_pago_venta
+        FOREIGN KEY (venta_id) REFERENCES venta_mostrador(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_pago_usuario
+        FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE RESTRICT,
+    CONSTRAINT chk_pago_origen_exclusivo CHECK (
+        (orden_id IS NOT NULL AND venta_id IS NULL) OR
+        (orden_id IS NULL AND venta_id IS NOT NULL)
+    )
+);
+
+-- 4. Tabla de Movimientos de Caja (Arqueo e Ingresos/Egresos)
+CREATE TABLE IF NOT EXISTS mov_caja (
+    id BIGSERIAL PRIMARY KEY,
+    pago_id BIGINT NULL,
+    usuario_id BIGINT NOT NULL,
+    tipo_movimiento VARCHAR(20) NOT NULL
+        CHECK (tipo_movimiento IN ('INGRESO', 'EGRESO')),
+    concepto VARCHAR(150) NOT NULL,
+    metodo_pago VARCHAR(30) NOT NULL
+        CHECK (metodo_pago IN ('EFECTIVO', 'TARJETA', 'TRANSFERENCIA', 'NEQUI', 'DAVIPLATA')),
+    monto NUMERIC(12, 2) NOT NULL CHECK (monto > 0),
+    fecha_movimiento TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    creado_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    actualizado_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_mov_caja_pago
+        FOREIGN KEY (pago_id) REFERENCES pago(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_mov_caja_usuario
+        FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE RESTRICT
+);
+
+-- Índices para consultas transaccionales y futuras vistas BI (S3-T02)
+CREATE INDEX IF NOT EXISTS idx_venta_mostrador_vendedor ON venta_mostrador(vendedor_id);
+CREATE INDEX IF NOT EXISTS idx_venta_mostrador_fecha ON venta_mostrador(fecha_venta);
+CREATE INDEX IF NOT EXISTS idx_detalle_venta_venta ON detalle_venta(venta_id);
+CREATE INDEX IF NOT EXISTS idx_detalle_venta_pieza ON detalle_venta(pieza_id);
+CREATE INDEX IF NOT EXISTS idx_pago_orden ON pago(orden_id);
+CREATE INDEX IF NOT EXISTS idx_pago_venta ON pago(venta_id);
+CREATE INDEX IF NOT EXISTS idx_pago_fecha ON pago(fecha_pago);
+CREATE INDEX IF NOT EXISTS idx_mov_caja_fecha ON mov_caja(fecha_movimiento);
+CREATE INDEX IF NOT EXISTS idx_mov_caja_tipo ON mov_caja(tipo_movimiento);
+
+-- Triggers de actualización de timestamp (reutilizando función del Sprint 1)
+DROP TRIGGER IF EXISTS trg_venta_mostrador_actualizado ON venta_mostrador;
+CREATE TRIGGER trg_venta_mostrador_actualizado
+    BEFORE UPDATE ON venta_mostrador
+    FOR EACH ROW EXECUTE FUNCTION actualizar_timestamp();
+
+DROP TRIGGER IF EXISTS trg_detalle_venta_actualizado ON detalle_venta;
+CREATE TRIGGER trg_detalle_venta_actualizado
+    BEFORE UPDATE ON detalle_venta
+    FOR EACH ROW EXECUTE FUNCTION actualizar_timestamp();
+
+DROP TRIGGER IF EXISTS trg_pago_actualizado ON pago;
+CREATE TRIGGER trg_pago_actualizado
+    BEFORE UPDATE ON pago
+    FOR EACH ROW EXECUTE FUNCTION actualizar_timestamp();
+
+DROP TRIGGER IF EXISTS trg_mov_caja_actualizado ON mov_caja;
+CREATE TRIGGER trg_mov_caja_actualizado
+    BEFORE UPDATE ON mov_caja
+    FOR EACH ROW EXECUTE FUNCTION actualizar_timestamp();
+
+-- Triggers de auditoría automática (reutilizando función del Sprint 2)
+DROP TRIGGER IF EXISTS trg_audit_venta_mostrador ON venta_mostrador;
+CREATE TRIGGER trg_audit_venta_mostrador
+    AFTER INSERT OR UPDATE OR DELETE ON venta_mostrador
+    FOR EACH ROW EXECUTE FUNCTION fn_audit_log_generico();
+
+DROP TRIGGER IF EXISTS trg_audit_detalle_venta ON detalle_venta;
+CREATE TRIGGER trg_audit_detalle_venta
+    AFTER INSERT OR UPDATE OR DELETE ON detalle_venta
+    FOR EACH ROW EXECUTE FUNCTION fn_audit_log_generico();
+
+DROP TRIGGER IF EXISTS trg_audit_pago ON pago;
+CREATE TRIGGER trg_audit_pago
+    AFTER INSERT OR UPDATE OR DELETE ON pago
+    FOR EACH ROW EXECUTE FUNCTION fn_audit_log_generico();
+
+DROP TRIGGER IF EXISTS trg_audit_mov_caja ON mov_caja;
+CREATE TRIGGER trg_audit_mov_caja
+    AFTER INSERT OR UPDATE OR DELETE ON mov_caja
+    FOR EACH ROW EXECUTE FUNCTION fn_audit_log_generico();
+
+
 -- ==========================================
 -- DATOS SEMILLA (DINÁMICOS SIN IDs QUEMADOS)
 -- ==========================================
