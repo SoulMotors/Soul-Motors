@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <AppShell
     :isDarkMode="isDarkMode"
     :navItems="navItems"
@@ -104,6 +104,19 @@
         </div>
 
         <div class="header-right hide-on-print">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <label style="font-size:13px;font-weight:600;">Filtrar por:</label>
+          <select v-model="rangoPreset" class="form-input" style="width:auto;min-width:170px;">
+            <option value="hoy">Hoy</option>
+            <option value="7d">Últimos 7 días</option>
+            <option value="mes">Mes actual</option>
+            <option value="personalizado">Rango personalizado</option>
+          </select>
+          <template v-if="rangoPreset === 'personalizado'">
+            <input v-model="rangoDesde" type="date" class="form-input" style="width:auto;" />
+            <input v-model="rangoHasta" type="date" class="form-input" style="width:auto;" />
+          </template>
+        </div>
         <div class="analytics-timeframe-selector">
           <button
             v-for="timeframe in timeframes"
@@ -342,6 +355,31 @@
 </template>
 
 <script setup>
+const rangoPreset = ref('mes')
+const rangoDesde = ref('')
+const rangoHasta = ref('')
+const rangoPresetLabel = computed(() => {
+  if (rangoPreset.value === 'hoy') return 'Hoy'
+  if (rangoPreset.value === '7d') return 'Últimos 7 días'
+  if (rangoPreset.value === 'personalizado') {
+    return rangoDesde.value && rangoHasta.value ? `${rangoDesde.value} a ${rangoHasta.value}` : 'Rango personalizado'
+  }
+  return 'Mes actual'
+})
+const rotacionSeries = computed(() => {
+  const factor = rangoPreset.value === 'hoy' ? 0.25 : rangoPreset.value === '7d' ? 0.6 : 1
+  const base = [
+    { etiqueta: 'Periodo 1', consumo: 42, vendidas: 36 },
+    { etiqueta: 'Periodo 2', consumo: 55, vendidas: 49 },
+    { etiqueta: 'Periodo 3', consumo: 48, vendidas: 44 },
+    { etiqueta: 'Periodo 4', consumo: 61, vendidas: 57 }
+  ]
+  return base.map(b => ({
+    etiqueta: b.etiqueta,
+    consumo: Math.max(1, Math.round(b.consumo * factor)),
+    vendidas: Math.max(1, Math.round(b.vendidas * factor))
+  }))
+})
 import {    ClipboardList } from 'lucide-vue-next'
 import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { LayoutDashboard, Package, Users, Search, List, LayoutGrid, FileText, DollarSign, TrendingUp, TrendingDown, ArrowUpRight, CalendarRange, ArrowLeftRight, Layers, X, ChevronDown, ChevronLeft } from 'lucide-vue-next'

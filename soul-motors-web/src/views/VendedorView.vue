@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <AppShell
     :isDarkMode="isDarkMode"
     :navItems="navItems"
@@ -227,44 +227,53 @@
       <div class="modal-card modal-wide">
         <div class="modal-header"><h3>Añadir nueva venta</h3><button class="close-btn" aria-label="Cerrar" @click="showSaleModal = false"><X :size="18" /></button></div>
         <div class="modal-body">
-          <div class="form-group">
+                    <div class="form-group">
             <label>Cliente</label>
-            <select v-model="saleForm.clientId" class="form-input">
-              <option value="">Consumidor Final (sin registrar)</option>
-              <option v-for="c in clients" :key="c.id" :value="c.id">{{ c.name }} — CC {{ c.documento }}</option>
-            </select>
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+              <input id="reqFacturaCliente" v-model="requiereFacturaCliente" type="checkbox" />
+              <label for="reqFacturaCliente" style="margin:0;cursor:pointer;">Factura a nombre de cliente registrado (por defecto: Consumidor Final)</label>
+            </div>
+            <template v-if="requiereFacturaCliente">
+              <input v-model="clientSearch" type="text" placeholder="Buscar cliente por nombre o cédula..." class="form-input" style="margin-bottom:6px;" />
+              <select v-model="saleForm.clientId" class="form-input">
+                <option value="" disabled>Selecciona un cliente registrado</option>
+                <option v-for="c in filteredSaleClients" :key="c.id" :value="c.id">{{ c.name }} - CC {{ c.documento }}</option>
+              </select>
+            </template>
+            <div v-else class="form-input" style="opacity:0.85;">Consumidor Final</div>
           </div>
           <div class="add-line-row">
             <div class="form-group grow">
               <label>Repuesto</label>
               <select v-model="saleForm.productCode" class="form-input">
                 <option value="" disabled>Selecciona un repuesto</option>
-                <option v-for="p in products" :key="p.code" :value="p.code" :disabled="p.stock === 0">{{ p.name }} — $ {{ formatCOP(p.price) }} ({{ p.stock }} u.)</option>
+                <option v-for="p in products" :key="p.code" :value="p.code" :disabled="remainingStock(p.code) <= 0">
+                  {{ p.name }} - $ {{ formatCOP(p.price) }} (Disp.: {{ remainingStock(p.code) }} u. | En ticket: {{ inCartQty(p.code) }}/{{ p.stock }} u.)
+                </option>
               </select>
             </div>
-            <div class="form-group qty-group"><label>Cant.</label><input v-model.number="saleForm.qty" type="number" min="1" class="form-input" /></div>
-            <button type="button" class="btn-add-line" aria-label="Agregar a la venta" @click="addLine"><Plus :size="16" /></button>
+            <div class="form-group qty-group"><label>Cant.</label><input v-model.number="saleForm.qty" type="number" min="1" :max="Math.max(1, remainingStock(saleForm.productCode))" class="form-input" /></div>
+            <button type="button" class="btn-add-line" aria-label="Agregar a la venta" :disabled="!canAddSelectedLine" @click="addLine"><Plus :size="16" /></button>
           </div>
           <p v-if="saleError" class="form-error">{{ saleError }}</p>
 
           <div class="cart-box">
             <p v-if="!cartLines.length" class="cart-empty">Aún no agregas repuestos a esta venta.</p>
             <div v-for="line in cartLines" :key="line.code" class="cart-line">
-              <div class="cart-line-info"><strong>{{ line.name }}</strong><span>$ {{ formatCOP(line.price) }} c/u</span></div>
+              <div class="cart-line-info">
+                <strong>{{ line.name }}</strong>
+                <span>$ {{ formatCOP(line.price) }} c/u · {{ line.qty }}/{{ stockOf(line.code) }} u.</span>
+              </div>
               <div class="cart-qty">
                 <button type="button" aria-label="Quitar una unidad" @click="changeQty(line, -1)"><Minus :size="12" /></button>
                 <span>{{ line.qty }}</span>
-                <button type="button" aria-label="Agregar una unidad" @click="changeQty(line, 1)"><Plus :size="12" /></button>
+                <button type="button" aria-label="Agregar una unidad" :disabled="line.qty >= stockOf(line.code)" @click="changeQty(line, 1)"><Plus :size="12" /></button>
               </div>
               <span class="cart-line-total">$ {{ formatCOP(line.qty * line.price) }}</span>
               <button type="button" class="cart-remove" aria-label="Eliminar línea" @click="removeLine(line)"><Trash2 :size="14" /></button>
             </div>
           </div>
 
-          <div class="form-group">
-            <label>Método de pago</label>
-            <div class="method-selector"><button type="button" class="method-option active"><Banknote :size="15" /><span>Efectivo</span></button></div>
-          </div>
           <div class="cart-total-row"><span>Total a cobrar</span><strong>$ {{ formatCOP(cartTotal) }}</strong></div>
           <button type="button" class="btn-save" :disabled="!cartLines.length" @click="confirmSale">Registrar venta</button>
         </div>
@@ -697,3 +706,4 @@ const saveCita = () => {
 .toast { position: fixed; bottom: 24px; right: 24px; background: var(--bg-card); color: var(--text-primary); border: 1px solid #E67E22; border-left-width: 4px; border-radius: 10px; padding: 12px 16px; font-size: 13px; font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,0.3); z-index: 200; }
 @media (max-width: 768px) { .big-row { flex-wrap: wrap; } .big-end { align-items: flex-start; } }
 </style>
+

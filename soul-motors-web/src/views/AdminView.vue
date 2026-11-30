@@ -86,8 +86,7 @@
 
             <div class="analytics-title">
               <h3>Rendimiento Financiero y Tendencias</h3>
-              <p>Ingresos y egresos del periodo seleccionado</p>
-            </div>
+              </div>
           </div>
 
           <div class="header-right">
@@ -221,8 +220,7 @@
         <div class="card-header-flex">
           <div class="header-titles-group">
             <h3>Registro de Movimientos Financieros</h3>
-            <p>Historial detallado de entradas y salidas de caja</p>
-          </div>
+            </div>
           <button class="btn-hire-direct" @click="openMovementModal"><PlusCircle :size="16" /><span>Nuevo Movimiento</span></button>
         </div>
         <div class="transactions-list">
@@ -353,27 +351,52 @@
       </div>
     </div>
 
-    <div v-if="showMovementModal" class="modal-overlay" @click.self="showMovementModal = false">
+        <div v-if="showMovementModal" class="modal-overlay" @click.self="showMovementModal = false">
       <div class="modal-card">
-        <div class="modal-header"><h3>Registrar Nuevo Movimiento</h3><button class="close-btn" aria-label="Cerrar" @click="showMovementModal = false"><X :size="18" /></button></div>
+        <div class="modal-header"><h3>Registrar nuevo movimiento</h3><button class="close-btn" aria-label="Cerrar" @click="showMovementModal = false"><X :size="18" /></button></div>
         <div class="modal-body">
           <div class="form-group"><label>Concepto</label><input v-model="newMovement.title" type="text" placeholder="Ej: Venta de repuestos" class="form-input" /></div>
           <div class="form-group"><label>Categoría</label><input v-model="newMovement.category" type="text" placeholder="Ej: VENTAS" class="form-input" /></div>
-          <div class="form-group"><label>Tipo</label>
-            <select v-model="newMovement.type" class="form-input"><option value="income">Ingreso (Ganancia)</option><option value="expense">Egreso (Gasto)</option></select>
+          <div class="form-group"><label>Tipo de operación</label>
+            <select v-model="newMovement.type" class="form-input"><option value="income">Ingreso / cobro de caja</option><option value="expense">Egreso / pago menor de caja</option></select>
           </div>
-          <div class="form-group"><label>Monto ($)</label><input v-model.number="newMovement.amount" type="number" min="1" class="form-input" /></div>
+          <template v-if="newMovement.type !== 'expense'">
+            <div class="form-group">
+              <label>Referencia / orden de trabajo</label>
+              <input v-model="refOrderSearch" type="text" placeholder="Buscar orden finalizada o referencia (ej. #OT-104)..." class="form-input" style="margin-bottom:6px;" />
+              <select v-model="newMovement.ordenRef" class="form-input">
+                <option value="">Sin orden de trabajo vinculada</option>
+                <option v-for="ot in filteredFinalizedOrders" :key="ot.id" :value="ot.code">{{ ot.code }} - {{ ot.moto }} ({{ ot.placa }})</option>
+              </select>
+            </div>
+            <div v-if="selectedFinalizedOrder" class="form-group" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <span>Cobro de OT finalizada: <strong>{{ selectedFinalizedOrder.code }}</strong></span>
+              <button type="button" class="btn-filter" @click="openGarantiaForOrder(selectedFinalizedOrder)">Certificado de garantía y checklist</button>
+            </div>
+          </template>
+          <div class="form-group">
+            <label>Monto ($ COP)</label>
+            <input :value="formattedMovementAmount" @input="onMovementAmountInput" type="text" inputmode="numeric" placeholder="$ 0" class="form-input" />
+          </div>
           <p v-if="movementError" class="form-error">{{ movementError }}</p>
           <button class="btn-save" @click="addMovement">Registrar en caja</button>
         </div>
       </div>
     </div>
 
+    <GarantiaChecklistModal
+      v-if="ordenGarantiaCaja"
+      :orden="ordenGarantiaCaja"
+      @close="ordenGarantiaCaja = null"
+      @save="guardarGarantiaCaja"
+    />
+
     <div v-if="toastMessage" class="toast" role="status">{{ toastMessage }}</div>
   </AppShell>
 </template>
 
 <script setup>
+import GarantiaChecklistModal from '../components/GarantiaChecklistModal.vue'
 import { useRouter, useRoute } from 'vue-router'
 import { LayoutDashboard,  ClipboardList } from 'lucide-vue-next'
 import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
@@ -488,11 +511,45 @@ const financeMenu = computed(() => [
   { key: 'cobrar', label: 'Cuentas por cobrar', value: `$ ${formatCOP(CUENTAS_POR_COBRAR)}`, icon: CreditCard, tone: 'yellow' }
 ])
 
+
 const showMovementModal = ref(false)
 const movementError = ref('')
-const newMovement = ref({ title: '', category: 'VENTAS', type: 'income', amount: null })
+const refOrderSearch = ref('')
+const ordenGarantiaCaja = ref(null)
+const finalizedOrders = ref([{ id: 104, code: '#OT-104', moto: 'Yamaha FZ 25', placa: 'ABC-123', estado: 'FINALIZADA', garantia: {} }])
+const newMovement = ref({ title: '', category: 'VENTAS', type: 'income', amount: null, ordenRef: '' })
+const filteredFinalizedOrders = computed(() => {
+  const q = (refOrderSearch.value || '').trim().toLowerCase()
+  if (!q) return finalizedOrders.value
+  return finalizedOrders.value.filter(o =>
+    String(o.code || '').toLowerCase().includes(q) ||
+    String(o.moto || '').toLowerCase().includes(q) ||
+    String(o.placa || '').toLowerCase().includes(q)
+  )
+})
+const selectedFinalizedOrder = computed(() =>
+  finalizedOrders.value.find(o => o.code === newMovement.value.ordenRef) || null
+)
+const formattedMovementAmount = computed(() => {
+  const n = Number(newMovement.value.amount || 0)
+  return n > 0 ? `$ ${formatCOP(n)}` : ''
+})
+const onMovementAmountInput = (e) => {
+  const digits = String(e.target.value || '').replace(/\D/g, '')
+  newMovement.value.amount = digits ? Number(digits) : null
+}
+const openGarantiaForOrder = (orden) => {
+  ordenGarantiaCaja.value = orden
+}
+const guardarGarantiaCaja = async ({ ordenId, garantia }) => {
+  const idx = finalizedOrders.value.findIndex(o => o.id === ordenId)
+  if (idx !== -1) { finalizedOrders.value[idx] = { ...finalizedOrders.value[idx], garantia } }
+  ordenGarantiaCaja.value = null
+  showToast('Certificado de garantía y checklist técnico guardados.')
+}
 const openMovementModal = () => {
-  newMovement.value = { title: '', category: 'VENTAS', type: 'income', amount: null }
+  newMovement.value = { title: '', category: 'VENTAS', type: 'income', amount: null, ordenRef: '' }
+  refOrderSearch.value = ''
   movementError.value = ''
   showMovementModal.value = true
 }
@@ -501,8 +558,9 @@ const addMovement = () => {
   if (!m.title.trim()) { movementError.value = 'Escribe el concepto del movimiento.'; return }
   if (!m.amount || m.amount <= 0) { movementError.value = 'El monto debe ser mayor a cero.'; return }
   const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  const refSuffix = m.type !== 'expense' && m.ordenRef ? ` · ${m.ordenRef}` : ''
   financeTransactions.value.unshift({
-    id: Date.now(), title: m.title.trim(), category: (m.category || 'GENERAL').trim().toUpperCase(),
+    id: Date.now(), title: `${m.title.trim()}${refSuffix}`, category: (m.category || 'GENERAL').trim().toUpperCase(),
     type: m.type, amount: m.amount, date: `Hoy, ${now}`, isNew: true
   })
   showMovementModal.value = false
