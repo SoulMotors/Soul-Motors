@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div :class="['login-container', isDarkMode ? 'dark-theme' : 'light-theme']">
     <div class="login-card">
       <div class="login-logo">
@@ -45,6 +45,7 @@ import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Sun, Moon } from 'lucide-vue-next'
 import BrandLogo from '../components/BrandLogo.vue'
+import { guardarSesionLocal } from '../utils/authRol'
 
 const router = useRouter()
 defineProps({ isDarkMode: Boolean })
@@ -57,6 +58,7 @@ const toggleTheme = () => emit('toggle-theme')
 
 const handleLogin = () => {
   const mail = email.value.trim().toLowerCase()
+  guardarSesionLocal(email.value.trim())
   emit('login', email.value.trim())
 
   if (mail.includes('admin')) {

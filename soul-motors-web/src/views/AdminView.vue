@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <AppShell
     :isDarkMode="isDarkMode"
     :navItems="navItems"
@@ -374,7 +374,7 @@
 </template>
 
 <script setup>
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import { LayoutDashboard,  ClipboardList } from 'lucide-vue-next'
 import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import {
@@ -405,6 +405,16 @@ const navItems = [
 ]
 const activeSection = ref('finanzas') // Finanzas es la sección fija e inicial del Administrador
 const router = useRouter()
+const route = useRoute()
+watch(
+  () => route.query.seccion,
+  (sec) => {
+    if (sec && ['finanzas', 'inventario', 'trabajadores'].includes(String(sec))) {
+      activeSection.value = String(sec)
+    }
+  },
+  { immediate: true }
+)
 const searchQuery = ref('')
 const activeMenuId = ref(null)
 const closeMenus = () => { activeMenuId.value = null }
