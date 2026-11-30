@@ -646,6 +646,214 @@ CREATE TRIGGER trg_audit_mov_caja
     AFTER INSERT OR UPDATE OR DELETE ON mov_caja
     FOR EACH ROW EXECUTE FUNCTION fn_audit_log_generico();
 
+-- ============================================================================
+-- SPRINT 3 - TAREA S3-T01b (SCRUM-30)
+-- Tablas: pedido_proveedor, detalle_pedido_proveedor y función de reasignación
+-- ============================================================================
+
+-- 1. Tabla Cabecera de Pedidos a Proveedor
+CREATE TABLE IF NOT EXISTS pedido_proveedor (
+    id BIGSERIAL PRIMARY KEY,
+    proveedor_id BIGINT NOT NULL,
+    usuario_id BIGINT NOT NULL,
+    pedido_origen_id BIGINT NULL,
+    fecha_pedido TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    fecha_entrega_estimada DATE NOT NULL,
+    fecha_entrega_real TIMESTAMP NULL,
+    estado VARCHAR(20) NOT NULL DEFAULT 'GENERADO'
+        CHECK (estado IN ('GENERADO', 'ENVIADO', 'RECIBIDO', 'INCUMPLIDO', 'REASIGNADO')),
+    total_costo NUMERIC(12, 2) NOT NULL DEFAULT 0 CHECK (total_costo >= 0),
+    motivo_incumplimiento TEXT NULL,
+    creado_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    actualizado_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_pedido_proveedor
+        FOREIGN KEY (proveedor_id) REFERENCES proveedor(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_pedido_usuario
+        FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_pedido_origen
+        FOREIGN KEY (pedido_origen_id) REFERENCES pedido_proveedor(id) ON DELETE RESTRICT,
+    CONSTRAINT chk_pedido_motivo_incumplimiento CHECK (
+        estado NOT IN ('INCUMPLIDO', 'REASIGNADO')
+        OR (motivo_incumplimiento IS NOT NULL AND LENGTH(TRIM(motivo_incumplimiento)) > 0)
+    )
+);
+
+-- 2. Tabla Detalle de Pedidos a Proveedor
+CREATE TABLE IF NOT EXISTS detalle_pedido_proveedor (
+    id BIGSERIAL PRIMARY KEY,
+    pedido_id BIGINT NOT NULL,
+    pieza_id BIGINT NOT NULL,
+    cantidad INT NOT NULL CHECK (cantidad > 0),
+    costo_unitario_pactado NUMERIC(12, 2) NOT NULL CHECK (costo_unitario_pactado >= 0),
+    subtotal NUMERIC(12, 2) NOT NULL CHECK (subtotal >= 0),
+    creado_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    actualizado_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_det_pedido_cabecera
+        FOREIGN KEY (pedido_id) REFERENCES pedido_proveedor(id) ON DELETE CASCADE,
+    CONSTRAINT fk_det_pedido_pieza
+        FOREIGN KEY (pieza_id) REFERENCES pieza(id) ON DELETE RESTRICT,
+    CONSTRAINT uq_pedido_proveedor_pieza UNIQUE (pedido_id, pieza_id)
+);
+
+-- Índices para consultas operativas y métricas de cumplimiento (S3-T02)
+CREATE INDEX IF NOT EXISTS idx_pedido_proveedor_prov ON pedido_proveedor(proveedor_id);
+CREATE INDEX IF NOT EXISTS idx_pedido_proveedor_estado ON pedido_proveedor(estado);
+CREATE INDEX IF NOT EXISTS idx_pedido_proveedor_origen ON pedido_proveedor(pedido_origen_id)
+    WHERE pedido_origen_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_det_pedido_pedido ON detalle_pedido_proveedor(pedido_id);
+CREATE INDEX IF NOT EXISTS idx_det_pedido_pieza ON detalle_pedido_proveedor(pieza_id);
+
+-- Triggers de actualización de timestamp
+DROP TRIGGER IF EXISTS trg_pedido_proveedor_actualizado ON pedido_proveedor;
+CREATE TRIGGER trg_pedido_proveedor_actualizado
+    BEFORE UPDATE ON pedido_proveedor
+    FOR EACH ROW EXECUTE FUNCTION actualizar_timestamp();
+
+DROP TRIGGER IF EXISTS trg_det_pedido_proveedor_actualizado ON detalle_pedido_proveedor;
+CREATE TRIGGER trg_det_pedido_proveedor_actualizado
+    BEFORE UPDATE ON detalle_pedido_proveedor
+    FOR EACH ROW EXECUTE FUNCTION actualizar_timestamp();
+
+-- Triggers de auditoría automática
+DROP TRIGGER IF EXISTS trg_audit_pedido_proveedor ON pedido_proveedor;
+CREATE TRIGGER trg_audit_pedido_proveedor
+    AFTER INSERT OR UPDATE OR DELETE ON pedido_proveedor
+    FOR EACH ROW EXECUTE FUNCTION fn_audit_log_generico();
+
+DROP TRIGGER IF EXISTS trg_audit_det_pedido_proveedor ON detalle_pedido_proveedor;
+CREATE TRIGGER trg_audit_det_pedido_proveedor
+    AFTER INSERT OR UPDATE OR DELETE ON detalle_pedido_proveedor
+    FOR EACH ROW EXECUTE FUNCTION fn_audit_log_generico();
+
+-- 3. Función Transaccional de Reasignación a Proveedor Alternativo (CAM-13)
+CREATE OR REPLACE FUNCTION fn_reasignar_pedido_proveedor(
+    p_pedido_id BIGINT,
+    p_nuevo_proveedor_id BIGINT,
+    p_usuario_id BIGINT,
+    p_motivo TEXT
+) RETURNS BIGINT AS $$
+DECLARE
+    v_pedido pedido_proveedor%ROWTYPE;
+    v_nuevo_prov proveedor%ROWTYPE;
+    v_nuevo_pedido_id BIGINT;
+    v_total_nuevo NUMERIC(12, 2) := 0;
+    v_costo_item NUMERIC(12, 2);
+    r_item RECORD;
+BEGIN
+    IF p_motivo IS NULL OR LENGTH(TRIM(p_motivo)) = 0 THEN
+        RAISE EXCEPTION 'Debe indicar un motivo obligatorio para reasignar el pedido.';
+    END IF;
+
+    SELECT * INTO v_pedido
+    FROM pedido_proveedor
+    WHERE id = p_pedido_id
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'No existe el pedido a proveedor con id=%.', p_pedido_id;
+    END IF;
+
+    IF v_pedido.estado IN ('RECIBIDO', 'REASIGNADO') THEN
+        RAISE EXCEPTION 'No se puede reasignar un pedido en estado %.', v_pedido.estado;
+    END IF;
+
+    IF v_pedido.proveedor_id = p_nuevo_proveedor_id THEN
+        RAISE EXCEPTION 'El proveedor alternativo debe ser distinto al proveedor actual (id=%).', p_nuevo_proveedor_id;
+    END IF;
+
+    SELECT * INTO v_nuevo_prov
+    FROM proveedor
+    WHERE id = p_nuevo_proveedor_id;
+
+    IF NOT FOUND OR v_nuevo_prov.activo IS NOT TRUE THEN
+        RAISE EXCEPTION 'El proveedor alternativo (id=%) no existe o está inactivo.', p_nuevo_proveedor_id;
+    END IF;
+
+    -- Evitar duplicidad de logs crudos durante la reasignación
+    PERFORM set_config('app.skip_audit_trigger', 'true', TRUE);
+
+    -- 1. Marcar el pedido original como REASIGNADO
+    UPDATE pedido_proveedor
+    SET estado = 'REASIGNADO',
+        motivo_incumplimiento = TRIM(p_motivo)
+    WHERE id = p_pedido_id;
+
+    -- 2. Crear nuevo pedido en estado GENERADO apuntando al pedido incumplido
+    INSERT INTO pedido_proveedor (
+        proveedor_id,
+        usuario_id,
+        pedido_origen_id,
+        fecha_entrega_estimada,
+        estado,
+        total_costo
+    ) VALUES (
+        p_nuevo_proveedor_id,
+        p_usuario_id,
+        p_pedido_id,
+        CURRENT_DATE + v_nuevo_prov.tiempo_entrega_dias,
+        'GENERADO',
+        0
+    )
+    RETURNING id INTO v_nuevo_pedido_id;
+
+    -- 3. Trasladar ítems actualizando costo pactado con el nuevo proveedor
+    FOR r_item IN
+        SELECT pieza_id, cantidad, costo_unitario_pactado
+        FROM detalle_pedido_proveedor
+        WHERE pedido_id = p_pedido_id
+    LOOP
+        SELECT COALESCE(pp.costo_pactado, r_item.costo_unitario_pactado)
+        INTO v_costo_item
+        FROM (SELECT 1) AS dummy
+        LEFT JOIN pieza_proveedor pp
+            ON pp.pieza_id = r_item.pieza_id
+           AND pp.proveedor_id = p_nuevo_proveedor_id;
+
+        INSERT INTO detalle_pedido_proveedor (
+            pedido_id,
+            pieza_id,
+            cantidad,
+            costo_unitario_pactado,
+            subtotal
+        ) VALUES (
+            v_nuevo_pedido_id,
+            r_item.pieza_id,
+            r_item.cantidad,
+            v_costo_item,
+            r_item.cantidad * v_costo_item
+        );
+
+        v_total_nuevo := v_total_nuevo + (r_item.cantidad * v_costo_item);
+    END LOOP;
+
+    UPDATE pedido_proveedor
+    SET total_costo = v_total_nuevo
+    WHERE id = v_nuevo_pedido_id;
+
+    PERFORM set_config('app.skip_audit_trigger', 'false', TRUE);
+
+    -- 4. Registrar evento de negocio en auditoría (accion <= 20 chars)
+    INSERT INTO registro_auditoria (tabla_afectada, accion, usuario_id, detalle)
+    VALUES (
+        'pedido_proveedor',
+        'REASIGNACION',
+        p_usuario_id,
+        jsonb_build_object(
+            'pedido_original_id', p_pedido_id,
+            'pedido_nuevo_id', v_nuevo_pedido_id,
+            'proveedor_anterior_id', v_pedido.proveedor_id,
+            'proveedor_nuevo_id', p_nuevo_proveedor_id,
+            'nuevo_total_costo', v_total_nuevo,
+            'motivo', TRIM(p_motivo)
+        )
+    );
+
+    RETURN v_nuevo_pedido_id;
+END;
+$$ LANGUAGE plpgsql;
+
 
 -- ==========================================
 -- DATOS SEMILLA (DINÁMICOS SIN IDs QUEMADOS)
