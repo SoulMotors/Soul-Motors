@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <AppShell
     :isDarkMode="isDarkMode"
     :navItems="navItems"
@@ -362,7 +362,6 @@ const props = defineProps({ isDarkMode: Boolean, userEmail: { type: String, defa
 defineEmits(['change-view', 'toggle-theme'])
 
 const navItems = [
-  { key: 'ordenes', label: 'Órdenes', icon: ClipboardList },
   { key: 'ordenes', label: 'Mis órdenes', icon: ClipboardList },
   { key: 'repuestos', label: 'Repuestos', icon: Package },
   { key: 'historial', label: 'Historial por placa', icon: History }

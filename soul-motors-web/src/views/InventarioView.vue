@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <AppShell
     :isDarkMode="isDarkMode"
     :navItems="navItems"
@@ -14,21 +14,32 @@
 </template>
 
 <script setup>
-import {  ClipboardList } from 'lucide-vue-next'
-import { ref } from 'vue'
-import { LayoutDashboard, Package, Users } from 'lucide-vue-next'
+import { ref, computed, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { ClipboardList, LayoutDashboard, Package, Users } from 'lucide-vue-next'
 import AppShell from '../components/AppShell.vue'
 import InventoryPanel from '../components/InventoryPanel.vue'
 import { getProducts } from '../data/productos'
+import { obtenerRolActual } from '../utils/authRol'
 
 defineProps({ isDarkMode: Boolean })
 defineEmits(['change-view', 'toggle-theme'])
 
-const navItems = [
+const products = ref(getProducts())
+const route = useRoute()
+const rolActual = ref(obtenerRolActual())
+const refrescarRol = () => {
+  rolActual.value = obtenerRolActual()
+}
+watch(() => route.fullPath, refrescarRol, { immediate: true })
+const esAdmin = computed(() => rolActual.value === 'ADMINISTRADOR')
+
+const navItems = computed(() => [
   { key: 'ordenes', label: 'Órdenes', icon: ClipboardList },
-  { key: 'gerente', label: 'Gerencia', icon: LayoutDashboard },
+  esAdmin.value
+    ? { key: 'admin', label: 'Finanzas', icon: LayoutDashboard }
+    : { key: 'gerente', label: 'Gerencia', icon: LayoutDashboard },
   { key: 'inventario', label: 'Inventario', icon: Package },
   { key: 'trabajadores', label: 'Trabajadores', icon: Users }
-]
-const products = ref(getProducts())
+])
 </script>
