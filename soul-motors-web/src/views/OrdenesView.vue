@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <AppShell
     :isDarkMode="isDarkMode"
     :navItems="navItems"
@@ -176,11 +176,11 @@
     </section>
 
     <!-- Sección S2-T08: Mano de Obra, Cobertura de Garantía y Total en la orden -->
-    <section v-if="ordenLiquidacionActiva" class="card liquidation-card">
+    <section v-if="ordenLiquidacionActiva && !esMecanico" class="card liquidation-card">
       <div class="liq-header">
         <div>
-          <span class="section-tag">Liquidación de Orden · S2-T08</span>
-          <h3>Mano de Obra, Cobertura de Garantía y Total — {{ ordenLiquidacionActiva.id }}</h3>
+          <span class="section-tag">Liquidación de Orden</span>
+          <h3>{{ ordenLiquidacionActiva.estado === 'EN_PROCESO' ? 'Resumen de Costos y Garantía' : 'Mano de Obra, Cobertura de Garantía y Total' }} — {{ ordenLiquidacionActiva.id }}</h3>
           <small class="sub-text">
             {{ ordenLiquidacionActiva.cliente }} · {{ ordenLiquidacionActiva.vehiculo }} ({{ ordenLiquidacionActiva.placa }}) · Estado: <strong>{{ ordenLiquidacionActiva.estado }}</strong>
           </small>
@@ -310,6 +310,7 @@
 
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import {
   LayoutDashboard, Package, Users, ClipboardList,
   Search, ChevronDown, ShieldCheck, Wrench, ClipboardCheck, Cog, Calculator
@@ -318,39 +319,33 @@ import AppShell from '../components/AppShell.vue'
 import GarantiaChecklistModal from '../components/GarantiaChecklistModal.vue'
 import SolicitudPiezasModal from '../components/SolicitudPiezasModal.vue'
 import { ordenesService, calcularTotalOrden } from '../services/ordenesService'
+import { obtenerRolActual } from '../utils/authRol'
 
 defineProps({ isDarkMode: Boolean })
 defineEmits(['change-view', 'toggle-theme'])
 
-const navItems = [
-  { key: 'gerente', label: 'Gerencia', icon: LayoutDashboard },
+const route = useRoute()
+const rolActual = ref(obtenerRolActual())
+const refrescarRol = () => {
+  rolActual.value = obtenerRolActual()
+}
+watch(() => route.fullPath, refrescarRol, { immediate: true })
+const esAdmin = computed(() => rolActual.value === 'ADMINISTRADOR')
+const esMecanico = computed(() => rolActual.value === 'MECANICO')
+
+const navItems = computed(() => [
   { key: 'ordenes', label: 'Órdenes', icon: ClipboardList },
+  esAdmin.value
+    ? { key: 'admin', label: 'Finanzas', icon: LayoutDashboard }
+    : { key: 'gerente', label: 'Gerencia', icon: LayoutDashboard },
   { key: 'inventario', label: 'Inventario', icon: Package },
   { key: 'trabajadores', label: 'Trabajadores', icon: Users }
-]
+])
 
-const resolverRolSesion = () => {
-  try {
-    const rawUser = localStorage.getItem('sm_user')
-    if (rawUser) {
-      const parsed = JSON.parse(rawUser)
-      const rol = parsed?.rol || parsed?.role
-      if (rol) return String(rol).toUpperCase()
-      const correo = String(parsed?.email || parsed?.correo || '').toLowerCase()
-      if (correo.includes('admin')) return 'ADMINISTRADOR'
-      if (correo.includes('mecanico')) return 'MECANICO'
-      if (correo.includes('vendedor')) return 'VENDEDOR'
-      if (correo.includes('gerente')) return 'GERENTE'
-    }
-    const rolDirecto = localStorage.getItem('sm_role')
-    if (rolDirecto) return String(rolDirecto).toUpperCase()
-  } catch {
-    // Ignora error de lectura en storage
-  }
-  return 'ADMINISTRADOR'
-}
+const esAdministrador = computed(() => rolActual.value === 'ADMINISTRADOR')
+  
 
-const esAdministrador = computed(() => resolverRolSesion() === 'ADMINISTRADOR')
+
 
 const ordenes = ref([])
 const mecanicos = ref([])
@@ -366,6 +361,7 @@ const mensajeFeedback = ref('')
 const tipoFeedback = ref('ok')
 
 onMounted(async () => {
+  refrescarRol()
   ordenes.value = await ordenesService.obtenerOrdenes()
   mecanicos.value = await ordenesService.obtenerMecanicos()
   if (ordenes.value.length > 0) {

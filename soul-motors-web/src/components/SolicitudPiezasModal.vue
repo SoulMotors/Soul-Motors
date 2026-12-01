@@ -133,7 +133,7 @@
                   >
                     <X :size="14" />
                   </button>
-                  <span v-if="!esAdministrador" class="role-hint">Solo ADMIN</span>
+                  <span v-if="!esAdministrador" class="role-hint">Solo ADMININISTRADOR</span>
                 </td>
               </tr>
               <tr v-if="!solicitudes.length">
@@ -171,28 +171,11 @@ const nuevo = reactive({
   cubiertoPorGarantia: false
 })
 
-const resolverRolSesion = () => {
-  try {
-    const rawUser = localStorage.getItem('sm_user')
-    if (rawUser) {
-      const parsed = JSON.parse(rawUser)
-      const rol = parsed?.rol || parsed?.role
-      if (rol) return String(rol).toUpperCase()
-      const correo = String(parsed?.email || parsed?.correo || '').toLowerCase()
-      if (correo.includes('admin')) return 'ADMINISTRADOR'
-      if (correo.includes('mecanico')) return 'MECANICO'
-      if (correo.includes('vendedor')) return 'VENDEDOR'
-      if (correo.includes('gerente')) return 'GERENTE'
-    }
-    const rolDirecto = localStorage.getItem('sm_role')
-    if (rolDirecto) return String(rolDirecto).toUpperCase()
-  } catch {
-    // Ignora error de lectura en storage
-  }
-  return 'ADMINISTRADOR'
-}
+import { obtenerRolActual } from '../utils/authRol'
+// ...
+const esAdministrador = computed(() => obtenerRolActual() === 'ADMINISTRADOR')
 
-const esAdministrador = computed(() => resolverRolSesion() === 'ADMINISTRADOR')
+
 
 watch(
   () => props.orden,

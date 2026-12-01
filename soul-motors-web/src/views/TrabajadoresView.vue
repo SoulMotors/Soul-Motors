@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <AppShell
     :isDarkMode="isDarkMode"
     :navItems="navItems"
@@ -100,21 +100,33 @@
 
 <script setup>
 
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { LayoutDashboard, Package, Users,ClipboardList, Search, Settings, Eye, Edit3, X } from 'lucide-vue-next'
 import AppShell from '../components/AppShell.vue'
+import { obtenerRolActual } from '../utils/authRol'
 // Nota: Si no usas WorkersMetrics como componente separado, puedes omitirlo o asegurarte de tenerlo.
 import WorkersMetrics from '../components/WorkersMetrics.vue'
 
 defineProps({ isDarkMode: Boolean })
 defineEmits(['change-view', 'toggle-theme'])
 
-const navItems = [
+const route = useRoute()
+const rolActual = ref(obtenerRolActual())
+const refrescarRol = () => {
+  rolActual.value = obtenerRolActual()
+}
+watch(() => route.fullPath, refrescarRol, { immediate: true })
+const esAdmin = computed(() => rolActual.value === 'ADMINISTRADOR')
+
+const navItems = computed(() => [
   { key: 'ordenes', label: 'Órdenes', icon: ClipboardList },
-  { key: 'gerente', label: 'Gerencia', icon: LayoutDashboard },
+  esAdmin.value
+    ? { key: 'admin', label: 'Finanzas', icon: LayoutDashboard }
+    : { key: 'gerente', label: 'Gerencia', icon: LayoutDashboard },
   { key: 'inventario', label: 'Inventario', icon: Package },
   { key: 'trabajadores', label: 'Trabajadores', icon: Users }
-]
+])
 
 const searchQuery = ref('')
 const activeMenuId = ref(null)
