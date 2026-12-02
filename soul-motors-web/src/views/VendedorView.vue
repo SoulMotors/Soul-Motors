@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <AppShell
     :isDarkMode="isDarkMode"
     :navItems="navItems"
@@ -24,7 +24,7 @@
               </div>
               <div class="mm-list">
                 <div v-for="s in periodSales" :key="s.id" class="mm-row">
-                  <div class="mm-row-main"><strong>{{ s.client }}</strong><small>{{ s.code }} · {{ fmtDate(s.date) }} {{ s.time }} · {{ saleSummary(s) }}</small></div>
+                  <div class="mm-row-main"><strong>{{ clientDisplay(s.client) }}</strong><small>{{ s.code }} · {{ fmtDate(s.date) }} {{ s.time }} · {{ saleSummary(s) }}</small></div>
                   <div class="mm-row-end mm-green">$ {{ formatCOP(s.total) }}<small>{{ s.method }}</small></div>
                 </div>
               </div>
@@ -114,8 +114,8 @@
           <div v-for="s in filteredSales" :key="s.id" class="big-row">
             <div class="big-main">
               <span class="big-code">{{ s.code }} · {{ s.time }}</span>
-              <h4>{{ s.client }}</h4>
-              <span class="big-sub">{{ saleSummary(s) }}</span>
+              <h4>{{ clientDisplay(s.client) }}</h4>
+             <span class="big-sub">{{ saleSummary(s) }}</span>
             </div>
             <div class="big-end"><span class="method-badge">{{ s.method }}</span><strong class="money">$ {{ formatCOP(s.total) }}</strong></div>
           </div>
@@ -133,22 +133,24 @@
         <p v-if="!filteredClients.length" class="empty">No hay clientes que coincidan con la búsqueda.</p>
         <div v-if="views.clientes === 'list'" class="big-list">
           <div v-for="c in filteredClients" :key="c.id" class="big-row clickable" tabindex="0" @click="selectedClient = c" @keydown.enter="selectedClient = c">
-            <div class="big-avatar">{{ initials(c.name) }}</div>
-            <div class="big-main"><h4>{{ c.name }}</h4><span class="big-sub">CC {{ c.documento }} · {{ c.phone }}</span></div>
-            <div class="big-end"><strong>{{ c.moto || 'Sin moto' }}</strong><span class="big-sub">{{ c.placa }}</span></div>
+            <div class="big-avatar">{{ initials(c?.name || c?.nombre || '') }}</div>
+            <div class="big-main">
+              <h4>{{ c?.name || c?.nombre || 'Sin nombre' }}</h4>
+              <span class="big-sub">CC {{ c?.documento || '—' }} · {{ c?.phone || '—' }}</span>
+            </div>
+            <div class="big-end"><strong>{{ c.moto || 'Sin moto' }}</strong><span class="big-sub">{{ c?.placa || '—' }}</span></div>
           </div>
         </div>
         <div v-else class="big-grid">
           <div v-for="c in filteredClients" :key="c.id" class="big-card clickable" tabindex="0" @click="selectedClient = c" @keydown.enter="selectedClient = c">
-            <div class="big-avatar lg">{{ initials(c.name) }}</div>
-            <h4>{{ c.name }}</h4>
-            <span class="big-sub">CC {{ c.documento }}</span>
-            <span class="big-sub">{{ c.phone }}</span>
-            <span class="big-chip">{{ c.moto || 'Sin moto' }} · {{ c.placa || '—' }}</span>
+            <div class="big-avatar lg">{{ initials(c?.name || c?.nombre || '') }}</div>
+            <h4>{{ c?.name || c?.nombre || 'Sin nombre' }}</h4>
+            <span class="big-sub">CC {{ c?.documento || '—' }}</span>
+            <span class="big-sub">{{ c?.phone || '—' }}</span>
+            <span class="big-chip">{{ c?.moto || 'Sin moto' }} · {{ c?.placa || '—' }}</span>
           </div>
         </div>
       </template>
-
       <!-- 4. CITAS -->
       <template v-else-if="activeTab === 'citas'">
         <p v-if="!filteredCitas.length" class="empty">No hay citas que coincidan con la búsqueda.</p>
@@ -225,46 +227,55 @@
       <div class="modal-card modal-wide">
         <div class="modal-header"><h3>Añadir nueva venta</h3><button class="close-btn" aria-label="Cerrar" @click="showSaleModal = false"><X :size="18" /></button></div>
         <div class="modal-body">
-          <div class="form-group">
+                    <div class="form-group">
             <label>Cliente</label>
-            <select v-model="saleForm.clientId" class="form-input">
-              <option value="">Cliente de mostrador (sin registrar)</option>
-              <option v-for="c in clients" :key="c.id" :value="c.id">{{ c.name }} — CC {{ c.documento }}</option>
-            </select>
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+              <input id="reqFacturaCliente" v-model="requiereFacturaCliente" type="checkbox" />
+              <label for="reqFacturaCliente" style="margin:0;cursor:pointer;">Factura a nombre de cliente registrado (por defecto: Consumidor Final)</label>
+            </div>
+            <template v-if="requiereFacturaCliente">
+              <input v-model="clientSearch" type="text" placeholder="Buscar cliente por nombre o cédula..." class="form-input" style="margin-bottom:6px;" />
+              <select v-model="saleForm.clientId" class="form-input">
+                <option value="" disabled>Selecciona un cliente registrado</option>
+                <option v-for="c in filteredSaleClients" :key="c.id" :value="c.id">{{ c.name }} - CC {{ c.documento }}</option>
+              </select>
+            </template>
+            <div v-else class="form-input" style="opacity:0.85;">Consumidor Final</div>
           </div>
           <div class="add-line-row">
             <div class="form-group grow">
               <label>Repuesto</label>
               <select v-model="saleForm.productCode" class="form-input">
                 <option value="" disabled>Selecciona un repuesto</option>
-                <option v-for="p in products" :key="p.code" :value="p.code" :disabled="p.stock === 0">{{ p.name }} — $ {{ formatCOP(p.price) }} ({{ p.stock }} u.)</option>
+                <option v-for="p in products" :key="p.code" :value="p.code" :disabled="remainingStock(p.code) <= 0">
+                  {{ p.name }} - $ {{ formatCOP(p.price) }} (Disp.: {{ remainingStock(p.code) }} u. | En ticket: {{ inCartQty(p.code) }}/{{ p.stock }} u.)
+                </option>
               </select>
             </div>
-            <div class="form-group qty-group"><label>Cant.</label><input v-model.number="saleForm.qty" type="number" min="1" class="form-input" /></div>
-            <button class="btn-add-line" aria-label="Agregar a la venta" @click="addLine"><Plus :size="16" /></button>
+            <div class="form-group qty-group"><label>Cant.</label><input v-model.number="saleForm.qty" type="number" min="1" :max="Math.max(1, remainingStock(saleForm.productCode))" class="form-input" /></div>
+            <button type="button" class="btn-add-line" aria-label="Agregar a la venta" :disabled="!canAddSelectedLine" @click="addLine"><Plus :size="16" /></button>
           </div>
           <p v-if="saleError" class="form-error">{{ saleError }}</p>
 
           <div class="cart-box">
             <p v-if="!cartLines.length" class="cart-empty">Aún no agregas repuestos a esta venta.</p>
             <div v-for="line in cartLines" :key="line.code" class="cart-line">
-              <div class="cart-line-info"><strong>{{ line.name }}</strong><span>$ {{ formatCOP(line.price) }} c/u</span></div>
+              <div class="cart-line-info">
+                <strong>{{ line.name }}</strong>
+                <span>$ {{ formatCOP(line.price) }} c/u · {{ line.qty }}/{{ stockOf(line.code) }} u.</span>
+              </div>
               <div class="cart-qty">
-                <button aria-label="Quitar una unidad" @click="changeQty(line, -1)"><Minus :size="12" /></button>
+                <button type="button" aria-label="Quitar una unidad" @click="changeQty(line, -1)"><Minus :size="12" /></button>
                 <span>{{ line.qty }}</span>
-                <button aria-label="Agregar una unidad" @click="changeQty(line, 1)"><Plus :size="12" /></button>
+                <button type="button" aria-label="Agregar una unidad" :disabled="line.qty >= stockOf(line.code)" @click="changeQty(line, 1)"><Plus :size="12" /></button>
               </div>
               <span class="cart-line-total">$ {{ formatCOP(line.qty * line.price) }}</span>
-              <button class="cart-remove" aria-label="Eliminar línea" @click="removeLine(line)"><Trash2 :size="14" /></button>
+              <button type="button" class="cart-remove" aria-label="Eliminar línea" @click="removeLine(line)"><Trash2 :size="14" /></button>
             </div>
           </div>
 
-          <div class="form-group">
-            <label>Método de pago</label>
-            <div class="method-selector"><button type="button" class="method-option active"><Banknote :size="15" /><span>Efectivo</span></button></div>
-          </div>
           <div class="cart-total-row"><span>Total a cobrar</span><strong>$ {{ formatCOP(cartTotal) }}</strong></div>
-          <div class="modal-actions"><button class="btn-save" :disabled="!cartLines.length" @click="confirmSale">Registrar venta</button></div>
+          <button type="button" class="btn-save" :disabled="!cartLines.length" @click="confirmSale">Registrar venta</button>
         </div>
       </div>
     </div>
@@ -315,7 +326,7 @@
 import { ref, reactive, computed, onUnmounted } from 'vue'
 import {
   ShoppingBag, Package, Users, CalendarDays, Receipt, Wallet, PackageSearch, Search, List, LayoutGrid,
-  PlusCircle, UserPlus, CalendarPlus, ShoppingCart, Plus, Minus, Trash2, X, Banknote
+  PlusCircle, UserPlus, CalendarPlus, ShoppingCart, Plus, Minus, Trash2, X, Banknote, ClipboardList
 } from 'lucide-vue-next'
 import AppShell from '../components/AppShell.vue'
 import MetricsMenu from '../components/MetricsMenu.vue'
@@ -328,7 +339,6 @@ defineProps({ isDarkMode: Boolean })
 defineEmits(['change-view', 'toggle-theme'])
 
 const navItems = [
-  { key: 'ordenes', label: 'Órdenes', icon: ClipboardList },
   { key: 'ventas', label: 'Ventas', icon: ShoppingBag },
   { key: 'catalogo', label: 'Catálogo', icon: Package },
   { key: 'clientes', label: 'Clientes', icon: Users },
@@ -344,8 +354,7 @@ const tabs = {
 const tabInfo = computed(() => tabs[activeTab.value])
 const search = reactive({ ventas: '', catalogo: '', clientes: '', citas: '' })
 const views = reactive({ catalogo: 'cards', clientes: 'cards', citas: 'cards' })
-
-const initials = (n) => n.split(' ').filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('')
+const initials = (n) => (n || '').split(' ').filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') || '?'
 
 /* ---------- Aviso ---------- */
 const toastMessage = ref('')
@@ -379,13 +388,34 @@ const clients = ref([
   { id: 3, name: 'Alejandro Morales', documento: '1034567812', phone: '3007778899', moto: 'Pulsar NS 200', placa: 'XYZ-123' },
   { id: 4, name: 'Diana Marcela', documento: '1012345678', phone: '3000001122', moto: 'Yamaha FZ 25', placa: 'ABC-789' }
 ])
+const clientDisplay = (client) => {
+  if (!client) return 'Consumidor Final'
+  if (typeof client === 'string') return client.trim() || 'Consumidor Final'
+  if (typeof client === 'object') {
+    return (client.nombre || client.name || '').trim() || 'Consumidor Final'
+  }
+  return 'Consumidor Final'
+}
+
 const filteredClients = computed(() => {
-  const q = search.clientes.trim().toLowerCase()
+  const q = (search.clientes || '').trim().toLowerCase()
   if (!q) return clients.value
-  return clients.value.filter(c => c.name.toLowerCase().includes(q) || c.documento.includes(q) || (c.placa || '').toLowerCase().includes(q))
+  return clients.value.filter(c =>
+    (c?.name || c?.nombre || '').toLowerCase().includes(q) ||
+    String(c?.documento || '').includes(q) ||
+    (c?.placa || '').toLowerCase().includes(q)
+  )
 })
+
+const clientSales = computed(() =>
+  selectedClient.value
+    ? sales.value
+        .filter(s => clientDisplay(s?.client) === (selectedClient.value?.name || selectedClient.value?.nombre))
+        .sort((a, b) => (b?.date || '').localeCompare(a?.date || ''))
+    : []
+)
 const selectedClient = ref(null)
-const clientSales = computed(() => (selectedClient.value ? sales.value.filter(s => s.client === selectedClient.value.name).sort((a, b) => b.date.localeCompare(a.date)) : []))
+
 
 const showClientModal = ref(false)
 const clientError = ref('')
@@ -413,19 +443,31 @@ const sales = ref([
   mkSale(4, 3, '09:15', 'Diana Marcela', [it('#REP-104', 'Bujía Iridium CR9EIX', 2, 52000)]),
   mkSale(5, 12, '16:30', 'Carlos Mendoza', [it('#REP-101', 'Aceite Sintético 10W40 4T (1L)', 1, 45000), it('#REP-104', 'Bujía Iridium CR9EIX', 1, 52000)]),
   mkSale(6, 40, '12:10', 'Andrea Gómez', [it('#REP-105', 'Filtro de Aceite Yamaha FZ 25', 2, 28000)]),
-  mkSale(7, 100, '10:00', 'Cliente de mostrador', [it('#REP-102', 'Kit de Arrastre Pulsar NS 200', 1, 210000)]),
+  mkSale(7, 100, '10:00', 'Consumidor Final', [it('#REP-102', 'Kit de Arrastre Pulsar NS 200', 1, 210000)]),
   mkSale(8, 400, '14:25', 'Diana Marcela', [it('#REP-103', 'Pastillas de Freno Delanteras', 1, 65000)])
 ])
-let saleCounter = sales.value.length
 
-const sumSales = (list) => list.reduce((a, s) => a + s.total, 0)
-const saleSummary = (s) => s.items.map(i => `${i.qty}× ${i.name}`).join(', ')
-const todaySales = computed(() => sales.value.filter(s => s.date === todayISO()))
+const sumSales = (list) =>
+  Array.isArray(list) ? list.reduce((a, s) => a + (Number(s?.total) || 0), 0) : 0
+let saleCounter = sales.value.length
+const saleSummary = (s) => {
+  const items = Array.isArray(s?.items) ? s.items : []
+  if (!items.length) return 'Sin repuestos'
+  return items.map(i => `${i?.qty ?? 1}× ${i?.name || i?.nombre || 'Repuesto'}`).join(', ')
+}
+
+const todaySales = computed(() => sales.value.filter(s => s?.date === todayISO()))
+
 const filteredSales = computed(() => {
-  const q = search.ventas.trim().toLowerCase()
+  const q = (search.ventas || '').trim().toLowerCase()
   const list = [...todaySales.value].reverse()
   if (!q) return list
-  return list.filter(s => s.client.toLowerCase().includes(q) || s.code.toLowerCase().includes(q) || s.items.some(i => i.name.toLowerCase().includes(q)))
+  return list.filter(s => {
+    const cli = clientDisplay(s?.client).toLowerCase()
+    const code = (s?.code || '').toLowerCase()
+    const items = Array.isArray(s?.items) ? s.items : []
+    return cli.includes(q) || code.includes(q) || items.some(i => (i?.name || i?.nombre || '').toLowerCase().includes(q))
+  })
 })
 
 // Paneles del menú de indicadores
@@ -521,11 +563,11 @@ const confirmSale = () => {
     if (p) { p.stock -= l.qty; p.sold += l.qty }
   })
   saleCounter += 1
-  const client = clients.value.find(c => c.id === saleForm.value.clientId)
+  const client = clients.value.find(c => String(c.id) === String(saleForm.value.clientId))
   sales.value.push({
     id: Date.now(), code: `#VTA-${String(saleCounter).padStart(3, '0')}`, date: todayISO(),
     time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    client: client ? client.name : 'Cliente de mostrador', method: 'Efectivo',
+    client: client ? (client.name || client.nombre || 'Consumidor Final') : 'Consumidor Final', method: 'Efectivo',
     items: cartLines.value.map(l => ({ ...l })), total: cartTotal.value
   })
   showSaleModal.value = false
@@ -664,3 +706,4 @@ const saveCita = () => {
 .toast { position: fixed; bottom: 24px; right: 24px; background: var(--bg-card); color: var(--text-primary); border: 1px solid #E67E22; border-left-width: 4px; border-radius: 10px; padding: 12px 16px; font-size: 13px; font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,0.3); z-index: 200; }
 @media (max-width: 768px) { .big-row { flex-wrap: wrap; } .big-end { align-items: flex-start; } }
 </style>
+
