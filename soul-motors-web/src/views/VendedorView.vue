@@ -515,6 +515,8 @@ const menuItems = computed(() => [
 ])
 
 /* ---------- Nueva venta ---------- */
+const requiereFacturaCliente = ref(false)
+const clientSearch = ref('')
 const showSaleModal = ref(false)
 const saleError = ref('')
 const saleForm = ref({ clientId: '', productCode: '', qty: 1 })
