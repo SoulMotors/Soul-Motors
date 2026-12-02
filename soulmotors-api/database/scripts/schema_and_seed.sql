@@ -603,6 +603,9 @@ CREATE INDEX IF NOT EXISTS idx_pago_venta ON pago(venta_id);
 CREATE INDEX IF NOT EXISTS idx_pago_fecha ON pago(fecha_pago);
 CREATE INDEX IF NOT EXISTS idx_mov_caja_fecha ON mov_caja(fecha_movimiento);
 CREATE INDEX IF NOT EXISTS idx_mov_caja_tipo ON mov_caja(tipo_movimiento);
+CREATE INDEX IF NOT EXISTS idx_mov_caja_fecha ON mov_caja(fecha_movimiento);
+CREATE INDEX IF NOT EXISTS idx_mov_caja_tipo ON mov_caja(tipo_movimiento);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_mov_caja_pago_id ON mov_caja(pago_id) WHERE pago_id IS NOT NULL;
 
 -- Triggers de actualización de timestamp (reutilizando función del Sprint 1)
 DROP TRIGGER IF EXISTS trg_venta_mostrador_actualizado ON venta_mostrador;
@@ -735,6 +738,8 @@ CREATE OR REPLACE FUNCTION fn_reasignar_pedido_proveedor(
     p_motivo TEXT
 ) RETURNS BIGINT AS $$
 DECLARE
+    v_rol_usuario VARCHAR(50);
+    v_activo_usuario BOOLEAN;
     v_pedido pedido_proveedor%ROWTYPE;
     v_nuevo_prov proveedor%ROWTYPE;
     v_nuevo_pedido_id BIGINT;
@@ -742,25 +747,16 @@ DECLARE
     v_costo_item NUMERIC(12, 2);
     r_item RECORD;
 BEGIN
+    SELECT rol, activo INTO v_rol_usuario, v_activo_usuario
+    FROM usuario
+    WHERE id = p_usuario_id;
+
+    IF NOT FOUND OR v_activo_usuario IS NOT TRUE OR v_rol_usuario <> 'ADMINISTRADOR' THEN
+        RAISE EXCEPTION 'Acceso denegado: solo un ADMINISTRADOR activo puede reasignar pedidos a proveedor (usuario_id=%).', p_usuario_id;
+    END IF;
+
     IF p_motivo IS NULL OR LENGTH(TRIM(p_motivo)) = 0 THEN
         RAISE EXCEPTION 'Debe indicar un motivo obligatorio para reasignar el pedido.';
-    END IF;
-
-    SELECT * INTO v_pedido
-    FROM pedido_proveedor
-    WHERE id = p_pedido_id
-    FOR UPDATE;
-
-    IF NOT FOUND THEN
-        RAISE EXCEPTION 'No existe el pedido a proveedor con id=%.', p_pedido_id;
-    END IF;
-
-    IF v_pedido.estado IN ('RECIBIDO', 'REASIGNADO') THEN
-        RAISE EXCEPTION 'No se puede reasignar un pedido en estado %.', v_pedido.estado;
-    END IF;
-
-    IF v_pedido.proveedor_id = p_nuevo_proveedor_id THEN
-        RAISE EXCEPTION 'El proveedor alternativo debe ser distinto al proveedor actual (id=%).', p_nuevo_proveedor_id;
     END IF;
 
     SELECT * INTO v_nuevo_prov
@@ -855,6 +851,375 @@ END;
 $$ LANGUAGE plpgsql;
 
 
+-- ============================================================================
+-- SPRINT 3 - TAREA S3-T02 (SCRUM-31)
+-- Definición de granularidad (DIA, SEMANA, MES) y Vistas SQL de BI
+-- ============================================================================
+
+-- 1. Vista de Ingresos, Costos de Abastecimiento y Margen Operativo (P&L)
+CREATE OR REPLACE VIEW vw_bi_ingresos_pnl AS
+WITH granularidades AS (
+    SELECT unnest(ARRAY['DIA', 'SEMANA', 'MES']) AS granularidad
+),
+ingresos_ot AS (
+    SELECT
+        g.granularidad,
+        CASE g.granularidad
+            WHEN 'DIA' THEN DATE_TRUNC('day', p.creado_at)::DATE
+            WHEN 'SEMANA' THEN DATE_TRUNC('week', p.creado_at)::DATE
+            WHEN 'MES' THEN DATE_TRUNC('month', p.creado_at)::DATE
+        END AS periodo,
+        COUNT(DISTINCT p.orden_id) AS cantidad_ordenes_pagadas,
+        COALESCE(SUM(p.monto), 0)::NUMERIC(14, 2) AS ingresos_taller
+    FROM pago p
+    CROSS JOIN granularidades g
+    WHERE p.orden_id IS NOT NULL
+    GROUP BY g.granularidad, periodo
+),
+ingresos_mostrador AS (
+    SELECT
+        g.granularidad,
+        CASE g.granularidad
+            WHEN 'DIA' THEN DATE_TRUNC('day', p.creado_at)::DATE
+            WHEN 'SEMANA' THEN DATE_TRUNC('week', p.creado_at)::DATE
+            WHEN 'MES' THEN DATE_TRUNC('month', p.creado_at)::DATE
+        END AS periodo,
+        COUNT(DISTINCT p.venta_id) AS cantidad_ventas_mostrador,
+        COALESCE(SUM(p.monto), 0)::NUMERIC(14, 2) AS ingresos_mostrador
+    FROM pago p
+    CROSS JOIN granularidades g
+    WHERE p.venta_id IS NOT NULL
+    GROUP BY g.granularidad, periodo
+),
+costos_abastecimiento AS (
+    SELECT
+        g.granularidad,
+        CASE g.granularidad
+            WHEN 'DIA' THEN DATE_TRUNC('day', COALESCE(pp.fecha_entrega_real, pp.creado_at))::DATE
+            WHEN 'SEMANA' THEN DATE_TRUNC('week', COALESCE(pp.fecha_entrega_real, pp.creado_at))::DATE
+            WHEN 'MES' THEN DATE_TRUNC('month', COALESCE(pp.fecha_entrega_real, pp.creado_at))::DATE
+        END AS periodo,
+        COALESCE(SUM(pp.total_costo), 0)::NUMERIC(14, 2) AS egresos_compras_proveedor
+    FROM pedido_proveedor pp
+    CROSS JOIN granularidades g
+    WHERE pp.estado = 'RECIBIDO'
+    GROUP BY g.granularidad, periodo
+),
+periodos_base AS (
+    SELECT granularidad, periodo FROM ingresos_ot
+    UNION
+    SELECT granularidad, periodo FROM ingresos_mostrador
+    UNION
+    SELECT granularidad, periodo FROM costos_abastecimiento
+)
+SELECT
+    pb.granularidad,
+    pb.periodo,
+    COALESCE(iot.cantidad_ordenes_pagadas, 0) AS cantidad_ordenes_pagadas,
+    COALESCE(im.cantidad_ventas_mostrador, 0) AS cantidad_ventas_mostrador,
+    COALESCE(iot.ingresos_taller, 0.00) AS ingresos_taller,
+    COALESCE(im.ingresos_mostrador, 0.00) AS ingresos_mostrador,
+    (COALESCE(iot.ingresos_taller, 0.00) + COALESCE(im.ingresos_mostrador, 0.00))::NUMERIC(14, 2) AS ingresos_totales,
+    COALESCE(ca.egresos_compras_proveedor, 0.00) AS egresos_compras_proveedor,
+    ((COALESCE(iot.ingresos_taller, 0.00) + COALESCE(im.ingresos_mostrador, 0.00))
+        - COALESCE(ca.egresos_compras_proveedor, 0.00))::NUMERIC(14, 2) AS margen_operativo_neto
+FROM periodos_base pb
+LEFT JOIN ingresos_ot iot ON iot.granularidad = pb.granularidad AND iot.periodo = pb.periodo
+LEFT JOIN ingresos_mostrador im ON im.granularidad = pb.granularidad AND im.periodo = pb.periodo
+LEFT JOIN costos_abastecimiento ca ON ca.granularidad = pb.granularidad AND ca.periodo = pb.periodo;
+
+
+-- 2. Vista de Ventas y Desempeño por Vendedor
+CREATE OR REPLACE VIEW vw_bi_ventas_vendedor AS
+WITH granularidades AS (
+    SELECT unnest(ARRAY['DIA', 'SEMANA', 'MES']) AS granularidad
+),
+operaciones_vendedor AS (
+    SELECT
+        vm.vendedor_id,
+        'MOSTRADOR'::VARCHAR(20) AS canal,
+        vm.total AS monto,
+        vm.creado_at AS fecha
+    FROM venta_mostrador vm
+    WHERE vm.estado = 'COMPLETADA'
+    UNION ALL
+    SELECT
+        ot.vendedor_id,
+        'TALLER'::VARCHAR(20) AS canal,
+        ot.total_orden AS monto,
+        ot.creado_at AS fecha
+    FROM orden_trabajo ot
+    WHERE ot.vendedor_id IS NOT NULL
+      AND ot.estado IN ('FINALIZADA', 'ENTREGADA')
+)
+SELECT
+    g.granularidad,
+    CASE g.granularidad
+        WHEN 'DIA' THEN DATE_TRUNC('day', ov.fecha)::DATE
+        WHEN 'SEMANA' THEN DATE_TRUNC('week', ov.fecha)::DATE
+        WHEN 'MES' THEN DATE_TRUNC('month', ov.fecha)::DATE
+    END AS periodo,
+    u.id AS vendedor_id,
+    u.nombre AS vendedor_nombre,
+    COUNT(*) AS total_operaciones,
+    COUNT(*) FILTER (WHERE ov.canal = 'MOSTRADOR') AS operaciones_mostrador,
+    COUNT(*) FILTER (WHERE ov.canal = 'TALLER') AS operaciones_taller,
+    COALESCE(SUM(ov.monto), 0)::NUMERIC(14, 2) AS monto_total_vendido,
+    COALESCE(AVG(ov.monto), 0)::NUMERIC(14, 2) AS ticket_promedio
+FROM operaciones_vendedor ov
+JOIN usuario u ON u.id = ov.vendedor_id
+CROSS JOIN granularidades g
+GROUP BY g.granularidad, periodo, u.id, u.nombre;
+
+
+-- 3. Vista de Rotación y Ritmo de Compra por Pieza
+CREATE OR REPLACE VIEW vw_bi_rotacion_ritmo_piezas AS
+WITH salidas_30d AS (
+    SELECT
+        pieza_id,
+        SUM(cantidad) AS unidades_consumidas_30d
+    FROM (
+        SELECT dv.pieza_id, dv.cantidad
+        FROM detalle_venta dv
+        JOIN venta_mostrador vm ON vm.id = dv.venta_id
+        WHERE vm.estado = 'COMPLETADA'
+          AND vm.creado_at >= CURRENT_TIMESTAMP - INTERVAL '30 days'
+        UNION ALL
+        SELECT do2.pieza_id, do2.cantidad
+        FROM detalle_orden do2
+        JOIN orden_trabajo ot ON ot.id = do2.orden_id
+        WHERE do2.estado_solicitud = 'APROBADA'
+          AND ot.estado <> 'CANCELADA'
+          AND do2.creado_at >= CURRENT_TIMESTAMP - INTERVAL '30 days'
+    ) s
+    GROUP BY pieza_id
+),
+compras_30d AS (
+    SELECT
+        dpp.pieza_id,
+        SUM(dpp.cantidad) AS unidades_compradas_30d,
+        COUNT(DISTINCT pp.id) AS pedidos_recibidos_30d
+    FROM detalle_pedido_proveedor dpp
+    JOIN pedido_proveedor pp ON pp.id = dpp.pedido_id
+    WHERE pp.estado = 'RECIBIDO'
+      AND COALESCE(pp.fecha_entrega_real, pp.creado_at) >= CURRENT_TIMESTAMP - INTERVAL '30 days'
+    GROUP BY dpp.pieza_id
+)
+SELECT
+    p.id AS pieza_id,
+    p.sku,
+    p.nombre AS pieza_nombre,
+    p.categoria,
+    p.stock_actual,
+    p.stock_minimo,
+    p.precio_venta,
+    COALESCE(s.unidades_consumidas_30d, 0) AS unidades_salidas_30d,
+    COALESCE(c.unidades_compradas_30d, 0) AS unidades_compradas_30d,
+    COALESCE(c.pedidos_recibidos_30d, 0) AS frecuencia_compra_30d,
+    ROUND(COALESCE(s.unidades_consumidas_30d, 0) / 30.0, 2) AS ritmo_consumo_diario,
+    CASE
+        WHEN COALESCE(s.unidades_consumidas_30d, 0) = 0 THEN NULL
+        ELSE ROUND(p.stock_actual / (s.unidades_consumidas_30d / 30.0), 1)
+    END AS dias_cobertura_estimados,
+    CASE
+        WHEN COALESCE(s.unidades_consumidas_30d, 0) >= 15 THEN 'ALTA_ROTACION'
+        WHEN COALESCE(s.unidades_consumidas_30d, 0) >= 5 THEN 'MEDIA_ROTACION'
+        ELSE 'BAJA_ROTACION'
+    END AS clasificacion_rotacion
+FROM pieza p
+LEFT JOIN salidas_30d s ON s.pieza_id = p.id
+LEFT JOIN compras_30d c ON c.pieza_id = p.id;
+
+
+-- 4. Vista de Top de Piezas (Más Vendidas e Instaladas por Granularidad)
+CREATE OR REPLACE VIEW vw_bi_top_piezas AS
+WITH granularidades AS (
+    SELECT unnest(ARRAY['DIA', 'SEMANA', 'MES']) AS granularidad
+),
+movimientos_piezas AS (
+    SELECT
+        dv.pieza_id,
+        dv.cantidad,
+        dv.subtotal AS monto,
+        vm.creado_at AS fecha
+    FROM detalle_venta dv
+    JOIN venta_mostrador vm ON vm.id = dv.venta_id
+    WHERE vm.estado = 'COMPLETADA'
+    UNION ALL
+    SELECT
+        do2.pieza_id,
+        do2.cantidad,
+        CASE WHEN do2.cubierto_por_garantia THEN 0 ELSE (do2.cantidad * COALESCE(do2.precio_unitario_historico, 0)) END AS monto,
+        do2.creado_at AS fecha
+    FROM detalle_orden do2
+    JOIN orden_trabajo ot ON ot.id = do2.orden_id
+    WHERE do2.estado_solicitud = 'APROBADA'
+      AND ot.estado <> 'CANCELADA'
+),
+agregado AS (
+    SELECT
+        g.granularidad,
+        CASE g.granularidad
+            WHEN 'DIA' THEN DATE_TRUNC('day', mp.fecha)::DATE
+            WHEN 'SEMANA' THEN DATE_TRUNC('week', mp.fecha)::DATE
+            WHEN 'MES' THEN DATE_TRUNC('month', mp.fecha)::DATE
+        END AS periodo,
+        p.id AS pieza_id,
+        p.sku,
+        p.nombre AS pieza_nombre,
+        p.categoria,
+        SUM(mp.cantidad) AS total_unidades,
+        COALESCE(SUM(mp.monto), 0)::NUMERIC(14, 2) AS total_facturado
+    FROM movimientos_piezas mp
+    JOIN pieza p ON p.id = mp.pieza_id
+    CROSS JOIN granularidades g
+    GROUP BY g.granularidad, periodo, p.id, p.sku, p.nombre, p.categoria
+)
+SELECT
+    granularidad,
+    periodo,
+    DENSE_RANK() OVER (PARTITION BY granularidad, periodo ORDER BY total_unidades DESC, total_facturado DESC) AS ranking,
+    pieza_id,
+    sku,
+    pieza_nombre,
+    categoria,
+    total_unidades,
+    total_facturado
+FROM agregado;
+
+
+-- 5. Vista de Tasa de Garantías Activas y Reclamadas
+CREATE OR REPLACE VIEW vw_bi_tasa_garantias AS
+WITH granularidades AS (
+    SELECT unnest(ARRAY['DIA', 'SEMANA', 'MES']) AS granularidad
+)
+SELECT
+    g.granularidad,
+    CASE g.granularidad
+        WHEN 'DIA' THEN DATE_TRUNC('day', go2.creado_at)::DATE
+        WHEN 'SEMANA' THEN DATE_TRUNC('week', go2.creado_at)::DATE
+        WHEN 'MES' THEN DATE_TRUNC('month', go2.creado_at)::DATE
+    END AS periodo,
+    COUNT(go2.id) AS total_garantias_emitidas,
+    COUNT(go2.id) FILTER (WHERE go2.estado_garantia = 'VIGENTE' AND go2.fecha_vencimiento >= CURRENT_DATE) AS garantias_activas,
+    COUNT(go2.id) FILTER (WHERE go2.estado_garantia = 'VENCIDA' OR (go2.estado_garantia = 'VIGENTE' AND go2.fecha_vencimiento < CURRENT_DATE)) AS garantias_vencidas,
+    COUNT(go2.id) FILTER (WHERE go2.estado_garantia = 'RECLAMADA') AS garantias_reclamadas,
+    COUNT(go2.id) FILTER (WHERE go2.estado_garantia = 'ANULADA_POR_MANIPULACION') AS garantias_anuladas,
+    ROUND(
+        (COUNT(go2.id) FILTER (WHERE go2.estado_garantia = 'RECLAMADA')::NUMERIC / NULLIF(COUNT(go2.id), 0)) * 100,
+        2
+    ) AS tasa_reclamo_porcentaje
+FROM garantia_orden go2
+CROSS JOIN granularidades g
+GROUP BY g.granularidad, periodo;
+
+
+-- 6. Vista de Cumplimiento y Desempeño de Proveedores
+CREATE OR REPLACE VIEW vw_bi_cumplimiento_proveedores AS
+SELECT
+    pr.id AS proveedor_id,
+    pr.nit,
+    pr.nombre AS proveedor_nombre,
+    pr.tiempo_entrega_dias AS tiempo_pactado_dias,
+    pr.activo,
+    COUNT(pp.id) AS total_pedidos,
+    COUNT(pp.id) FILTER (WHERE pp.estado = 'RECIBIDO') AS pedidos_recibidos,
+    COUNT(pp.id) FILTER (
+        WHERE pp.estado = 'RECIBIDO'
+          AND pp.fecha_entrega_real IS NOT NULL
+          AND pp.fecha_entrega_real::DATE <= pp.fecha_entrega_estimada
+    ) AS recibidos_a_tiempo,
+    COUNT(pp.id) FILTER (
+        WHERE pp.estado = 'RECIBIDO'
+          AND pp.fecha_entrega_real IS NOT NULL
+          AND pp.fecha_entrega_real::DATE > pp.fecha_entrega_estimada
+    ) AS recibidos_con_retraso,
+    COUNT(pp.id) FILTER (WHERE pp.estado IN ('INCUMPLIDO', 'REASIGNADO')) AS pedidos_incumplidos_o_reasignados,
+    ROUND(
+        (COUNT(pp.id) FILTER (
+            WHERE pp.estado = 'RECIBIDO'
+              AND (pp.fecha_entrega_real IS NULL OR pp.fecha_entrega_real::DATE <= pp.fecha_entrega_estimada)
+        )::NUMERIC / NULLIF(COUNT(pp.id) FILTER (WHERE pp.estado IN ('RECIBIDO', 'INCUMPLIDO', 'REASIGNADO')), 0)) * 100,
+        2
+    ) AS tasa_cumplimiento_porcentaje,
+    ROUND(
+        AVG(EXTRACT(EPOCH FROM (pp.fecha_entrega_real - pp.fecha_pedido)) / 86400.0)
+        FILTER (WHERE pp.estado = 'RECIBIDO' AND pp.fecha_entrega_real IS NOT NULL),
+        1
+    ) AS promedio_dias_entrega_real,
+    COALESCE(SUM(pp.total_costo) FILTER (WHERE pp.estado = 'RECIBIDO'), 0)::NUMERIC(14, 2) AS monto_total_comprado
+FROM proveedor pr
+LEFT JOIN pedido_proveedor pp ON pp.proveedor_id = pr.id
+GROUP BY pr.id, pr.nit, pr.nombre, pr.tiempo_entrega_dias, pr.activo;
+
+
+-- 7. Vista de Arqueo de Caja por Granularidad y Método de Pago
+CREATE OR REPLACE VIEW vw_bi_arqueo_caja AS
+WITH granularidades AS (
+    SELECT unnest(ARRAY['DIA', 'SEMANA', 'MES']) AS granularidad
+)
+SELECT
+    g.granularidad,
+    CASE g.granularidad
+        WHEN 'DIA' THEN DATE_TRUNC('day', mc.creado_at)::DATE
+        WHEN 'SEMANA' THEN DATE_TRUNC('week', mc.creado_at)::DATE
+        WHEN 'MES' THEN DATE_TRUNC('month', mc.creado_at)::DATE
+    END AS periodo,
+    mc.metodo_pago,
+    COUNT(mc.id) AS cantidad_movimientos,
+    COALESCE(SUM(mc.monto) FILTER (WHERE mc.tipo_movimiento = 'INGRESO'), 0)::NUMERIC(14, 2) AS total_ingresos,
+    COALESCE(SUM(mc.monto) FILTER (WHERE mc.tipo_movimiento = 'EGRESO'), 0)::NUMERIC(14, 2) AS total_egresos,
+    (COALESCE(SUM(mc.monto) FILTER (WHERE mc.tipo_movimiento = 'INGRESO'), 0)
+        - COALESCE(SUM(mc.monto) FILTER (WHERE mc.tipo_movimiento = 'EGRESO'), 0))::NUMERIC(14, 2) AS saldo_neto
+FROM mov_caja mc
+CROSS JOIN granularidades g
+GROUP BY g.granularidad, periodo, mc.metodo_pago;
+
+
+-- 8. Vista Consolidada de Conteo de Estados Operativos (Aislada a tablas S1–S3-T01b)
+CREATE OR REPLACE VIEW vw_bi_conteo_estados AS
+SELECT 'ORDEN_TRABAJO'::VARCHAR(30) AS entidad, estado, COUNT(*) AS cantidad
+FROM orden_trabajo
+GROUP BY estado
+UNION ALL
+SELECT 'PEDIDO_PROVEEDOR'::VARCHAR(30) AS entidad, estado, COUNT(*) AS cantidad
+FROM pedido_proveedor
+GROUP BY estado
+UNION ALL
+SELECT 'GARANTIA'::VARCHAR(30) AS entidad, estado_garantia AS estado, COUNT(*) AS cantidad
+FROM garantia_orden
+GROUP BY estado_garantia;
+
+-- 9. Vista de Alertas de Stock Mínimo con Proveedor Principal Sugerido
+CREATE OR REPLACE VIEW vw_bi_alertas_stock AS
+SELECT
+    p.id AS pieza_id,
+    p.sku,
+    p.nombre AS pieza_nombre,
+    p.categoria,
+    p.stock_actual,
+    p.stock_minimo,
+    GREATEST(p.stock_minimo - p.stock_actual, 0) AS unidades_faltantes,
+    CASE
+        WHEN p.stock_actual = 0 THEN 'AGOTADO'
+        WHEN p.stock_actual <= p.stock_minimo THEN 'STOCK_BAJO'
+        ELSE 'NORMAL'
+    END AS nivel_alerta,
+    pr.id AS proveedor_principal_id,
+    pr.nombre AS proveedor_principal_nombre,
+    pp.costo_pactado AS costo_reposicion_unitario,
+    pr.tiempo_entrega_dias
+FROM pieza p
+LEFT JOIN pieza_proveedor pp
+    ON pp.pieza_id = p.id
+   AND pp.prioridad = 1
+LEFT JOIN proveedor pr
+    ON pr.id = pp.proveedor_id
+   AND pr.activo IS TRUE
+WHERE p.stock_actual <= p.stock_minimo
+ORDER BY p.stock_actual ASC, (p.stock_minimo - p.stock_actual) DESC;
+
+
 -- ==========================================
 -- DATOS SEMILLA (DINÁMICOS SIN IDs QUEMADOS)
 -- ==========================================
@@ -862,7 +1227,9 @@ $$ LANGUAGE plpgsql;
 -- Hash BCrypt real correspondiente a: "SoulMotors2026*"
 INSERT INTO usuario (nombre, rol, username, password) VALUES
 ('Admin General', 'ADMINISTRADOR', 'admin', '$2a$10$3aPn0nxkbPeaqrpa2Nqcyuox34MrI7sobtj4H.l6Bqopi5KD7GyJe'),
-('Mecánico Juan', 'MECANICO', 'empleado1', '$2a$10$3aPn0nxkbPeaqrpa2Nqcyuox34MrI7sobtj4H.l6Bqopi5KD7GyJe')
+('Mecánico Juan', 'MECANICO', 'empleado1', '$2a$10$3aPn0nxkbPeaqrpa2Nqcyuox34MrI7sobtj4H.l6Bqopi5KD7GyJe'),
+('Gerente General', 'GERENTE', 'gerente1', '$2a$10$3aPn0nxkbPeaqrpa2Nqcyuox34MrI7sobtj4H.l6Bqopi5KD7GyJe'),
+('Vendedor Mostrador', 'VENDEDOR', 'vendedor1', '$2a$10$3aPn0nxkbPeaqrpa2Nqcyuox34MrI7sobtj4H.l6Bqopi5KD7GyJe')
 ON CONFLICT (username) DO NOTHING;
 
 INSERT INTO cliente (documento, nombre, telefono) VALUES
