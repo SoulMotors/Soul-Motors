@@ -1276,6 +1276,111 @@ WHERE p.stock_actual <= p.stock_minimo
 ORDER BY p.stock_actual ASC, (p.stock_minimo - p.stock_actual) DESC;
 
 
+
+-- ============================================================================
+-- SPRINT 3 - TAREA S3-T03 (SCRUM-32)
+-- Tabla: tarea, consulta de empleado con menor carga y actualización de vista BI
+-- ============================================================================
+
+-- 1. Tabla de Tareas Operativas Diarias
+CREATE TABLE IF NOT EXISTS tarea (
+    id BIGSERIAL PRIMARY KEY,
+    asignado_a_id BIGINT NOT NULL,
+    creado_por_id BIGINT NOT NULL,
+    orden_id BIGINT NULL,
+    titulo VARCHAR(120) NOT NULL,
+    descripcion TEXT NULL,
+    prioridad VARCHAR(15) NOT NULL DEFAULT 'MEDIA'
+        CHECK (prioridad IN ('ALTA', 'MEDIA', 'BAJA')),
+    estado VARCHAR(20) NOT NULL DEFAULT 'PENDIENTE'
+        CHECK (estado IN ('PENDIENTE', 'EN_PROGRESO', 'COMPLETADA', 'CANCELADA')),
+    fecha_programada DATE NOT NULL DEFAULT CURRENT_DATE,
+    creado_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    actualizado_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_tarea_asignado_a
+        FOREIGN KEY (asignado_a_id) REFERENCES usuario(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_tarea_creado_por
+        FOREIGN KEY (creado_por_id) REFERENCES usuario(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_tarea_orden
+        FOREIGN KEY (orden_id) REFERENCES orden_trabajo(id) ON DELETE SET NULL
+);
+
+-- Índices para bandeja "Mis Tareas" y cálculo de carga diaria
+CREATE INDEX IF NOT EXISTS idx_tarea_asignado_fecha_estado
+    ON tarea(asignado_a_id, fecha_programada, estado);
+CREATE INDEX IF NOT EXISTS idx_tarea_orden
+    ON tarea(orden_id) WHERE orden_id IS NOT NULL;
+
+-- Trigger de actualización de timestamp
+DROP TRIGGER IF EXISTS trg_tarea_actualizado ON tarea;
+CREATE TRIGGER trg_tarea_actualizado
+    BEFORE UPDATE ON tarea
+    FOR EACH ROW EXECUTE FUNCTION actualizar_timestamp();
+
+-- Trigger de auditoría automática
+DROP TRIGGER IF EXISTS trg_audit_tarea ON tarea;
+CREATE TRIGGER trg_audit_tarea
+    AFTER INSERT OR UPDATE OR DELETE ON tarea
+    FOR EACH ROW EXECUTE FUNCTION fn_audit_log_generico();
+
+-- 2. Función SQL: Obtener empleado activo con menor carga laboral del día (HU-11 / HU-12)
+CREATE OR REPLACE FUNCTION fn_obtener_empleado_menor_carga(
+    p_fecha DATE DEFAULT CURRENT_DATE,
+    p_rol VARCHAR(50) DEFAULT 'MECANICO',
+    p_excluir_usuario_id BIGINT DEFAULT NULL
+) RETURNS TABLE (
+    usuario_id BIGINT,
+    nombre VARCHAR(100),
+    rol VARCHAR(50),
+    tareas_activas_dia BIGINT,
+    ordenes_activas BIGINT,
+    carga_total BIGINT
+) AS $$
+BEGIN
+    RETURN QUERY
+    SELECT
+        u.id AS usuario_id,
+        u.nombre,
+        u.rol,
+        COUNT(DISTINCT t.id) AS tareas_activas_dia,
+        COUNT(DISTINCT ot.id) AS ordenes_activas,
+        (COUNT(DISTINCT t.id) + COUNT(DISTINCT ot.id)) AS carga_total
+    FROM usuario u
+    LEFT JOIN tarea t
+        ON t.asignado_a_id = u.id
+       AND t.fecha_programada = p_fecha
+       AND t.estado IN ('PENDIENTE', 'EN_PROGRESO')
+    LEFT JOIN orden_trabajo ot
+        ON ot.mecanico_asignado_id = u.id
+       AND ot.estado IN ('DIAGNOSTICO', 'PENDIENTE', 'EN_PROCESO')
+    WHERE u.activo IS TRUE
+      AND (p_rol IS NULL OR u.rol = p_rol)
+      AND (p_excluir_usuario_id IS NULL OR u.id <> p_excluir_usuario_id)
+    GROUP BY u.id, u.nombre, u.rol
+    ORDER BY carga_total ASC, tareas_activas_dia ASC, u.id ASC;
+END;
+$$ LANGUAGE plpgsql;
+
+-- 3. Actualizar vista BI de estados incluyendo la entidad TAREA
+CREATE OR REPLACE VIEW vw_bi_conteo_estados AS
+SELECT 'ORDEN_TRABAJO'::VARCHAR(30) AS entidad, estado, COUNT(*) AS cantidad
+FROM orden_trabajo
+GROUP BY estado
+UNION ALL
+SELECT 'PEDIDO_PROVEEDOR'::VARCHAR(30) AS entidad, estado, COUNT(*) AS cantidad
+FROM pedido_proveedor
+GROUP BY estado
+UNION ALL
+SELECT 'GARANTIA'::VARCHAR(30) AS entidad, estado_garantia AS estado, COUNT(*) AS cantidad
+FROM garantia_orden
+GROUP BY estado_garantia
+UNION ALL
+SELECT 'TAREA'::VARCHAR(30) AS entidad, estado, COUNT(*) AS cantidad
+FROM tarea
+GROUP BY estado;
+
+
 -- ==========================================
 -- DATOS SEMILLA (DINÁMICOS SIN IDs QUEMADOS)
 -- ==========================================
