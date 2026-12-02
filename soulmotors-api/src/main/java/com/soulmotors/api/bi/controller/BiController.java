@@ -1,0 +1,96 @@
+package com.soulmotors.api.bi.controller;
+
+import com.soulmotors.api.bi.dto.*;
+import com.soulmotors.api.bi.service.BiService;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.time.LocalDate;
+import java.util.List;
+
+@RestController
+@RequestMapping("/bi")
+@PreAuthorize("hasAnyRole('GERENTE', 'ADMINISTRADOR')")
+public class BiController {
+
+    private final BiService biService;
+
+    public BiController(BiService biService) {
+        this.biService = biService;
+    }
+
+    @GetMapping("/resumen")
+    public DashboardBiResumenDto obtenerResumen(
+            @RequestParam(defaultValue = "MES") String granularidad,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate desde,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate hasta,
+            @RequestParam(defaultValue = "10") int topLimit) {
+        return biService.obtenerResumenDashboard(granularidad, desde, hasta, topLimit);
+    }
+
+    @GetMapping("/ingresos-pnl")
+    public List<IngresosPnlDto> obtenerIngresosPnl(
+            @RequestParam(defaultValue = "MES") String granularidad,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate desde,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate hasta) {
+        return biService.obtenerIngresosPnl(granularidad, desde, hasta);
+    }
+
+    @GetMapping("/ventas-vendedor")
+    public List<VentasVendedorDto> obtenerVentasVendedor(
+            @RequestParam(defaultValue = "MES") String granularidad,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate desde,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate hasta) {
+        return biService.obtenerVentasVendedor(granularidad, desde, hasta);
+    }
+
+    @GetMapping("/rotacion-piezas")
+    public List<RotacionPiezaDto> obtenerRotacionPiezas(
+            @RequestParam(required = false) String clasificacion) {
+        return biService.obtenerRotacionPiezas(clasificacion);
+    }
+
+    @GetMapping("/top-piezas")
+    public List<TopPiezaDto> obtenerTopPiezas(
+            @RequestParam(defaultValue = "MES") String granularidad,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate desde,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate hasta,
+            @RequestParam(defaultValue = "10") int limite) {
+        return biService.obtenerTopPiezas(granularidad, desde, hasta, limite);
+    }
+
+    @GetMapping("/tasa-garantias")
+    public List<TasaGarantiaDto> obtenerTasaGarantias(
+            @RequestParam(defaultValue = "MES") String granularidad,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate desde,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate hasta) {
+        return biService.obtenerTasaGarantias(granularidad, desde, hasta);
+    }
+
+    @GetMapping("/cumplimiento-proveedores")
+    public List<CumplimientoProveedorDto> obtenerCumplimientoProveedores() {
+        return biService.obtenerCumplimientoProveedores();
+    }
+
+    @GetMapping("/arqueo-caja")
+    public List<ArqueoCajaDto> obtenerArqueoCaja(
+            @RequestParam(defaultValue = "MES") String granularidad,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate desde,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate hasta) {
+        return biService.obtenerArqueoCaja(granularidad, desde, hasta);
+    }
+
+    @GetMapping("/conteo-estados")
+    public List<ConteoEstadoDto> obtenerConteoEstados() {
+        return biService.obtenerConteoEstados();
+    }
+
+    @GetMapping("/alertas-stock")
+    public List<AlertaStockDto> obtenerAlertasStock() {
+        return biService.obtenerAlertasStock();
+    }
+}
