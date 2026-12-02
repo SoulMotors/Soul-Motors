@@ -234,7 +234,7 @@
               <label for="reqFacturaCliente" style="margin:0;cursor:pointer;">Factura a nombre de cliente registrado (por defecto: Consumidor Final)</label>
             </div>
             <template v-if="requiereFacturaCliente">
-              <input v-model="clientSearch" type="text" placeholder="Buscar cliente por nombre o cédula..." class="form-input" style="margin-bottom:6px;" />
+               v-model="clientSearch" type="text" placeholder="Buscar cliente por nombre o cédula..." class="form-input" style="margin-bottom:6px;" />
               <select v-model="saleForm.clientId" class="form-input">
                 <option value="" disabled>Selecciona un cliente registrado</option>
                 <option v-for="c in filteredSaleClients" :key="c.id" :value="c.id">{{ c.name }} - CC {{ c.documento }}</option>
@@ -323,7 +323,7 @@
 
 <script setup>
 
-import { ref, reactive, computed, onUnmounted } from 'vue'
+import { ref, reactive, computed, watch, onUnmounted } from 'vue'
 import {
   ShoppingBag, Package, Users, CalendarDays, Receipt, Wallet, PackageSearch, Search, List, LayoutGrid,
   PlusCircle, UserPlus, CalendarPlus, ShoppingCart, Plus, Minus, Trash2, X, Banknote, ClipboardList
@@ -523,12 +523,21 @@ const cartTotal = computed(() => cartLines.value.reduce((a, l) => a + l.qty * l.
 const stockOf = (code) => (products.value.find(p => p.code === code) || { stock: 0 }).stock
 
 const openSaleModal = (productCode = null, clientId = '') => {
+  requiereFacturaCliente.value = Boolean(clientId)
+  clientSearch.value = ''
   saleForm.value = { clientId, productCode: productCode || '', qty: 1 }
   cartLines.value = []
   saleError.value = ''
   if (productCode) addLine()
   showSaleModal.value = true
 }
+watch(requiereFacturaCliente, (checked) => {
+  if (!checked) {
+    clientSearch.value = ''
+    saleForm.value.clientId = ''
+  }
+  saleError.value = ''
+})
 const sellFromDetail = (code) => { selectedProduct.value = null; openSaleModal(code) }
 const sellToClient = (id) => { selectedClient.value = null; openSaleModal(null, id) }
 
@@ -553,7 +562,11 @@ const changeQty = (line, delta) => {
   if (next > stockOf(line.code)) { saleError.value = `Solo hay ${stockOf(line.code)} u. disponibles de "${line.name}".`; return }
   line.qty = next
 }
-const confirmSale = () => {
+  const confirmSale = () => {
+  if (requiereFacturaCliente.value && !saleForm.value.clientId) {
+    saleError.value = 'Selecciona un cliente registrado o desmarca la factura a cliente registrado.'
+    return
+  }
   if (!cartLines.value.length) { saleError.value = 'Agrega al menos un repuesto a la venta.'; return }
   for (const l of cartLines.value) {
     if (l.qty > stockOf(l.code)) { saleError.value = `El stock de "${l.name}" cambió. Ajusta la cantidad.`; return }
