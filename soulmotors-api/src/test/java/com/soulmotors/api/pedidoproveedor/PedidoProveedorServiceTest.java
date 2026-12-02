@@ -151,9 +151,29 @@ class PedidoProveedorServiceTest {
     }
 
     @Test
+    void enviarSolicitudCambiaEstadoDeGeneradoAEnviado() {
+        PedidoProveedor pedido = construirPedidoBase(50L, provPrincipal, EstadoPedido.GENERADO);
+        when(pedidoRepository.findByIdForUpdate(50L)).thenReturn(Optional.of(pedido));
+        when(pedidoRepository.save(any(PedidoProveedor.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        PedidoProveedorDto dto = service.enviarSolicitud(50L);
+
+        assertEquals(EstadoPedido.ENVIADO, dto.estado());
+    }
+
+    @Test
+    void enviarSolicitudRechazaPedidoQueNoEstaGenerado() {
+        PedidoProveedor pedido = construirPedidoBase(50L, provPrincipal, EstadoPedido.ENVIADO);
+        when(pedidoRepository.findByIdForUpdate(50L)).thenReturn(Optional.of(pedido));
+
+        assertThrows(ConflictoException.class, () -> service.enviarSolicitud(50L));
+        verify(pedidoRepository, never()).save(any());
+    }
+
+    @Test
     void recibirPedidoIncrementaStockYRegistraMovimientoEntrada() {
         PedidoProveedor pedido = construirPedidoBase(50L, provPrincipal, EstadoPedido.ENVIADO);
-        when(pedidoRepository.findDetalleById(50L)).thenReturn(Optional.of(pedido));
+        when(pedidoRepository.findByIdForUpdate(50L)).thenReturn(Optional.of(pedido));
         when(piezaRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(pieza));
         when(pedidoRepository.save(any(PedidoProveedor.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -170,9 +190,93 @@ class PedidoProveedorServiceTest {
     }
 
     @Test
+    void sugerirAlternativosOrdenaPorTarifasTiempoEntregaYCostoSinFallarConTiempoNulo() {
+        Pieza pieza2 = new Pieza();
+        pieza2.setId(101L);
+        pieza2.setSku("REP-002");
+        pieza2.setNombre("Filtro de Aceite");
+        pieza2.setCategoria(TipoPieza.Repuesto);
+        pieza2.setPrecioVenta(new BigDecimal("25000.00"));
+        pieza2.setStockActual(2);
+        pieza2.setStockMinimo(5);
+
+        PedidoProveedor pedido = construirPedidoBase(50L, provPrincipal, EstadoPedido.INCUMPLIDO);
+        DetallePedidoProveedor d2 = new DetallePedidoProveedor();
+        d2.setId(2L);
+        d2.setPieza(pieza2);
+        d2.setCantidad(2);
+        d2.setCostoUnitarioPactado(new BigDecimal("15000.00"));
+        d2.setSubtotal(new BigDecimal("30000.00"));
+        pedido.agregarDetalle(d2);
+        pedido.setTotalCosto(new BigDecimal("114000.00"));
+
+        // Proveedor A (id=20): 2 tarifas pactadas, tiempoEntregaDias = 3
+        provAlternativo.setTiempoEntregaDias(3);
+
+        // Proveedor B (id=30): 2 tarifas pactadas, tiempoEntregaDias = 1 (debe quedar primero)
+        Proveedor provRapido = new Proveedor();
+        provRapido.setId(30L);
+        provRapido.setNit("700111222-3");
+        provRapido.setNombre("Repuestos Express");
+        provRapido.setTiempoEntregaDias(1);
+        provRapido.setActivo(true);
+
+        // Proveedor C (id=40): 1 tarifa pactada, tiempoEntregaDias = null (no debe lanzar NPE y queda al final)
+        Proveedor provSinTiempo = new Proveedor();
+        provSinTiempo.setId(40L);
+        provSinTiempo.setNit("600333444-4");
+        provSinTiempo.setNombre("Suministros Norte");
+        provSinTiempo.setTiempoEntregaDias(null);
+        provSinTiempo.setActivo(true);
+
+        PiezaProveedor pp1A = new PiezaProveedor();
+        pp1A.setPieza(pieza);
+        pp1A.setProveedor(provAlternativo);
+        pp1A.setCostoPactado(new BigDecimal("27000.00"));
+
+        PiezaProveedor pp2A = new PiezaProveedor();
+        pp2A.setPieza(pieza2);
+        pp2A.setProveedor(provAlternativo);
+        pp2A.setCostoPactado(new BigDecimal("14000.00"));
+
+        PiezaProveedor pp1B = new PiezaProveedor();
+        pp1B.setPieza(pieza);
+        pp1B.setProveedor(provRapido);
+        pp1B.setCostoPactado(new BigDecimal("29000.00"));
+
+        PiezaProveedor pp2B = new PiezaProveedor();
+        pp2B.setPieza(pieza2);
+        pp2B.setProveedor(provRapido);
+        pp2B.setCostoPactado(new BigDecimal("15000.00"));
+
+        PiezaProveedor pp1C = new PiezaProveedor();
+        pp1C.setPieza(pieza);
+        pp1C.setProveedor(provSinTiempo);
+        pp1C.setCostoPactado(new BigDecimal("26000.00"));
+
+        when(pedidoRepository.findDetalleById(50L)).thenReturn(Optional.of(pedido));
+        when(piezaProveedorRepository.findByPieza_IdOrderByPrioridadAsc(100L))
+                .thenReturn(List.of(pp1C, pp1A, pp1B));
+        when(piezaProveedorRepository.findByPieza_IdOrderByPrioridadAsc(101L))
+                .thenReturn(List.of(pp2A, pp2B));
+
+        List<ProveedorAlternativoDto> alternativos = service.sugerirAlternativos(50L);
+
+        assertEquals(3, alternativos.size());
+        assertEquals(30L, alternativos.get(0).proveedorId());
+        assertEquals(2, alternativos.get(0).piezasConTarifaPactada());
+        assertEquals(20L, alternativos.get(1).proveedorId());
+        assertEquals(2, alternativos.get(1).piezasConTarifaPactada());
+        assertEquals(40L, alternativos.get(2).proveedorId());
+        assertNull(alternativos.get(2).tiempoEntregaDias());
+        assertEquals(new BigDecimal("108000.00"), alternativos.get(2).costoTotalEstimado());
+        assertEquals(new BigDecimal("-6000.00"), alternativos.get(2).diferenciaCosto());
+    }
+
+    @Test
     void marcarIncumplimientoActualizaEstadoYMotivo() {
         PedidoProveedor pedido = construirPedidoBase(50L, provPrincipal, EstadoPedido.ENVIADO);
-        when(pedidoRepository.findDetalleById(50L)).thenReturn(Optional.of(pedido));
+        when(pedidoRepository.findByIdForUpdate(50L)).thenReturn(Optional.of(pedido));
         when(pedidoRepository.save(any(PedidoProveedor.class))).thenAnswer(inv -> inv.getArgument(0));
 
         PedidoProveedorDto dto = service.marcarIncumplimiento(

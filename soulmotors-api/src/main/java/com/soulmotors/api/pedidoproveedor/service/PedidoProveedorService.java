@@ -139,7 +139,7 @@ public class PedidoProveedorService {
 
         resultado.sort(Comparator
                 .comparingInt(ProveedorAlternativoDto::piezasConTarifaPactada).reversed()
-                .thenComparingInt(ProveedorAlternativoDto::tiempoEntregaDias)
+                .thenComparing(ProveedorAlternativoDto::tiempoEntregaDias, Comparator.nullsLast(Integer::compareTo))
                 .thenComparing(ProveedorAlternativoDto::costoTotalEstimado));
 
         return resultado;
@@ -208,7 +208,7 @@ public class PedidoProveedorService {
         Usuario actual = exigirAdministrador();
         registrarActorEnSesionBd(actual);
 
-        PedidoProveedor pedido = buscarPedidoDetalle(id);
+        PedidoProveedor pedido = buscarPedidoParaActualizar(id);
         if (pedido.getEstado() != EstadoPedido.GENERADO) {
             throw new ConflictoException("Solo se pueden emitir solicitudes en estado GENERADO (estado actual: " + pedido.getEstado() + ").");
         }
@@ -222,12 +222,16 @@ public class PedidoProveedorService {
         Usuario actual = exigirAdministrador();
         registrarActorEnSesionBd(actual);
 
-        PedidoProveedor pedido = buscarPedidoDetalle(id);
+        PedidoProveedor pedido = buscarPedidoParaActualizar(id);
         if (pedido.getEstado() != EstadoPedido.GENERADO && pedido.getEstado() != EstadoPedido.ENVIADO) {
             throw new ConflictoException("No se puede recibir un pedido en estado " + pedido.getEstado() + ".");
         }
 
-        for (DetallePedidoProveedor det : pedido.getDetalles()) {
+        List<DetallePedidoProveedor> detallesOrdenados = pedido.getDetalles().stream()
+                .sorted(Comparator.comparing(det -> det.getPieza().getId()))
+                .toList();
+
+        for (DetallePedidoProveedor det : detallesOrdenados) {
             Pieza pieza = piezaRepository.findByIdForUpdate(det.getPieza().getId())
                     .orElseThrow(() -> new NoEncontradoException("No existe la pieza con id=" + det.getPieza().getId()));
 
@@ -256,7 +260,7 @@ public class PedidoProveedorService {
             throw new ConflictoException("El motivo de incumplimiento es obligatorio.");
         }
 
-        PedidoProveedor pedido = buscarPedidoDetalle(id);
+        PedidoProveedor pedido = buscarPedidoParaActualizar(id);
         if (pedido.getEstado() != EstadoPedido.GENERADO && pedido.getEstado() != EstadoPedido.ENVIADO) {
             throw new ConflictoException("Solo se puede marcar incumplimiento en pedidos GENERADO o ENVIADO (estado actual: " + pedido.getEstado() + ").");
         }
@@ -324,6 +328,11 @@ public class PedidoProveedorService {
 
     private PedidoProveedor buscarPedidoDetalle(Long id) {
         return pedidoRepository.findDetalleById(id)
+                .orElseThrow(() -> new NoEncontradoException("No existe el pedido a proveedor con id=" + id));
+    }
+
+    private PedidoProveedor buscarPedidoParaActualizar(Long id) {
+        return pedidoRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new NoEncontradoException("No existe el pedido a proveedor con id=" + id));
     }
 
