@@ -871,7 +871,7 @@ $$ LANGUAGE plpgsql;
 -- Definición de granularidad (DIA, SEMANA, MES) y Vistas SQL de BI
 -- ============================================================================
 
--- 1. Vista de Ingresos, Costos de Abastecimiento y Margen Operativo (P&L)
+-- 1. Vista P&L usando p.fecha_pago (aprovecha idx_pago_fecha)
 CREATE OR REPLACE VIEW vw_bi_ingresos_pnl AS
 WITH granularidades AS (
     SELECT unnest(ARRAY['DIA', 'SEMANA', 'MES']) AS granularidad
@@ -880,9 +880,9 @@ ingresos_ot AS (
     SELECT
         g.granularidad,
         CASE g.granularidad
-            WHEN 'DIA' THEN DATE_TRUNC('day', p.creado_at)::DATE
-            WHEN 'SEMANA' THEN DATE_TRUNC('week', p.creado_at)::DATE
-            WHEN 'MES' THEN DATE_TRUNC('month', p.creado_at)::DATE
+            WHEN 'DIA' THEN DATE_TRUNC('day', p.fecha_pago)::DATE
+            WHEN 'SEMANA' THEN DATE_TRUNC('week', p.fecha_pago)::DATE
+            WHEN 'MES' THEN DATE_TRUNC('month', p.fecha_pago)::DATE
         END AS periodo,
         COUNT(DISTINCT p.orden_id) AS cantidad_ordenes_pagadas,
         COALESCE(SUM(p.monto), 0)::NUMERIC(14, 2) AS ingresos_taller
@@ -895,9 +895,9 @@ ingresos_mostrador AS (
     SELECT
         g.granularidad,
         CASE g.granularidad
-            WHEN 'DIA' THEN DATE_TRUNC('day', p.creado_at)::DATE
-            WHEN 'SEMANA' THEN DATE_TRUNC('week', p.creado_at)::DATE
-            WHEN 'MES' THEN DATE_TRUNC('month', p.creado_at)::DATE
+            WHEN 'DIA' THEN DATE_TRUNC('day', p.fecha_pago)::DATE
+            WHEN 'SEMANA' THEN DATE_TRUNC('week', p.fecha_pago)::DATE
+            WHEN 'MES' THEN DATE_TRUNC('month', p.fecha_pago)::DATE
         END AS periodo,
         COUNT(DISTINCT p.venta_id) AS cantidad_ventas_mostrador,
         COALESCE(SUM(p.monto), 0)::NUMERIC(14, 2) AS ingresos_mostrador
@@ -910,9 +910,9 @@ costos_abastecimiento AS (
     SELECT
         g.granularidad,
         CASE g.granularidad
-            WHEN 'DIA' THEN DATE_TRUNC('day', COALESCE(pp.fecha_entrega_real, pp.creado_at))::DATE
-            WHEN 'SEMANA' THEN DATE_TRUNC('week', COALESCE(pp.fecha_entrega_real, pp.creado_at))::DATE
-            WHEN 'MES' THEN DATE_TRUNC('month', COALESCE(pp.fecha_entrega_real, pp.creado_at))::DATE
+            WHEN 'DIA' THEN DATE_TRUNC('day', COALESCE(pp.fecha_entrega_real, pp.fecha_pedido))::DATE
+            WHEN 'SEMANA' THEN DATE_TRUNC('week', COALESCE(pp.fecha_entrega_real, pp.fecha_pedido))::DATE
+            WHEN 'MES' THEN DATE_TRUNC('month', COALESCE(pp.fecha_entrega_real, pp.fecha_pedido))::DATE
         END AS periodo,
         COALESCE(SUM(pp.total_costo), 0)::NUMERIC(14, 2) AS egresos_compras_proveedor
     FROM pedido_proveedor pp
@@ -955,6 +955,46 @@ operaciones_vendedor AS (
         'MOSTRADOR'::VARCHAR(20) AS canal,
         vm.total AS monto,
         vm.creado_at AS fecha
+    FROM venta_mostrador vm
+    WHERE vm.estado = 'COMPLETADA'
+    UNION ALL
+    SELECT
+        ot.vendedor_id,
+        'TALLER'::VARCHAR(20) AS canal,
+        ot.total_orden AS monto,
+        ot.creado_at AS fecha
+    FROM orden_trabajo ot
+    WHERE ot.vendedor_id IS NOT NULL
+      AND ot.estado IN ('FINALIZADA', 'ENTREGADA')
+)
+SELECT
+    g.granularidad,
+    CASE g.granularidad
+        WHEN 'DIA' THEN DATE_TRUNC('day', ov.fecha)::DATE
+        WHEN 'SEMANA' THEN DATE_TRUNC('week', ov.fecha)::DATE
+        WHEN 'MES' THEN DATE_TRUNC('month', ov.fecha)::DATE
+    END AS periodo,
+    u.id AS vendedor_id,
+    u.nombre AS vendedor_nombre,
+    COUNT(*) AS total_operaciones,
+    COUNT(*) FILTER (WHERE ov.canal = 'MOSTRADOR') AS operaciones_mostrador,
+    COUNT(*) FILTER (WHERE ov.canal = 'TALLER') AS operaciones_taller,
+    COALESCE(SUM(ov.monto), 0)::NUMERIC(14, 2) AS monto_total_vendido,
+    COALESCE(AVG(ov.monto), 0)::NUMERIC(14, 2) AS ticket_promedio
+FROM operaciones_vendedor ov
+JOIN usuario u ON u.id = ov.vendedor_id
+CROSS JOIN granularidades g
+GROUP BY g.granularidad, periodo, u.id, u.nombre;-- 2. Vista Ventas por Vendedor usando vm.fecha_venta (aprovecha idx_venta_mostrador_fecha)
+CREATE OR REPLACE VIEW vw_bi_ventas_vendedor AS
+WITH granularidades AS (
+    SELECT unnest(ARRAY['DIA', 'SEMANA', 'MES']) AS granularidad
+),
+operaciones_vendedor AS (
+    SELECT
+        vm.vendedor_id,
+        'MOSTRADOR'::VARCHAR(20) AS canal,
+        vm.total AS monto,
+        vm.fecha_venta AS fecha
     FROM venta_mostrador vm
     WHERE vm.estado = 'COMPLETADA'
     UNION ALL
@@ -1169,6 +1209,7 @@ GROUP BY pr.id, pr.nit, pr.nombre, pr.tiempo_entrega_dias, pr.activo;
 
 
 -- 7. Vista de Arqueo de Caja por Granularidad y Método de Pago
+--mc.fecha_movimiento (aprovecha idx_mov_caja_fecha)
 CREATE OR REPLACE VIEW vw_bi_arqueo_caja AS
 WITH granularidades AS (
     SELECT unnest(ARRAY['DIA', 'SEMANA', 'MES']) AS granularidad
@@ -1176,9 +1217,9 @@ WITH granularidades AS (
 SELECT
     g.granularidad,
     CASE g.granularidad
-        WHEN 'DIA' THEN DATE_TRUNC('day', mc.creado_at)::DATE
-        WHEN 'SEMANA' THEN DATE_TRUNC('week', mc.creado_at)::DATE
-        WHEN 'MES' THEN DATE_TRUNC('month', mc.creado_at)::DATE
+        WHEN 'DIA' THEN DATE_TRUNC('day', mc.fecha_movimiento)::DATE
+        WHEN 'SEMANA' THEN DATE_TRUNC('week', mc.fecha_movimiento)::DATE
+        WHEN 'MES' THEN DATE_TRUNC('month', mc.fecha_movimiento)::DATE
     END AS periodo,
     mc.metodo_pago,
     COUNT(mc.id) AS cantidad_movimientos,
