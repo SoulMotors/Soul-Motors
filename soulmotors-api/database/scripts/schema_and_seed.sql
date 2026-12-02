@@ -603,8 +603,6 @@ CREATE INDEX IF NOT EXISTS idx_pago_venta ON pago(venta_id);
 CREATE INDEX IF NOT EXISTS idx_pago_fecha ON pago(fecha_pago);
 CREATE INDEX IF NOT EXISTS idx_mov_caja_fecha ON mov_caja(fecha_movimiento);
 CREATE INDEX IF NOT EXISTS idx_mov_caja_tipo ON mov_caja(tipo_movimiento);
-CREATE INDEX IF NOT EXISTS idx_mov_caja_fecha ON mov_caja(fecha_movimiento);
-CREATE INDEX IF NOT EXISTS idx_mov_caja_tipo ON mov_caja(tipo_movimiento);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_mov_caja_pago_id ON mov_caja(pago_id) WHERE pago_id IS NOT NULL;
 
 -- Triggers de actualización de timestamp (reutilizando función del Sprint 1)
@@ -757,6 +755,23 @@ BEGIN
 
     IF p_motivo IS NULL OR LENGTH(TRIM(p_motivo)) = 0 THEN
         RAISE EXCEPTION 'Debe indicar un motivo obligatorio para reasignar el pedido.';
+    END IF;
+
+    SELECT * INTO v_pedido
+    FROM pedido_proveedor
+    WHERE id = p_pedido_id
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'No existe el pedido a proveedor con id=%.', p_pedido_id;
+    END IF;
+
+    IF v_pedido.estado IN ('RECIBIDO', 'REASIGNADO') THEN
+        RAISE EXCEPTION 'No se puede reasignar un pedido en estado %.', v_pedido.estado;
+    END IF;
+
+    IF v_pedido.proveedor_id = p_nuevo_proveedor_id THEN
+        RAISE EXCEPTION 'El proveedor alternativo debe ser distinto al proveedor actual (id=%).', p_nuevo_proveedor_id;
     END IF;
 
     SELECT * INTO v_nuevo_prov
