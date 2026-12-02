@@ -871,7 +871,7 @@ $$ LANGUAGE plpgsql;
 -- Definición de granularidad (DIA, SEMANA, MES) y Vistas SQL de BI
 -- ============================================================================
 
--- 1. Vista de Ingresos, Costos de Abastecimiento y Margen Operativo (P&L)
+-- 1. Vista P&L usando p.fecha_pago (aprovecha idx_pago_fecha)
 CREATE OR REPLACE VIEW vw_bi_ingresos_pnl AS
 WITH granularidades AS (
     SELECT unnest(ARRAY['DIA', 'SEMANA', 'MES']) AS granularidad
@@ -880,9 +880,9 @@ ingresos_ot AS (
     SELECT
         g.granularidad,
         CASE g.granularidad
-            WHEN 'DIA' THEN DATE_TRUNC('day', p.creado_at)::DATE
-            WHEN 'SEMANA' THEN DATE_TRUNC('week', p.creado_at)::DATE
-            WHEN 'MES' THEN DATE_TRUNC('month', p.creado_at)::DATE
+            WHEN 'DIA' THEN DATE_TRUNC('day', p.fecha_pago)::DATE
+            WHEN 'SEMANA' THEN DATE_TRUNC('week', p.fecha_pago)::DATE
+            WHEN 'MES' THEN DATE_TRUNC('month', p.fecha_pago)::DATE
         END AS periodo,
         COUNT(DISTINCT p.orden_id) AS cantidad_ordenes_pagadas,
         COALESCE(SUM(p.monto), 0)::NUMERIC(14, 2) AS ingresos_taller
@@ -895,9 +895,9 @@ ingresos_mostrador AS (
     SELECT
         g.granularidad,
         CASE g.granularidad
-            WHEN 'DIA' THEN DATE_TRUNC('day', p.creado_at)::DATE
-            WHEN 'SEMANA' THEN DATE_TRUNC('week', p.creado_at)::DATE
-            WHEN 'MES' THEN DATE_TRUNC('month', p.creado_at)::DATE
+            WHEN 'DIA' THEN DATE_TRUNC('day', p.fecha_pago)::DATE
+            WHEN 'SEMANA' THEN DATE_TRUNC('week', p.fecha_pago)::DATE
+            WHEN 'MES' THEN DATE_TRUNC('month', p.fecha_pago)::DATE
         END AS periodo,
         COUNT(DISTINCT p.venta_id) AS cantidad_ventas_mostrador,
         COALESCE(SUM(p.monto), 0)::NUMERIC(14, 2) AS ingresos_mostrador
@@ -910,9 +910,9 @@ costos_abastecimiento AS (
     SELECT
         g.granularidad,
         CASE g.granularidad
-            WHEN 'DIA' THEN DATE_TRUNC('day', COALESCE(pp.fecha_entrega_real, pp.creado_at))::DATE
-            WHEN 'SEMANA' THEN DATE_TRUNC('week', COALESCE(pp.fecha_entrega_real, pp.creado_at))::DATE
-            WHEN 'MES' THEN DATE_TRUNC('month', COALESCE(pp.fecha_entrega_real, pp.creado_at))::DATE
+            WHEN 'DIA' THEN DATE_TRUNC('day', COALESCE(pp.fecha_entrega_real, pp.fecha_pedido))::DATE
+            WHEN 'SEMANA' THEN DATE_TRUNC('week', COALESCE(pp.fecha_entrega_real, pp.fecha_pedido))::DATE
+            WHEN 'MES' THEN DATE_TRUNC('month', COALESCE(pp.fecha_entrega_real, pp.fecha_pedido))::DATE
         END AS periodo,
         COALESCE(SUM(pp.total_costo), 0)::NUMERIC(14, 2) AS egresos_compras_proveedor
     FROM pedido_proveedor pp
@@ -955,6 +955,46 @@ operaciones_vendedor AS (
         'MOSTRADOR'::VARCHAR(20) AS canal,
         vm.total AS monto,
         vm.creado_at AS fecha
+    FROM venta_mostrador vm
+    WHERE vm.estado = 'COMPLETADA'
+    UNION ALL
+    SELECT
+        ot.vendedor_id,
+        'TALLER'::VARCHAR(20) AS canal,
+        ot.total_orden AS monto,
+        ot.creado_at AS fecha
+    FROM orden_trabajo ot
+    WHERE ot.vendedor_id IS NOT NULL
+      AND ot.estado IN ('FINALIZADA', 'ENTREGADA')
+)
+SELECT
+    g.granularidad,
+    CASE g.granularidad
+        WHEN 'DIA' THEN DATE_TRUNC('day', ov.fecha)::DATE
+        WHEN 'SEMANA' THEN DATE_TRUNC('week', ov.fecha)::DATE
+        WHEN 'MES' THEN DATE_TRUNC('month', ov.fecha)::DATE
+    END AS periodo,
+    u.id AS vendedor_id,
+    u.nombre AS vendedor_nombre,
+    COUNT(*) AS total_operaciones,
+    COUNT(*) FILTER (WHERE ov.canal = 'MOSTRADOR') AS operaciones_mostrador,
+    COUNT(*) FILTER (WHERE ov.canal = 'TALLER') AS operaciones_taller,
+    COALESCE(SUM(ov.monto), 0)::NUMERIC(14, 2) AS monto_total_vendido,
+    COALESCE(AVG(ov.monto), 0)::NUMERIC(14, 2) AS ticket_promedio
+FROM operaciones_vendedor ov
+JOIN usuario u ON u.id = ov.vendedor_id
+CROSS JOIN granularidades g
+GROUP BY g.granularidad, periodo, u.id, u.nombre;-- 2. Vista Ventas por Vendedor usando vm.fecha_venta (aprovecha idx_venta_mostrador_fecha)
+CREATE OR REPLACE VIEW vw_bi_ventas_vendedor AS
+WITH granularidades AS (
+    SELECT unnest(ARRAY['DIA', 'SEMANA', 'MES']) AS granularidad
+),
+operaciones_vendedor AS (
+    SELECT
+        vm.vendedor_id,
+        'MOSTRADOR'::VARCHAR(20) AS canal,
+        vm.total AS monto,
+        vm.fecha_venta AS fecha
     FROM venta_mostrador vm
     WHERE vm.estado = 'COMPLETADA'
     UNION ALL
@@ -1169,6 +1209,7 @@ GROUP BY pr.id, pr.nit, pr.nombre, pr.tiempo_entrega_dias, pr.activo;
 
 
 -- 7. Vista de Arqueo de Caja por Granularidad y Método de Pago
+--mc.fecha_movimiento (aprovecha idx_mov_caja_fecha)
 CREATE OR REPLACE VIEW vw_bi_arqueo_caja AS
 WITH granularidades AS (
     SELECT unnest(ARRAY['DIA', 'SEMANA', 'MES']) AS granularidad
@@ -1176,9 +1217,9 @@ WITH granularidades AS (
 SELECT
     g.granularidad,
     CASE g.granularidad
-        WHEN 'DIA' THEN DATE_TRUNC('day', mc.creado_at)::DATE
-        WHEN 'SEMANA' THEN DATE_TRUNC('week', mc.creado_at)::DATE
-        WHEN 'MES' THEN DATE_TRUNC('month', mc.creado_at)::DATE
+        WHEN 'DIA' THEN DATE_TRUNC('day', mc.fecha_movimiento)::DATE
+        WHEN 'SEMANA' THEN DATE_TRUNC('week', mc.fecha_movimiento)::DATE
+        WHEN 'MES' THEN DATE_TRUNC('month', mc.fecha_movimiento)::DATE
     END AS periodo,
     mc.metodo_pago,
     COUNT(mc.id) AS cantidad_movimientos,
@@ -1233,6 +1274,111 @@ LEFT JOIN proveedor pr
    AND pr.activo IS TRUE
 WHERE p.stock_actual <= p.stock_minimo
 ORDER BY p.stock_actual ASC, (p.stock_minimo - p.stock_actual) DESC;
+
+
+
+-- ============================================================================
+-- SPRINT 3 - TAREA S3-T03 (SCRUM-32)
+-- Tabla: tarea, consulta de empleado con menor carga y actualización de vista BI
+-- ============================================================================
+
+-- 1. Tabla de Tareas Operativas Diarias
+CREATE TABLE IF NOT EXISTS tarea (
+    id BIGSERIAL PRIMARY KEY,
+    asignado_a_id BIGINT NOT NULL,
+    creado_por_id BIGINT NOT NULL,
+    orden_id BIGINT NULL,
+    titulo VARCHAR(120) NOT NULL,
+    descripcion TEXT NULL,
+    prioridad VARCHAR(15) NOT NULL DEFAULT 'MEDIA'
+        CHECK (prioridad IN ('ALTA', 'MEDIA', 'BAJA')),
+    estado VARCHAR(20) NOT NULL DEFAULT 'PENDIENTE'
+        CHECK (estado IN ('PENDIENTE', 'EN_PROGRESO', 'COMPLETADA', 'CANCELADA')),
+    fecha_programada DATE NOT NULL DEFAULT CURRENT_DATE,
+    creado_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    actualizado_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_tarea_asignado_a
+        FOREIGN KEY (asignado_a_id) REFERENCES usuario(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_tarea_creado_por
+        FOREIGN KEY (creado_por_id) REFERENCES usuario(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_tarea_orden
+        FOREIGN KEY (orden_id) REFERENCES orden_trabajo(id) ON DELETE SET NULL
+);
+
+-- Índices para bandeja "Mis Tareas" y cálculo de carga diaria
+CREATE INDEX IF NOT EXISTS idx_tarea_asignado_fecha_estado
+    ON tarea(asignado_a_id, fecha_programada, estado);
+CREATE INDEX IF NOT EXISTS idx_tarea_orden
+    ON tarea(orden_id) WHERE orden_id IS NOT NULL;
+
+-- Trigger de actualización de timestamp
+DROP TRIGGER IF EXISTS trg_tarea_actualizado ON tarea;
+CREATE TRIGGER trg_tarea_actualizado
+    BEFORE UPDATE ON tarea
+    FOR EACH ROW EXECUTE FUNCTION actualizar_timestamp();
+
+-- Trigger de auditoría automática
+DROP TRIGGER IF EXISTS trg_audit_tarea ON tarea;
+CREATE TRIGGER trg_audit_tarea
+    AFTER INSERT OR UPDATE OR DELETE ON tarea
+    FOR EACH ROW EXECUTE FUNCTION fn_audit_log_generico();
+
+-- 2. Función SQL: Obtener empleado activo con menor carga laboral del día (HU-11 / HU-12)
+CREATE OR REPLACE FUNCTION fn_obtener_empleado_menor_carga(
+    p_fecha DATE DEFAULT CURRENT_DATE,
+    p_rol VARCHAR(50) DEFAULT 'MECANICO',
+    p_excluir_usuario_id BIGINT DEFAULT NULL
+) RETURNS TABLE (
+    usuario_id BIGINT,
+    nombre VARCHAR(100),
+    rol VARCHAR(50),
+    tareas_activas_dia BIGINT,
+    ordenes_activas BIGINT,
+    carga_total BIGINT
+) AS $$
+BEGIN
+    RETURN QUERY
+    SELECT
+        u.id AS usuario_id,
+        u.nombre,
+        u.rol,
+        COUNT(DISTINCT t.id) AS tareas_activas_dia,
+        COUNT(DISTINCT ot.id) AS ordenes_activas,
+        (COUNT(DISTINCT t.id) + COUNT(DISTINCT ot.id)) AS carga_total
+    FROM usuario u
+    LEFT JOIN tarea t
+        ON t.asignado_a_id = u.id
+       AND t.fecha_programada = p_fecha
+       AND t.estado IN ('PENDIENTE', 'EN_PROGRESO')
+    LEFT JOIN orden_trabajo ot
+        ON ot.mecanico_asignado_id = u.id
+       AND ot.estado IN ('DIAGNOSTICO', 'PENDIENTE', 'EN_PROCESO')
+    WHERE u.activo IS TRUE
+      AND (p_rol IS NULL OR u.rol = p_rol)
+      AND (p_excluir_usuario_id IS NULL OR u.id <> p_excluir_usuario_id)
+    GROUP BY u.id, u.nombre, u.rol
+    ORDER BY carga_total ASC, tareas_activas_dia ASC, u.id ASC;
+END;
+$$ LANGUAGE plpgsql;
+
+-- 3. Actualizar vista BI de estados incluyendo la entidad TAREA
+CREATE OR REPLACE VIEW vw_bi_conteo_estados AS
+SELECT 'ORDEN_TRABAJO'::VARCHAR(30) AS entidad, estado, COUNT(*) AS cantidad
+FROM orden_trabajo
+GROUP BY estado
+UNION ALL
+SELECT 'PEDIDO_PROVEEDOR'::VARCHAR(30) AS entidad, estado, COUNT(*) AS cantidad
+FROM pedido_proveedor
+GROUP BY estado
+UNION ALL
+SELECT 'GARANTIA'::VARCHAR(30) AS entidad, estado_garantia AS estado, COUNT(*) AS cantidad
+FROM garantia_orden
+GROUP BY estado_garantia
+UNION ALL
+SELECT 'TAREA'::VARCHAR(30) AS entidad, estado, COUNT(*) AS cantidad
+FROM tarea
+GROUP BY estado;
 
 
 -- ==========================================
