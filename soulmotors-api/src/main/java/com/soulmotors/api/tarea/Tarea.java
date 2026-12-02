@@ -1,4 +1,4 @@
-package com.soulmotors.api.tarea;
+ package com.soulmotors.api.tarea;
 
 import com.soulmotors.api.orden.OrdenTrabajo;
 import com.soulmotors.api.usuario.Usuario;
@@ -21,6 +21,10 @@ public class Tarea {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "creado_por_id", nullable = false)
     private Usuario creadoPor;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "reasignado_de_id")
+    private Usuario reasignadoDe;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "orden_id")
@@ -72,6 +76,9 @@ public class Tarea {
 
     public Usuario getCreadoPor() { return creadoPor; }
     public void setCreadoPor(Usuario creadoPor) { this.creadoPor = creadoPor; }
+
+    public Usuario getReasignadoDe() { return reasignadoDe; }
+    public void setReasignadoDe(Usuario reasignadoDe) { this.reasignadoDe = reasignadoDe; }
 
     public OrdenTrabajo getOrden() { return orden; }
     public void setOrden(OrdenTrabajo orden) { this.orden = orden; }

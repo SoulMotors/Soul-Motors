@@ -11,7 +11,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 @RestController
-@RequestMapping("/api/tareas")
+@RequestMapping("/tareas")
 public class TareaController {
 
     private final TareaService tareaService;
@@ -32,8 +32,9 @@ public class TareaController {
     @GetMapping("/mis-tareas")
     @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'MECANICO')")
     public ResponseEntity<List<TareaDto>> misTareas(
-            @RequestParam(required = false) EstadoTarea estado) {
-        return ResponseEntity.ok(tareaService.listarMisTareas(estado));
+            @RequestParam(required = false) EstadoTarea estado,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fecha) {
+        return ResponseEntity.ok(tareaService.listarMisTareas(estado, fecha));
     }
 
     @GetMapping("/carga-mecanicos")

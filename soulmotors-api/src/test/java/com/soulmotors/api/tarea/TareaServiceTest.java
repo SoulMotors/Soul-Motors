@@ -101,7 +101,45 @@ class TareaServiceTest {
     }
 
     @Test
-    void avanzarEstado_porTitular_avanzaDePendienteAEnProgresoYCompletada() {
+    void listarMisTareas_ordenaPorPrioridadDescendenteYFiltraPorFecha() {
+        autenticar("empleado1");
+        LocalDate hoy = LocalDate.now();
+
+        Tarea baja = new Tarea();
+        baja.setId(1L);
+        baja.setAsignadoA(mecanico1);
+        baja.setPrioridad(PrioridadTarea.BAJA);
+        baja.setEstado(EstadoTarea.PENDIENTE);
+        baja.setFechaProgramada(hoy);
+
+        Tarea alta = new Tarea();
+        alta.setId(2L);
+        alta.setAsignadoA(mecanico1);
+        alta.setPrioridad(PrioridadTarea.ALTA);
+        alta.setEstado(EstadoTarea.PENDIENTE);
+        alta.setFechaProgramada(hoy);
+
+        Tarea media = new Tarea();
+        media.setId(3L);
+        media.setAsignadoA(mecanico1);
+        media.setPrioridad(PrioridadTarea.MEDIA);
+        media.setEstado(EstadoTarea.PENDIENTE);
+        media.setFechaProgramada(hoy);
+
+        when(usuarioRepository.findByUsername("empleado1")).thenReturn(Optional.of(mecanico1));
+        when(tareaRepository.findByAsignadoAIdOrderByFechaProgramadaAscIdDesc(2L))
+                .thenReturn(List.of(baja, media, alta));
+
+        List<TareaDto> resultado = tareaService.listarMisTareas(null, hoy);
+
+        assertEquals(3, resultado.size());
+        assertEquals(PrioridadTarea.ALTA, resultado.get(0).prioridad());
+        assertEquals(PrioridadTarea.MEDIA, resultado.get(1).prioridad());
+        assertEquals(PrioridadTarea.BAJA, resultado.get(2).prioridad());
+    }
+
+    @Test
+    void avanzarEstado_porTitular_avanzaDePendienteAEnProcesoYCompletada() {
         autenticar("empleado1");
         Tarea tarea = new Tarea();
         tarea.setId(20L);
@@ -116,7 +154,7 @@ class TareaServiceTest {
         when(tareaRepository.save(any(Tarea.class))).thenAnswer(inv -> inv.getArgument(0));
 
         TareaDto paso1 = tareaService.avanzarEstado(20L);
-        assertEquals(EstadoTarea.EN_PROGRESO, paso1.estado());
+        assertEquals(EstadoTarea.EN_PROCESO, paso1.estado());
 
         TareaDto paso2 = tareaService.avanzarEstado(20L);
         assertEquals(EstadoTarea.COMPLETADA, paso2.estado());
@@ -137,7 +175,7 @@ class TareaServiceTest {
     }
 
     @Test
-    void transferirPorInasistencia_trasladaTareasActivasAlMecanicoConMenorCarga() {
+    void transferirPorInasistencia_trasladaTareasActivasYRegistraReasignadoDe() {
         LocalDate hoy = LocalDate.now();
         Tarea t1 = new Tarea();
         t1.setId(30L);
@@ -150,7 +188,7 @@ class TareaServiceTest {
         when(usuarioRepository.findByUsername("admin")).thenReturn(Optional.of(admin));
         when(usuarioRepository.findById(2L)).thenReturn(Optional.of(mecanico1));
         when(tareaRepository.findByAsignadoAIdAndFechaProgramadaAndEstadoIn(
-                eq(2L), eq(hoy), eq(List.of(EstadoTarea.PENDIENTE, EstadoTarea.EN_PROGRESO))))
+                eq(2L), eq(hoy), eq(List.of(EstadoTarea.PENDIENTE, EstadoTarea.EN_PROCESO))))
                 .thenReturn(List.of(t1));
         when(tareaRepository.consultarCargaEmpleados(eq(hoy), eq("MECANICO"), eq(2L)))
                 .thenReturn(List.<Object[]>of(new Object[]{5L, "Mecánico Pedro", "MECANICO", 1L, 0L, 1L}));
@@ -165,6 +203,8 @@ class TareaServiceTest {
         assertEquals(Long.valueOf(5L), res.empleadoReceptorId());
         assertEquals(1, res.tareasTransferidas());
         assertEquals(Long.valueOf(5L), t1.getAsignadoA().getId());
+        assertEquals(Long.valueOf(2L), t1.getReasignadoDe().getId());
+        assertEquals(Long.valueOf(2L), res.detalleTareas().get(0).reasignadoDeId());
     }
 
     private void autenticar(String username) {

@@ -17,6 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.util.Comparator;
 import java.util.List;
 
 @Service
@@ -53,11 +54,13 @@ public class TareaService {
     }
 
     @Transactional(readOnly = true)
-    public List<TareaDto> listarMisTareas(EstadoTarea estado) {
+    public List<TareaDto> listarMisTareas(EstadoTarea estado, LocalDate fecha) {
         Usuario actual = obtenerUsuarioAutenticado();
         return tareaRepository.findByAsignadoAIdOrderByFechaProgramadaAscIdDesc(actual.getId())
                 .stream()
                 .filter(t -> estado == null || t.getEstado() == estado)
+                .filter(t -> fecha == null || fecha.equals(t.getFechaProgramada()))
+                .sorted(Comparator.comparingInt(t -> t.getPrioridad().ordinal()))
                 .map(TareaDto::from)
                 .toList();
     }
@@ -85,7 +88,6 @@ public class TareaService {
         LocalDate fecha = req.fechaProgramada() != null ? req.fechaProgramada() : LocalDate.now();
         Usuario asignadoA;
 
-        // Si no se envía asignadoAId, asigna automáticamente al mecánico activo con menor carga del día
         if (req.asignadoAId() == null) {
             CargaEmpleadoDto menorCarga = obtenerMenorCargaDisponible(fecha, null);
             asignadoA = usuarioRepository.findById(menorCarga.usuarioId())
@@ -122,15 +124,14 @@ public class TareaService {
         Usuario actual = obtenerUsuarioAutenticado();
         registrarActorEnSesionBd(actual);
 
-        // Avance exclusivo por el titular asignado (o Administrador en contingencia)
         boolean esTitular = tarea.getAsignadoA() != null && tarea.getAsignadoA().getId().equals(actual.getId());
         if (!esTitular && actual.getRol() != Rol.ADMINISTRADOR) {
             throw new AccessDeniedException("Solo el titular asignado a la tarea puede avanzar su estado.");
         }
 
         EstadoTarea siguiente = switch (tarea.getEstado()) {
-            case PENDIENTE -> EstadoTarea.EN_PROGRESO;
-            case EN_PROGRESO -> EstadoTarea.COMPLETADA;
+            case PENDIENTE -> EstadoTarea.EN_PROCESO;
+            case EN_PROCESO -> EstadoTarea.COMPLETADA;
             case COMPLETADA -> throw new ConflictoException("La tarea ya se encuentra COMPLETADA.");
             case CANCELADA -> throw new ConflictoException("No se puede avanzar una tarea CANCELADA.");
         };
@@ -156,9 +157,6 @@ public class TareaService {
         return TareaDto.from(tareaRepository.save(tarea));
     }
 
-    /**
-     * Transfiere una tarea individual al mecánico activo con menor carga laboral del día.
-     */
     @Transactional
     public TareaDto transferirAutomatico(Long id) {
         Tarea tarea = buscarTarea(id);
@@ -166,7 +164,7 @@ public class TareaService {
         registrarActorEnSesionBd(actual);
 
         if (tarea.getEstado() == EstadoTarea.COMPLETADA || tarea.getEstado() == EstadoTarea.CANCELADA) {
-            throw new ConflictoException("Solo se pueden transferir tareas en estado PENDIENTE o EN_PROGRESO.");
+            throw new ConflictoException("Solo se pueden transferir tareas en estado PENDIENTE o EN_PROCESO.");
         }
 
         Long excluirId = tarea.getAsignadoA() != null ? tarea.getAsignadoA().getId() : null;
@@ -175,14 +173,11 @@ public class TareaService {
         Usuario receptor = usuarioRepository.findById(menorCarga.usuarioId())
                 .orElseThrow(() -> new NoEncontradoException("No existe el mecánico receptor con id=" + menorCarga.usuarioId()));
 
+        tarea.setReasignadoDe(tarea.getAsignadoA());
         tarea.setAsignadoA(receptor);
         return TareaDto.from(tareaRepository.save(tarea));
     }
 
-    /**
-     * Reasignación masiva por inasistencia: transfiere todas las tareas activas (y opcionalmente OTs activas)
-     * del mecánico ausente al mecánico activo con menor carga laboral del día.
-     */
     @Transactional
     public ResultadoTransferenciaDto transferirPorInasistencia(TransferirTareasRequest req) {
         Usuario actual = obtenerUsuarioAutenticado();
@@ -192,7 +187,7 @@ public class TareaService {
                 .orElseThrow(() -> new NoEncontradoException("No existe el empleado con id=" + req.empleadoAusenteId()));
 
         LocalDate fecha = req.fecha() != null ? req.fecha() : LocalDate.now();
-        List<EstadoTarea> estadosActivos = List.of(EstadoTarea.PENDIENTE, EstadoTarea.EN_PROGRESO);
+        List<EstadoTarea> estadosActivos = List.of(EstadoTarea.PENDIENTE, EstadoTarea.EN_PROCESO);
 
         List<Tarea> tareasActivas = tareaRepository.findByAsignadoAIdAndFechaProgramadaAndEstadoIn(
                 ausente.getId(), fecha, estadosActivos);
@@ -214,6 +209,7 @@ public class TareaService {
                 .orElseThrow(() -> new NoEncontradoException("No existe el mecánico receptor con id=" + menorCarga.usuarioId()));
 
         for (Tarea t : tareasActivas) {
+            t.setReasignadoDe(t.getAsignadoA());
             t.setAsignadoA(receptor);
         }
         List<Tarea> tareasGuardadas = tareaRepository.saveAll(tareasActivas);

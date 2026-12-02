@@ -1,4 +1,4 @@
-package com.soulmotors.api.tarea;
+ package com.soulmotors.api.tarea;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -9,6 +9,8 @@ public record TareaDto(
         String asignadoANombre,
         Long creadoPorId,
         String creadoPorNombre,
+        Long reasignadoDeId,
+        String reasignadoDeNombre,
         Long ordenId,
         String titulo,
         String descripcion,
@@ -25,6 +27,8 @@ public record TareaDto(
                 t.getAsignadoA() != null ? t.getAsignadoA().getNombre() : null,
                 t.getCreadoPor() != null ? t.getCreadoPor().getId() : null,
                 t.getCreadoPor() != null ? t.getCreadoPor().getNombre() : null,
+                t.getReasignadoDe() != null ? t.getReasignadoDe().getId() : null,
+                t.getReasignadoDe() != null ? t.getReasignadoDe().getNombre() : null,
                 t.getOrden() != null ? t.getOrden().getId() : null,
                 t.getTitulo(),
                 t.getDescripcion(),
