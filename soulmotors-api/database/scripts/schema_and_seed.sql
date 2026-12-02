@@ -1287,13 +1287,14 @@ CREATE TABLE IF NOT EXISTS tarea (
     id BIGSERIAL PRIMARY KEY,
     asignado_a_id BIGINT NOT NULL,
     creado_por_id BIGINT NOT NULL,
+    reasignado_de_id BIGINT NULL,
     orden_id BIGINT NULL,
     titulo VARCHAR(120) NOT NULL,
     descripcion TEXT NULL,
     prioridad VARCHAR(15) NOT NULL DEFAULT 'MEDIA'
         CHECK (prioridad IN ('ALTA', 'MEDIA', 'BAJA')),
     estado VARCHAR(20) NOT NULL DEFAULT 'PENDIENTE'
-        CHECK (estado IN ('PENDIENTE', 'EN_PROGRESO', 'COMPLETADA', 'CANCELADA')),
+        CHECK (estado IN ('PENDIENTE', 'EN_PROCESO', 'COMPLETADA', 'CANCELADA')),
     fecha_programada DATE NOT NULL DEFAULT CURRENT_DATE,
     creado_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     actualizado_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -1302,13 +1303,17 @@ CREATE TABLE IF NOT EXISTS tarea (
         FOREIGN KEY (asignado_a_id) REFERENCES usuario(id) ON DELETE RESTRICT,
     CONSTRAINT fk_tarea_creado_por
         FOREIGN KEY (creado_por_id) REFERENCES usuario(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_tarea_reasignado_de
+        FOREIGN KEY (reasignado_de_id) REFERENCES usuario(id) ON DELETE RESTRICT,
     CONSTRAINT fk_tarea_orden
         FOREIGN KEY (orden_id) REFERENCES orden_trabajo(id) ON DELETE SET NULL
 );
 
--- Índices para bandeja "Mis Tareas" y cálculo de carga diaria
+-- Índices para bandeja "Mis Tareas", trazabilidad de transferencias y cálculo de carga diaria
 CREATE INDEX IF NOT EXISTS idx_tarea_asignado_fecha_estado
     ON tarea(asignado_a_id, fecha_programada, estado);
+CREATE INDEX IF NOT EXISTS idx_tarea_reasignado_de
+    ON tarea(reasignado_de_id) WHERE reasignado_de_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_tarea_orden
     ON tarea(orden_id) WHERE orden_id IS NOT NULL;
 
@@ -1350,7 +1355,7 @@ BEGIN
     LEFT JOIN tarea t
         ON t.asignado_a_id = u.id
        AND t.fecha_programada = p_fecha
-       AND t.estado IN ('PENDIENTE', 'EN_PROGRESO')
+       AND t.estado IN ('PENDIENTE', 'EN_PROCESO')
     LEFT JOIN orden_trabajo ot
         ON ot.mecanico_asignado_id = u.id
        AND ot.estado IN ('DIAGNOSTICO', 'PENDIENTE', 'EN_PROCESO')
