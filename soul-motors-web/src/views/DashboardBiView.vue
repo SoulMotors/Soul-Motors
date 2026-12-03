@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div class="bi-page">
     <header class="bi-header">
       <div>
