@@ -1,5 +1,6 @@
 ﻿import DashboardBiView from '../views/DashboardBiView.vue'
 import MisTareasView from '../views/MisTareasView.vue'
+import AuditoriaView from '../views/AuditoriaView.vue'
 import ProveedoresView from '../views/ProveedoresView.vue'
 import { createRouter, createWebHistory } from 'vue-router'
 import LoginView from '../views/LoginView.vue'
@@ -13,13 +14,13 @@ import OrdenesView from '../views/OrdenesView.vue'
 import { obtenerRolActual } from '../utils/authRol'
 
 const routes = [
-
   { path: '/dashboard-bi', component: DashboardBiView, meta: { roles: ['ADMINISTRADOR', 'GERENTE'] } },
   { path: '/mis-tareas', component: MisTareasView, meta: { roles: ['ADMINISTRADOR', 'MECANICO'] } },
   { path: '/proveedores', component: ProveedoresView, meta: { roles: ['ADMINISTRADOR', 'GERENTE'] } },
   { path: '/', redirect: '/login' },
   { path: '/login', component: LoginView, meta: { public: true } },
   { path: '/admin', component: AdminView, meta: { roles: ['ADMINISTRADOR'] } },
+  { path: '/auditoria', component: AuditoriaView, meta: { roles: ['ADMINISTRADOR'] } },
   { path: '/finanzas', redirect: '/admin', meta: { roles: ['ADMINISTRADOR'] } },
   { path: '/gerente', component: GerenteView, meta: { roles: ['GERENTE'] } },
   { path: '/vendedor', component: VendedorView, meta: { roles: ['VENDEDOR', 'ADMINISTRADOR'] } },
