@@ -226,7 +226,7 @@
         <div class="transactions-list">
           <div v-for="item in financeTransactions" :key="item.id" class="transaction-row">
             <div class="tx-info-group">
-              <span class="tx-category">{{ item.category }}</span>
+              <span class="tx-category">{{ item.category }}<span class="tx-category">{{ item.category }} · {{ item.paymentMethod || 'EFECTIVO' }}</span></span>
               <h4 class="tx-title">{{ item.title }}</h4>
               <span class="tx-date">{{ item.date }}</span>
             </div>
@@ -359,6 +359,12 @@
           <div class="form-group"><label>Categoría</label><input v-model="newMovement.category" type="text" placeholder="Ej: VENTAS" class="form-input" /></div>
           <div class="form-group"><label>Tipo de operación</label>
             <select v-model="newMovement.type" class="form-input"><option value="income">Ingreso / cobro de caja</option><option value="expense">Egreso / pago menor de caja</option></select>
+            <div class="form-group">
+  <label>Método de pago</label>
+  <select v-model="newMovement.paymentMethod" class="form-input">
+    <option value="EFECTIVO">Efectivo</option>
+  </select>
+</div>
           </div>
           <template v-if="newMovement.type !== 'expense'">
             <div class="form-group">
@@ -509,6 +515,7 @@ const financeMenu = computed(() => [
   { key: 'balance', label: 'Balance general', value: `$ ${formatCOP(balanceTotal.value)}`, icon: DollarSign, tone: 'green' },
   { key: 'gastos', label: 'Gastos y repuestos', value: `$ ${formatCOP(gastosTotal.value)}`, icon: TrendingDown, tone: 'red' },
   { key: 'cobrar', label: 'Cuentas por cobrar', value: `$ ${formatCOP(CUENTAS_POR_COBRAR)}`, icon: CreditCard, tone: 'yellow' }
+  
 ])
 
 
@@ -517,7 +524,7 @@ const movementError = ref('')
 const refOrderSearch = ref('')
 const ordenGarantiaCaja = ref(null)
 const finalizedOrders = ref([{ id: 104, code: '#OT-104', moto: 'Yamaha FZ 25', placa: 'ABC-123', estado: 'FINALIZADA', garantia: {} }])
-const newMovement = ref({ title: '', category: 'VENTAS', type: 'income', amount: null, ordenRef: '' })
+const newMovement = ref({ title: '', category: 'VENTAS', type: 'income', paymentMethod: 'EFECTIVO', amount: null, ordenRef: '' })
 const filteredFinalizedOrders = computed(() => {
   const q = (refOrderSearch.value || '').trim().toLowerCase()
   if (!q) return finalizedOrders.value
@@ -548,7 +555,7 @@ const guardarGarantiaCaja = async ({ ordenId, garantia }) => {
   showToast('Certificado de garantía y checklist técnico guardados.')
 }
 const openMovementModal = () => {
-  newMovement.value = { title: '', category: 'VENTAS', type: 'income', amount: null, ordenRef: '' }
+  newMovement.value = { title: '', category: 'VENTAS', type: 'income', paymentMethod: 'EFECTIVO', amount: null, ordenRef: '' }
   refOrderSearch.value = ''
   movementError.value = ''
   showMovementModal.value = true
@@ -560,6 +567,7 @@ const addMovement = () => {
   const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   const refSuffix = m.type !== 'expense' && m.ordenRef ? ` · ${m.ordenRef}` : ''
   financeTransactions.value.unshift({
+    paymentMethod: m.paymentMethod || 'EFECTIVO',
     id: Date.now(), title: `${m.title.trim()}${refSuffix}`, category: (m.category || 'GENERAL').trim().toUpperCase(),
     type: m.type, amount: m.amount, date: `Hoy, ${now}`, isNew: true
   })

@@ -288,6 +288,34 @@
             <span>Total a liquidar</span>
             <strong>{{ formatCOP(calcularTotalOrden(ordenLiquidacionActiva)) }}</strong>
           </div>
+
+          <div
+            v-if="!esEstadoTerminal(ordenLiquidacionActiva.estado)"
+            class="payment-box"
+            style="margin-top: 12px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center;"
+          >
+            <select v-model="metodoPagoOrden" class="form-input" style="max-width: 210px;">
+              <option value="EFECTIVO">Efectivo</option>
+            </select>
+            <button
+              type="button"
+              class="btn-primary"
+              :disabled="registrandoPago"
+              @click="registrarPago"
+            >
+              {{ registrandoPago ? 'Registrando...' : 'Registrar pago y entregar' }}
+            </button>
+          </div>
+
+          <p
+            v-if="ordenLiquidacionActiva.pago || pagoExitosoMsg"
+            style="margin-top: 8px; font-size: 13px;"
+          >
+            {{
+              pagoExitosoMsg ||
+              `Pagado (${ordenLiquidacionActiva.pago.metodoPago}) por ${formatCOP(ordenLiquidacionActiva.pago.monto)}`
+            }}
+          </p>
         </div>
       </div>
     </section>
@@ -343,9 +371,6 @@ const navItems = computed(() => [
 ])
 
 const esAdministrador = computed(() => rolActual.value === 'ADMINISTRADOR')
-  
-
-
 
 const ordenes = ref([])
 const mecanicos = ref([])
@@ -359,6 +384,33 @@ const borradorManoObra = ref(0)
 const guardandoManoObra = ref(false)
 const mensajeFeedback = ref('')
 const tipoFeedback = ref('ok')
+const metodoPagoOrden = ref('EFECTIVO')
+const registrandoPago = ref(false)
+const pagoExitosoMsg = ref('')
+
+const registrarPago = async () => {
+  const orden = ordenLiquidacionActiva.value
+  if (!orden) return
+  registrandoPago.value = true
+  pagoExitosoMsg.value = ''
+  try {
+    const actualizada = await ordenesService.registrarPagoOrden(orden.id, {
+      metodoPago: metodoPagoOrden.value,
+      monto: calcularTotalOrden(orden),
+      marcarEntregada: true
+    })
+    const idx = ordenes.value.findIndex((o) => String(o.id) === String(orden.id))
+    if (idx !== -1) {
+      ordenes.value[idx] = { ...ordenes.value[idx], ...actualizada }
+    }
+    pagoExitosoMsg.value = `Pago registrado (${metodoPagoOrden.value}) por ${formatCOP(calcularTotalOrden(orden))}.`
+  } catch (err) {
+    tipoFeedback.value = 'error'
+    mensajeFeedback.value = err?.message || 'No se pudo registrar el pago de la orden.'
+  } finally {
+    registrandoPago.value = false
+  }
+}
 
 onMounted(async () => {
   refrescarRol()
@@ -381,6 +433,7 @@ watch(
   (nuevaOrden) => {
     if (nuevaOrden) {
       borradorManoObra.value = Number(nuevaOrden.costoManoObra) || 0
+      pagoExitosoMsg.value = ''
     }
   },
   { immediate: true }
@@ -432,6 +485,7 @@ const seleccionarOrdenLiquidacion = (orden) => {
   ordenSeleccionadaId.value = orden.id
   borradorManoObra.value = Number(orden.costoManoObra) || 0
   mensajeFeedback.value = ''
+  pagoExitosoMsg.value = ''
 }
 
 const guardarManoObra = async () => {
@@ -535,7 +589,6 @@ const formatCOP = (valor) =>
 
 const slugEstado = (estado) => (estado || '').toLowerCase().replace(/[\s_]+/g, '-')
 </script>
-
 <style scoped>
 .card { background-color: var(--bg-card); border: 1px solid var(--border-color); border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 20px; }
 .toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
