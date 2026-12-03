@@ -1,4 +1,5 @@
-import DashboardBiView from '../views/DashboardBiView.vue'
+﻿import DashboardBiView from '../views/DashboardBiView.vue'
+import AuditoriaView from '../views/AuditoriaView.vue'
 import ProveedoresView from '../views/ProveedoresView.vue'
 import { createRouter, createWebHistory } from 'vue-router'
 import LoginView from '../views/LoginView.vue'
@@ -18,6 +19,7 @@ const routes = [
   { path: '/', redirect: '/login' },
   { path: '/login', component: LoginView, meta: { public: true } },
   { path: '/admin', component: AdminView, meta: { roles: ['ADMINISTRADOR'] } },
+  { path: '/auditoria', component: AuditoriaView, meta: { roles: ['ADMINISTRADOR'] } },
   { path: '/finanzas', redirect: '/admin', meta: { roles: ['ADMINISTRADOR'] } },
   { path: '/gerente', component: GerenteView, meta: { roles: ['GERENTE'] } },
   { path: '/vendedor', component: VendedorView, meta: { roles: ['VENDEDOR', 'ADMINISTRADOR'] } },
