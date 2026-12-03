@@ -9,6 +9,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDate;
@@ -16,7 +17,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-
+import org.mockito.ArgumentMatchers;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -31,18 +32,13 @@ class AuditoriaServiceTest {
     private AuditoriaService auditoriaService;
 
     @Test
+    @SuppressWarnings("unchecked")
     void consultarPaginado_devuelveResultadosOrdenadosYNormalizaFiltros() {
         RegistroAuditoria reg = crearRegistro(10L, "orden_trabajo", "UPDATE", Map.of("estado", "EN_PROCESO"));
         Page<RegistroAuditoria> page = new PageImpl<>(List.of(reg));
 
-        when(auditoriaRepository.buscarPaginado(
-                eq(1L),
-                eq("orden_trabajo"),
-                eq("UPDATE"),
-                any(LocalDateTime.class),
-                any(LocalDateTime.class),
-                any(Pageable.class)
-        )).thenReturn(page);
+        when(auditoriaRepository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(page);
 
         PaginaAuditoriaDto resultado = auditoriaService.consultarPaginado(
                 1L,
@@ -57,6 +53,7 @@ class AuditoriaServiceTest {
         assertEquals(1, resultado.totalElementos());
         assertEquals("orden_trabajo", resultado.contenido().get(0).tablaAfectada());
         assertEquals("Sistema / Trigger BD", resultado.contenido().get(0).usuarioNombre());
+        verify(auditoriaRepository).findAll(any(Specification.class), any(Pageable.class));
     }
 
     @Test
@@ -71,25 +68,22 @@ class AuditoriaServiceTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
     void consultarPaginado_limitaTamanioMaximoDePagina() {
-        when(auditoriaRepository.buscarPaginado(isNull(), isNull(), isNull(), isNull(), isNull(), any(Pageable.class)))
+        when(auditoriaRepository.findAll(any(Specification.class), any(Pageable.class)))
                 .thenReturn(Page.empty());
 
         auditoriaService.consultarPaginado(null, "   ", "", null, null, -2, 500);
 
-        verify(auditoriaRepository).buscarPaginado(
-                isNull(),
-                isNull(),
-                isNull(),
-                isNull(),
-                isNull(),
-                argThat(p -> p.getPageNumber() == 0 && p.getPageSize() == 100)
-        );
+        verify(auditoriaRepository).findAll(
+             ArgumentMatchers.<Specification<RegistroAuditoria>>any(),
+             argThat((Pageable p) -> p.getPageNumber() == 0 && p.getPageSize() == 100)
+     );
     }
 
     @Test
     void obtenerPorId_lanzaNoEncontradoSiNoExiste() {
-        when(auditoriaRepository.findById(99L)).thenReturn(Optional.empty());
+        when(auditoriaRepository.findConUsuarioById(99L)).thenReturn(Optional.empty());
 
         assertThrows(NoEncontradoException.class, () -> auditoriaService.obtenerPorId(99L));
     }

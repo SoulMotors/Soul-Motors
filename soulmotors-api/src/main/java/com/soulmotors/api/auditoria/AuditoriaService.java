@@ -1,17 +1,20 @@
 package com.soulmotors.api.auditoria;
 
 import com.soulmotors.api.common.NoEncontradoException;
+import jakarta.persistence.criteria.Predicate;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 @Service
 @Transactional(readOnly = true)
@@ -50,17 +53,39 @@ public class AuditoriaService {
         String tablaLimpia = normalizarFiltro(tabla);
         String accionLimpia = normalizarFiltro(accion);
         LocalDateTime fechaDesde = desde != null ? desde.atStartOfDay() : null;
-        LocalDateTime fechaHasta = hasta != null ? hasta.atTime(LocalTime.MAX) : null;
+        LocalDateTime fechaHastaExclusiva = hasta != null ? hasta.plusDays(1).atStartOfDay() : null;
+
+        Specification<RegistroAuditoria> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+
+            if (usuarioId != null) {
+                predicates.add(cb.equal(root.get("usuario").get("id"), usuarioId));
+            }
+            if (tablaLimpia != null) {
+                predicates.add(cb.equal(cb.lower(root.get("tablaAfectada")), tablaLimpia.toLowerCase(Locale.ROOT)));
+            }
+            if (accionLimpia != null) {
+                predicates.add(cb.equal(cb.lower(root.get("accion")), accionLimpia.toLowerCase(Locale.ROOT)));
+            }
+            if (fechaDesde != null) {
+                predicates.add(cb.greaterThanOrEqualTo(root.get("creadoAt"), fechaDesde));
+            }
+            if (fechaHastaExclusiva != null) {
+                predicates.add(cb.lessThan(root.get("creadoAt"), fechaHastaExclusiva));
+            }
+
+            return cb.and(predicates.toArray(new Predicate[0]));
+        };
 
         Page<RegistroAuditoriaDto> resultado = auditoriaRepository
-                .buscarPaginado(usuarioId, tablaLimpia, accionLimpia, fechaDesde, fechaHasta, pageable)
+                .findAll(spec, pageable)
                 .map(RegistroAuditoriaDto::from);
 
         return PaginaAuditoriaDto.from(resultado);
     }
 
     public RegistroAuditoriaDto obtenerPorId(Long id) {
-        RegistroAuditoria registro = auditoriaRepository.findById(id)
+        RegistroAuditoria registro = auditoriaRepository.findConUsuarioById(id)
                 .orElseThrow(() -> new NoEncontradoException("Registro de auditoría no encontrado con id: " + id));
         return RegistroAuditoriaDto.from(registro);
     }
