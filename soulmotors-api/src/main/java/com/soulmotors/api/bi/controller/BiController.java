@@ -28,8 +28,9 @@ public class BiController {
             @RequestParam(defaultValue = "MES") String granularidad,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate desde,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate hasta,
-            @RequestParam(defaultValue = "10") int topLimit) {
-        return biService.obtenerResumenDashboard(granularidad, desde, hasta, topLimit);
+            @RequestParam(defaultValue = "10") int topLimit,
+            @RequestParam(required = false) Long vendedorId) {
+        return biService.obtenerResumenDashboard(granularidad, desde, hasta, topLimit, vendedorId);
     }
 
     @GetMapping("/ingresos-pnl")
@@ -44,8 +45,9 @@ public class BiController {
     public List<VentasVendedorDto> obtenerVentasVendedor(
             @RequestParam(defaultValue = "MES") String granularidad,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate desde,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate hasta) {
-        return biService.obtenerVentasVendedor(granularidad, desde, hasta);
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate hasta,
+            @RequestParam(required = false) Long vendedorId) {
+        return biService.obtenerVentasVendedor(granularidad, desde, hasta, vendedorId);
     }
 
     @GetMapping("/rotacion-piezas")

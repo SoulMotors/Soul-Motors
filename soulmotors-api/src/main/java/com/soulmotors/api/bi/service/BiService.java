@@ -1,6 +1,7 @@
 package com.soulmotors.api.bi.service;
 
 import com.soulmotors.api.bi.dto.*;
+import com.soulmotors.api.bi.model.ClasificacionRotacionBi;
 import com.soulmotors.api.bi.model.GranularidadBi;
 import com.soulmotors.api.bi.repository.BiQueryRepository;
 import com.soulmotors.api.common.ConflictoException;
@@ -20,7 +21,7 @@ public class BiService {
     }
 
     @Transactional(readOnly = true)
-    public DashboardBiResumenDto obtenerResumenDashboard(String granularidadParam, LocalDate desde, LocalDate hasta, int limiteTop) {
+    public DashboardBiResumenDto obtenerResumenDashboard(String granularidadParam, LocalDate desde, LocalDate hasta, int limiteTop, Long vendedorId) {
         GranularidadBi granularidad = GranularidadBi.from(granularidadParam);
         validarRangoFechas(desde, hasta);
         int topNormalizado = normalizarLimite(limiteTop);
@@ -31,7 +32,7 @@ public class BiService {
                 hasta,
                 biQueryRepository.consultarIngresosPnl(granularidad, desde, hasta),
                 biQueryRepository.consultarArqueoCaja(granularidad, desde, hasta),
-                biQueryRepository.consultarVentasVendedor(granularidad, desde, hasta),
+                biQueryRepository.consultarVentasVendedor(granularidad, desde, hasta, vendedorId),
                 biQueryRepository.consultarTopPiezas(granularidad, desde, hasta, topNormalizado),
                 biQueryRepository.consultarRotacionPiezas(null),
                 biQueryRepository.consultarTasaGarantias(granularidad, desde, hasta),
@@ -49,15 +50,16 @@ public class BiService {
     }
 
     @Transactional(readOnly = true)
-    public List<VentasVendedorDto> obtenerVentasVendedor(String granularidadParam, LocalDate desde, LocalDate hasta) {
+    public List<VentasVendedorDto> obtenerVentasVendedor(String granularidadParam, LocalDate desde, LocalDate hasta, Long vendedorId) {
         GranularidadBi granularidad = GranularidadBi.from(granularidadParam);
         validarRangoFechas(desde, hasta);
-        return biQueryRepository.consultarVentasVendedor(granularidad, desde, hasta);
+        return biQueryRepository.consultarVentasVendedor(granularidad, desde, hasta, vendedorId);
     }
 
     @Transactional(readOnly = true)
     public List<RotacionPiezaDto> obtenerRotacionPiezas(String clasificacion) {
-        return biQueryRepository.consultarRotacionPiezas(clasificacion);
+        ClasificacionRotacionBi clasificacionEnum = ClasificacionRotacionBi.from(clasificacion);
+        return biQueryRepository.consultarRotacionPiezas(clasificacionEnum);
     }
 
     @Transactional(readOnly = true)
