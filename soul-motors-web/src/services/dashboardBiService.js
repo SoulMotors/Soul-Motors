@@ -1,4 +1,4 @@
-import api from './api';
+﻿import api from './api';
 
 const STORAGE_KEY = 'sm_s3_t08_dashboard_bi_fallback';
 
@@ -92,7 +92,7 @@ const DATASETS_RESPALDO = {
   },
   mes: {
     periodo: 'mes',
-    etiquetaPeriodo: 'Mes en curso (Diciembre)',
+    etiquetaPeriodo: 'Mes en curso',
     kpis: {
       ingresos: 19200000,
       egresos: 7180000,
@@ -104,10 +104,10 @@ const DATASETS_RESPALDO = {
       cumplimientoEntrega: 93.1
     },
     series: [
-      { etiqueta: '01-05 Dic', ingresos: 6800000, egresos: 2540000, ordenes: 13 },
-      { etiqueta: '06-12 Dic', ingresos: 6400000, egresos: 2390000, ordenes: 12 },
-      { etiqueta: '13-20 Dic', ingresos: 3600000, egresos: 1350000, ordenes: 7 },
-      { etiqueta: '21-31 Dic', ingresos: 2400000, egresos: 900000, ordenes: 5 }
+      { etiqueta: '01-05', ingresos: 6800000, egresos: 2540000, ordenes: 13 },
+      { etiqueta: '06-12', ingresos: 6400000, egresos: 2390000, ordenes: 12 },
+      { etiqueta: '13-20', ingresos: 3600000, egresos: 1350000, ordenes: 7 },
+      { etiqueta: '21-31', ingresos: 2400000, egresos: 900000, ordenes: 5 }
     ],
     distribucionIngresos: [
       { categoria: 'Servicios de taller y mano de obra', monto: 10944000, porcentaje: 57 },
@@ -144,56 +144,189 @@ function leerRespaldoLocal() {
   }
 }
 
-function normalizarRespuestaBi(raw, fallback) {
-  const src = raw?.data && typeof raw.data === 'object' ? raw.data : raw;
-  const kpisRaw = src?.kpis || src || {};
+function formatoFechaIso(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
-  const ingresos = Number(kpisRaw.ingresos ?? kpisRaw.totalIngresos ?? fallback.kpis.ingresos);
-  const egresos = Number(
-    kpisRaw.egresos ?? kpisRaw.totalEgresos ?? kpisRaw.perdidas ?? fallback.kpis.egresos
+function construirParametrosBi(clave) {
+  const hoy = new Date();
+  const hasta = formatoFechaIso(hoy);
+  const desdeDate = new Date(hoy);
+
+  if (clave === '7d') {
+    desdeDate.setDate(hoy.getDate() - 7);
+    return {
+      granularidad: 'SEMANA',
+      desde: formatoFechaIso(desdeDate),
+      hasta,
+      topLimit: 10
+    };
+  }
+
+  if (clave === '30d') {
+    desdeDate.setDate(hoy.getDate() - 30);
+    return {
+      granularidad: 'SEMANA',
+      desde: formatoFechaIso(desdeDate),
+      hasta,
+      topLimit: 10
+    };
+  }
+
+  const inicioMes = new Date(hoy.getFullYear(), hoy.getMonth(), 1);
+  return {
+    granularidad: 'MES',
+    desde: formatoFechaIso(inicioMes),
+    hasta,
+    topLimit: 10
+  };
+}
+
+function formatearEtiquetaPeriodo(periodoValor, idx) {
+  if (!periodoValor) return `P${idx + 1}`;
+  const str = String(periodoValor);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    const [, mes, dia] = str.split('-');
+    return `${dia}/${mes}`;
+  }
+  return str;
+}
+
+function normalizarResumenBackend(raw, clave, fallback) {
+  const src = raw?.data && typeof raw.data === 'object' ? raw.data : raw;
+  const pnlList = Array.isArray(src?.ingresosPnl) ? src.ingresosPnl : [];
+  const alertasStock = Array.isArray(src?.alertasStock) ? src.alertasStock : [];
+  const cumplimientoList = Array.isArray(src?.cumplimientoProveedores)
+    ? src.cumplimientoProveedores
+    : [];
+  const conteosList = Array.isArray(src?.conteoEstados) ? src.conteoEstados : [];
+
+  const tieneDatosReales =
+    pnlList.length > 0 ||
+    alertasStock.length > 0 ||
+    cumplimientoList.length > 0 ||
+    conteosList.length > 0;
+
+  if (!tieneDatosReales) {
+    return null;
+  }
+
+  const ingresos = pnlList.reduce((acc, row) => acc + Number(row?.ingresosTotales ?? 0), 0);
+  const egresos = pnlList.reduce(
+    (acc, row) => acc + Number(row?.egresosComprasProveedor ?? 0),
+    0
   );
-  const balanceNeto = Number(
-    kpisRaw.balanceNeto ?? kpisRaw.balance ?? ingresos - egresos
+  const margenNetoPnl = pnlList.reduce(
+    (acc, row) => acc + Number(row?.margenOperativoNeto ?? 0),
+    0
   );
+  const balanceNeto = pnlList.some((r) => r?.margenOperativoNeto != null)
+    ? margenNetoPnl
+    : ingresos - egresos;
+
+  const ordenesAtendidas = pnlList.reduce(
+    (acc, row) =>
+      acc +
+      Number(row?.cantidadOrdenesPagadas ?? 0) +
+      Number(row?.cantidadVentasMostrador ?? 0),
+    0
+  );
+
+  const ordenesEnProceso = conteosList
+    .filter((c) => {
+      const estado = String(c?.estado || '').toUpperCase();
+      return estado.includes('PROCESO') || estado.includes('PENDIENTE') || estado.includes('ABIERT');
+    })
+    .reduce((acc, c) => acc + Number(c?.cantidad ?? 0), 0);
+
+  const stockCritico = alertasStock.filter(
+    (a) => Number(a?.unidadesFaltantes ?? 0) > 0 || Number(a?.stockActual ?? 0) <= Number(a?.stockMinimo ?? 0)
+  ).length;
+
+  const proveedoresIncumplidos = cumplimientoList.reduce(
+    (acc, p) => acc + Number(p?.pedidosIncumplidosOReasignados ?? 0),
+    0
+  );
+
+  const cumplimientoEntrega = cumplimientoList.length
+    ? Number(
+        (
+          cumplimientoList.reduce(
+            (acc, p) => acc + Number(p?.tasaCumplimientoPorcentaje ?? 0),
+            0
+          ) / cumplimientoList.length
+        ).toFixed(1)
+      )
+    : fallback.kpis.cumplimientoEntrega;
+
+  const series = pnlList.map((row, idx) => ({
+    etiqueta: formatearEtiquetaPeriodo(row?.periodo, idx),
+    ingresos: Number(row?.ingresosTotales ?? 0),
+    egresos: Number(row?.egresosComprasProveedor ?? 0),
+    ordenes:
+      Number(row?.cantidadOrdenesPagadas ?? 0) + Number(row?.cantidadVentasMostrador ?? 0)
+  }));
+
+  const ingTaller = pnlList.reduce((acc, r) => acc + Number(r?.ingresosTaller ?? 0), 0);
+  const ingMostrador = pnlList.reduce((acc, r) => acc + Number(r?.ingresosMostrador ?? 0), 0);
+  const totalDist = ingTaller + ingMostrador;
+
+  const distribucionIngresos =
+    totalDist > 0
+      ? [
+          {
+            categoria: 'Servicios de taller',
+            monto: ingTaller,
+            porcentaje: Math.round((ingTaller / totalDist) * 100)
+          },
+          {
+            categoria: 'Venta de repuestos y mostrador',
+            monto: ingMostrador,
+            porcentaje: Math.max(0, 100 - Math.round((ingTaller / totalDist) * 100))
+          }
+        ]
+      : fallback.distribucionIngresos;
+
+  const alertasOperativas = [];
+  if (proveedoresIncumplidos > 0) {
+    alertasOperativas.push({
+      id: 'BI-PROV',
+      tipo: 'warn',
+      titulo: `${proveedoresIncumplidos} pedido(s) con incidencia o reasignación`,
+      detalle: 'Revisar cumplimiento de proveedores en /proveedores.'
+    });
+  }
+  if (stockCritico > 0) {
+    alertasOperativas.push({
+      id: 'BI-STOCK',
+      tipo: 'info',
+      titulo: `${stockCritico} pieza(s) en alerta de stock`,
+      detalle: 'Verificar reposición en inventario y órdenes.'
+    });
+  }
+  if (!alertasOperativas.length) {
+    alertasOperativas.push(...fallback.alertasOperativas);
+  }
 
   return {
-    periodo: src?.periodo || fallback.periodo,
-    etiquetaPeriodo: src?.etiquetaPeriodo || fallback.etiquetaPeriodo,
+    periodo: clave,
+    etiquetaPeriodo: fallback.etiquetaPeriodo,
     kpis: {
       ingresos,
       egresos,
       balanceNeto,
-      ordenesAtendidas: Number(
-        kpisRaw.ordenesAtendidas ?? kpisRaw.serviciosAtendidos ?? fallback.kpis.ordenesAtendidas
-      ),
-      ordenesEnProceso: Number(
-        kpisRaw.ordenesEnProceso ?? kpisRaw.motosEnSeguimiento ?? fallback.kpis.ordenesEnProceso
-      ),
-      stockCritico: Number(kpisRaw.stockCritico ?? fallback.kpis.stockCritico),
-      proveedoresIncumplidos: Number(
-        kpisRaw.proveedoresIncumplidos ?? fallback.kpis.proveedoresIncumplidos
-      ),
-      cumplimientoEntrega: Number(
-        kpisRaw.cumplimientoEntrega ?? fallback.kpis.cumplimientoEntrega
-      )
+      ordenesAtendidas,
+      ordenesEnProceso,
+      stockCritico,
+      proveedoresIncumplidos,
+      cumplimientoEntrega
     },
-    series:
-      Array.isArray(src?.series) && src.series.length
-        ? src.series.map((s, idx) => ({
-            etiqueta: s.etiqueta ?? s.label ?? s.fecha ?? `P${idx + 1}`,
-            ingresos: Number(s.ingresos ?? 0),
-            egresos: Number(s.egresos ?? s.perdidas ?? 0),
-            ordenes: Number(s.ordenes ?? s.servicios ?? 0)
-          }))
-        : fallback.series,
-    distribucionIngresos:
-      Array.isArray(src?.distribucionIngresos) && src.distribucionIngresos.length
-        ? src.distribucionIngresos
-        : fallback.distribucionIngresos,
-    alertasOperativas:
-      Array.isArray(src?.alertasOperativas) && src.alertasOperativas.length
-        ? src.alertasOperativas
-        : fallback.alertasOperativas
+    series: series.length ? series : fallback.series,
+    distribucionIngresos,
+    alertasOperativas
   };
 }
 
@@ -202,20 +335,18 @@ export async function obtenerResumenDashboardBi(periodo = '7d') {
   const localData = leerRespaldoLocal();
   const fallback = localData[clave] || DATASETS_RESPALDO['7d'];
 
-  const endpointsCandidatos = ['/dashboard/bi', '/bi/resumen', '/dashboard'];
-
-  for (const ruta of endpointsCandidatos) {
-    try {
-      const { data } = await api.get(ruta, { params: { periodo: clave } });
-      if (data && typeof data === 'object') {
-        return {
-          datos: normalizarRespuestaBi(data, fallback),
-          desdeApi: true
-        };
-      }
-    } catch {
-      // Continuar con el siguiente endpoint o respaldo local
+  try {
+    const params = construirParametrosBi(clave);
+    const { data } = await api.get('/bi/resumen', { params });
+    const normalizado = normalizarResumenBackend(data, clave, fallback);
+    if (normalizado) {
+      return {
+        datos: normalizado,
+        desdeApi: true
+      };
     }
+  } catch {
+    // Usar respaldo local si el backend no está disponible o responde error
   }
 
   return {
