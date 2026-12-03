@@ -1,4 +1,5 @@
-﻿import DashboardBiView from '../views/DashboardBiView.vue'
+import DashboardBiView from '../views/DashboardBiView.vue'
+import ProveedoresView from '../views/ProveedoresView.vue'
 import { createRouter, createWebHistory } from 'vue-router'
 import LoginView from '../views/LoginView.vue'
 import AdminView from '../views/AdminView.vue'
@@ -11,7 +12,9 @@ import OrdenesView from '../views/OrdenesView.vue'
 import { obtenerRolActual } from '../utils/authRol'
 
 const routes = [
+
   { path: '/dashboard-bi', component: DashboardBiView, meta: { roles: ['ADMINISTRADOR', 'GERENTE'] } },
+  { path: '/proveedores', component: ProveedoresView, meta: { roles: ['ADMINISTRADOR', 'GERENTE'] } },
   { path: '/', redirect: '/login' },
   { path: '/login', component: LoginView, meta: { public: true } },
   { path: '/admin', component: AdminView, meta: { roles: ['ADMINISTRADOR'] } },

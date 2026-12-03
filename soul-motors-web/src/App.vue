@@ -19,10 +19,15 @@ const router = useRouter()
 const isDarkMode = ref(true)
 const email = ref('')
 
-const applyTheme = (dark) => {
+  const applyTheme = (dark) => {
   document.documentElement.classList.toggle('dark', dark)
+  document.documentElement.classList.toggle('light', !dark)
   document.body.classList.toggle('dark-mode', dark)
+  document.body.classList.toggle('light-mode', !dark)
 }
+
+
+
 
 const toggleTheme = () => {
   isDarkMode.value = !isDarkMode.value

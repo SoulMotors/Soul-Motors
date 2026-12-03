@@ -446,5 +446,57 @@ export const ordenesService = {
       costoManoObra: orden.costoManoObra,
       totalOrden: orden.totalOrden
     }
+  },
+
+  async registrarPagoOrden(ordenId, { metodoPago = 'EFECTIVO', monto, marcarEntregada = true } = {}) {
+    const orden = ordenesDB.find((o) => String(o.id) === String(ordenId))
+    if (!orden) {
+      throw new Error(`No se encontró la orden ${ordenId}.`)
+    }
+
+    const totalCalculado = calcularTotalOrden(orden)
+    const montoCobrado = Number(monto ?? totalCalculado)
+    if (Number.isNaN(montoCobrado) || montoCobrado < 0) {
+      throw new Error('El monto del pago no es válido.')
+    }
+
+    const metodoNormalizado = String(metodoPago || 'EFECTIVO').toUpperCase()
+    const registroPago = {
+      id: `PAG-${Date.now()}`,
+      metodoPago: metodoNormalizado,
+      monto: montoCobrado,
+      fecha: new Date().toISOString(),
+      estado: 'PAGADO'
+    }
+
+    if (tieneSesionApi() && esIdNumerico(ordenId)) {
+      try {
+        const { data } = await api.post(`/ordenes/${ordenId}/pagos`, {
+          metodoPago: metodoNormalizado,
+          monto: montoCobrado,
+          marcarEntregada
+        })
+        orden.pago = data?.pago || registroPago
+        orden.estadoPago = data?.estadoPago || 'PAGADO'
+        if (data?.estado || marcarEntregada) {
+          orden.estado = data?.estado || 'ENTREGADA'
+        }
+        orden.totalOrden = typeof data?.totalOrden === 'number' ? data.totalOrden : totalCalculado
+        return clonar(orden)
+      } catch (err) {
+        // Fallback local limpio si el endpoint aún no está montado en el backend activo
+      }
+    }
+
+    orden.pago = registroPago
+    orden.estadoPago = 'PAGADO'
+    if (marcarEntregada) {
+      orden.estado = 'ENTREGADA'
+    }
+    orden.totalOrden = totalCalculado
+    return clonar(orden)
   }
+
+
+
 }
