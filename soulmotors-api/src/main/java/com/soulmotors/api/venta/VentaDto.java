@@ -12,6 +12,8 @@ public record VentaDto(
         Long vendedorId,
         String vendedorNombre,
         LocalDateTime fechaVenta,
+        BigDecimal subtotal,
+        BigDecimal iva,
         BigDecimal total,
         EstadoVenta estado,
         String metodoPago,

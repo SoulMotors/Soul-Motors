@@ -4,7 +4,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,6 +18,7 @@ import com.soulmotors.api.inventario.dto.EntradaStockRequest;
 import com.soulmotors.api.inventario.dto.MovimientoResponse;
 import com.soulmotors.api.inventario.dto.PiezaRequest;
 import com.soulmotors.api.inventario.dto.PiezaResponse;
+import com.soulmotors.api.inventario.dto.PiezaTallerResponse;
 import com.soulmotors.api.inventario.model.MovInventario;
 import com.soulmotors.api.inventario.model.Pieza;
 import com.soulmotors.api.inventario.model.TipoMovimiento;
@@ -48,8 +51,11 @@ public class PiezaService {
         p.setSku(skuLimpio);
         p.setNombre(r.nombre().trim());
         p.setCategoria(r.categoria());
+        p.setSistema(normalizarTexto(r.sistema()));
+        p.setImagenUrl(normalizarTexto(r.imagenUrl()));
         p.setPrecioVenta(r.precioVenta());
         p.setStockMinimo(r.stockMinimo());
+        p.setStockMaximo(r.stockMaximo() != null ? r.stockMaximo() : 50);
         p.setStockActual(inicial);
         p = piezaRepo.save(p);
 
@@ -60,24 +66,44 @@ public class PiezaService {
     }
 
     @Transactional(readOnly = true)
-    public Page<PiezaResponse> listar(String q, TipoPieza tipo, boolean bajoMinimo, Pageable pageable) {
-        Specification<Pieza> spec = (root, cq, cb) -> {
+    public Page<PiezaResponse> listar(String q, TipoPieza tipo, String sistema, boolean bajoMinimo, boolean soloDisponibles, Pageable pageable) {
+        Specification<Pieza> spec = construirSpec(q, tipo, sistema, bajoMinimo, soloDisponibles);
+        return piezaRepo.findAll(spec, pageable).map(this::toResponse);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<PiezaTallerResponse> listarConsultaTaller(String q, TipoPieza tipo, String sistema, Pageable pageable) {
+        Specification<Pieza> spec = construirSpec(q, tipo, sistema, false, false);
+        Pageable ordenNombre = pageable.getSort().isSorted()
+                ? pageable
+                : PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by("nombre").ascending());
+        return piezaRepo.findAll(spec, ordenNombre).map(this::toTallerResponse);
+    }
+
+    private Specification<Pieza> construirSpec(String q, TipoPieza tipo, String sistema, boolean bajoMinimo, boolean soloDisponibles) {
+        return (root, cq, cb) -> {
             List<Predicate> ps = new ArrayList<>();
             if (q != null && !q.isBlank()) {
                 String like = "%" + q.trim().toLowerCase() + "%";
                 ps.add(cb.or(
                         cb.like(cb.lower(root.get("nombre")), like),
-                        cb.like(cb.lower(root.get("sku")), like)));
+                        cb.like(cb.lower(root.get("sku")), like),
+                        cb.like(cb.lower(cb.coalesce(root.get("sistema"), "")), like)));
             }
             if (tipo != null) {
                 ps.add(cb.equal(root.get("categoria"), tipo));
             }
+            if (sistema != null && !sistema.isBlank()) {
+                ps.add(cb.equal(cb.upper(root.get("sistema")), sistema.trim().toUpperCase()));
+            }
             if (bajoMinimo) {
                 ps.add(cb.lessThanOrEqualTo(root.get("stockActual"), root.get("stockMinimo")));
             }
+            if (soloDisponibles) {
+                ps.add(cb.greaterThan(root.get("stockActual"), 0));
+            }
             return cb.and(ps.toArray(new Predicate[0]));
         };
-        return piezaRepo.findAll(spec, pageable).map(this::toResponse);
     }
 
     @Transactional(readOnly = true)
@@ -95,8 +121,13 @@ public class PiezaService {
         p.setSku(skuLimpio);
         p.setNombre(r.nombre().trim());
         p.setCategoria(r.categoria());
+        p.setSistema(normalizarTexto(r.sistema()));
+        p.setImagenUrl(normalizarTexto(r.imagenUrl()));
         p.setPrecioVenta(r.precioVenta());
         p.setStockMinimo(r.stockMinimo());
+        if (r.stockMaximo() != null) {
+            p.setStockMaximo(r.stockMaximo());
+        }
         return toResponse(piezaRepo.save(p));
     }
 
@@ -147,15 +178,36 @@ public class PiezaService {
         movRepo.save(m);
     }
 
+    private String normalizarTexto(String valor) {
+        return (valor == null || valor.isBlank()) ? null : valor.trim();
+    }
+
     private PiezaResponse toResponse(Pieza p) {
         return new PiezaResponse(
                 p.getId(),
                 p.getSku(),
                 p.getNombre(),
                 p.getCategoria(),
+                p.getSistema(),
+                p.getImagenUrl(),
                 p.getPrecioVenta(),
                 p.getStockActual(),
                 p.getStockMinimo(),
+                p.getStockMaximo(),
+                p.getStockActual() <= p.getStockMinimo());
+    }
+
+    private PiezaTallerResponse toTallerResponse(Pieza p) {
+        return new PiezaTallerResponse(
+                p.getId(),
+                p.getSku(),
+                p.getNombre(),
+                p.getCategoria(),
+                p.getSistema(),
+                p.getImagenUrl(),
+                p.getStockActual(),
+                p.getStockMinimo(),
+                p.getStockMaximo(),
                 p.getStockActual() <= p.getStockMinimo());
     }
 }

@@ -241,6 +241,8 @@ public class BiQueryRepository {
             case DIA -> desde;
             case SEMANA -> desde.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
             case MES -> desde.withDayOfMonth(1);
+            case TRIMESTRE -> desde.withMonth(((desde.getMonthValue() - 1) / 3) * 3 + 1).withDayOfMonth(1);
+            case ANIO -> desde.withDayOfYear(1);
         };
     }
 

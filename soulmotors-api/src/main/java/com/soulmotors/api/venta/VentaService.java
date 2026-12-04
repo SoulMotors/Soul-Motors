@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.*;
 
@@ -24,6 +25,7 @@ import java.util.*;
 public class VentaService {
 
     private static final String NOMBRE_CONSUMIDOR_FINAL = "Consumidor Final";
+    private static final BigDecimal FACTOR_IVA = new BigDecimal("1.19");
 
     private final VentaMostradorRepository ventaRepository;
     private final ClienteRepository clienteRepository;
@@ -57,7 +59,7 @@ public class VentaService {
         }
 
         List<Long> ventaIds = ventas.stream()
-                .map(VentaMostrador::getId)
+                .map(v -> v.getId())
                 .filter(Objects::nonNull)
                 .toList();
 
@@ -88,8 +90,8 @@ public class VentaService {
     }
 
     @Transactional
-    public VentaDto registrarVenta(CrearVentaRequest request, String usernameVendedor) {
-        Usuario vendedor = usuarioRepository.findByUsername(usernameVendedor)
+    public VentaDto registrarVenta(CrearVentaRequest request, String principalVendedor) {
+        Usuario vendedor = usuarioRepository.findByUsername(principalVendedor)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Usuario no encontrado"));
 
         Cliente cliente = null;
@@ -98,7 +100,6 @@ public class VentaService {
                     .orElseThrow(() -> new NoEncontradoException("Cliente no encontrado"));
         }
 
-        // Agrupa piezas repetidas y ordena por piezaId ascendente para bloquear filas en orden determinístico
         Map<Long, Integer> cantidadesPorPieza = new TreeMap<>();
         for (ItemVentaRequest item : request.items()) {
             cantidadesPorPieza.merge(item.piezaId(), item.cantidad(), Integer::sum);
@@ -193,6 +194,10 @@ public class VentaService {
         Long vendedorId = vendedor != null ? vendedor.getId() : null;
         String vendedorNombre = vendedor != null ? vendedor.getNombre() : null;
 
+        BigDecimal total = venta.getTotal() != null ? venta.getTotal() : BigDecimal.ZERO;
+        BigDecimal subtotalSinIva = total.divide(FACTOR_IVA, 2, RoundingMode.HALF_UP);
+        BigDecimal iva = total.subtract(subtotalSinIva);
+
         List<DetalleVentaDto> detallesDto = venta.getDetalles() == null
                 ? List.of()
                 : venta.getDetalles().stream()
@@ -215,7 +220,9 @@ public class VentaService {
                 vendedorId,
                 vendedorNombre,
                 venta.getFechaVenta(),
-                venta.getTotal(),
+                subtotalSinIva,
+                iva,
+                total,
                 venta.getEstado(),
                 metodoPago,
                 venta.getObservaciones(),

@@ -106,7 +106,7 @@ class BiServiceTest {
     @Test
     void obtenerIngresosPnl_lanzaConflictoSiGranularidadEsInvalida() {
         assertThrows(ConflictoException.class,
-                () -> biService.obtenerIngresosPnl("TRIMESTRE", null, null));
+                () -> biService.obtenerIngresosPnl("DECADA", null, null));
 
         verifyNoInteractions(biQueryRepository);
     }
