@@ -17,7 +17,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Locale;
 
 @Service
 public class OrdenTrabajoService {
@@ -59,10 +62,43 @@ public class OrdenTrabajoService {
     }
 
     @Transactional(readOnly = true)
+    public List<OrdenTecnicoDto> listarMisOrdenesTecnico(String q, Boolean soloActivas) {
+        Usuario actual = obtenerUsuarioAutenticado();
+        if (actual == null) {
+            throw new AccessDeniedException("Usuario no autenticado.");
+        }
+
+        List<OrdenTrabajo> ordenes = (actual.getRol() == Rol.MECANICO)
+                ? ordenRepository.findByMecanicoAsignadoIdOrderByCreadoAtDesc(actual.getId())
+                : ordenRepository.findAllByOrderByCreadoAtDesc();
+
+        String filtro = (q != null) ? q.trim().toLowerCase(Locale.ROOT) : "";
+
+        return ordenes.stream()
+                .filter(o -> !Boolean.TRUE.equals(soloActivas)
+                        || (o.getEstado() != EstadoOrden.ENTREGADA && o.getEstado() != EstadoOrden.CANCELADA))
+                .filter(o -> filtro.isEmpty()
+                        || String.valueOf(o.getId()).contains(filtro)
+                        || (o.getVehiculo() != null && o.getVehiculo().getPlaca() != null
+                            && o.getVehiculo().getPlaca().toLowerCase(Locale.ROOT).contains(filtro))
+                        || (o.getDescripcionIngreso() != null
+                            && o.getDescripcionIngreso().toLowerCase(Locale.ROOT).contains(filtro)))
+                .map(OrdenTecnicoDto::from)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
     public OrdenTrabajoDto obtenerPorId(Long id) {
         OrdenTrabajo orden = buscarOrden(id);
         validarAccesoLecturaMecanico(orden);
         return OrdenTrabajoDto.from(orden);
+    }
+
+    @Transactional(readOnly = true)
+    public OrdenTecnicoDto obtenerDetalleTecnico(Long id) {
+        OrdenTrabajo orden = buscarOrden(id);
+        validarAccesoLecturaMecanico(orden);
+        return OrdenTecnicoDto.from(orden);
     }
 
     @Transactional
@@ -108,6 +144,124 @@ public class OrdenTrabajoService {
         }
 
         return OrdenTrabajoDto.from(ordenRepository.save(orden));
+    }
+
+    @Transactional
+    public OrdenTecnicoDto gestionarCronometro(Long id, CronometroRequest req) {
+        OrdenTrabajo orden = buscarOrden(id);
+        Usuario actual = obtenerUsuarioAutenticado();
+        registrarActorEnSesionBd(actual);
+
+        if (actual != null && actual.getRol() == Rol.MECANICO
+                && !orden.getMecanicoAsignado().getId().equals(actual.getId())) {
+            throw new AccessDeniedException("Solo el mecánico asignado puede controlar el cronómetro de esta orden.");
+        }
+        if (orden.getEstado() == EstadoOrden.ENTREGADA || orden.getEstado() == EstadoOrden.CANCELADA) {
+            throw new ConflictoException("No se puede modificar el cronómetro de una orden cerrada (" + orden.getEstado() + ").");
+        }
+
+        String accion = req.accion().trim().toUpperCase(Locale.ROOT);
+        LocalDateTime ahora = LocalDateTime.now();
+
+        if ("INICIAR".equals(accion)) {
+            if (!Boolean.TRUE.equals(orden.getCronometroActivo())) {
+                orden.setCronometroActivo(Boolean.TRUE);
+                orden.setCronometroInicioAt(ahora);
+            }
+        } else if ("PAUSAR".equals(accion)) {
+            if (Boolean.TRUE.equals(orden.getCronometroActivo())) {
+                int acumulado = orden.getTiempoTrabajadoMin() != null ? orden.getTiempoTrabajadoMin() : 0;
+                if (orden.getCronometroInicioAt() != null) {
+                    long transcurrido = Math.max(0, Duration.between(orden.getCronometroInicioAt(), ahora).toMinutes());
+                    acumulado += (int) transcurrido;
+                }
+                orden.setTiempoTrabajadoMin(acumulado);
+                orden.setCronometroActivo(Boolean.FALSE);
+                orden.setCronometroInicioAt(null);
+            }
+        } else {
+            throw new ConflictoException("Acción de cronómetro inválida. Use INICIAR o PAUSAR.");
+        }
+
+        return OrdenTecnicoDto.from(ordenRepository.save(orden));
+    }
+
+    @Transactional
+    public OrdenTrabajoDto reasignarMecanico(Long id, Long nuevoMecanicoId) {
+        Usuario actual = obtenerUsuarioAutenticado();
+        if (actual != null && actual.getRol() != Rol.ADMINISTRADOR) {
+            throw new AccessDeniedException("Solo un ADMINISTRADOR puede reasignar el mecánico de una orden.");
+        }
+        registrarActorEnSesionBd(actual);
+
+        OrdenTrabajo orden = buscarOrden(id);
+        if (orden.getEstado() == EstadoOrden.ENTREGADA || orden.getEstado() == EstadoOrden.CANCELADA) {
+            throw new ConflictoException("No se puede reasignar mecánico en una orden " + orden.getEstado() + ".");
+        }
+
+        Usuario nuevoMecanico = usuarioRepository.findById(nuevoMecanicoId)
+                .orElseThrow(() -> new NoEncontradoException("No existe el mecánico con id=" + nuevoMecanicoId));
+
+        if (!nuevoMecanico.isActivo() || nuevoMecanico.getRol() != Rol.MECANICO) {
+            throw new ConflictoException("El empleado seleccionado debe tener rol MECANICO y estar activo.");
+        }
+
+        orden.setMecanicoAsignado(nuevoMecanico);
+        return OrdenTrabajoDto.from(ordenRepository.save(orden));
+    }
+
+    @Transactional(readOnly = true)
+    public LiquidacionOrdenDto obtenerLiquidacion(Long id) {
+        OrdenTrabajo orden = buscarOrden(id);
+        BigDecimal manoObra = orden.getCostoManoObra() != null ? orden.getCostoManoObra() : BigDecimal.ZERO;
+        BigDecimal total = orden.getTotalOrden() != null ? orden.getTotalOrden() : BigDecimal.ZERO;
+        BigDecimal piezas = total.subtract(manoObra).max(BigDecimal.ZERO);
+
+        return new LiquidacionOrdenDto(
+                orden.getId(),
+                orden.getEstado(),
+                manoObra,
+                piezas,
+                total,
+                garantiaRepository.existsByOrdenId(orden.getId())
+        );
+    }
+
+    @Transactional
+    public OrdenTrabajoDto actualizarManoObra(Long id, BigDecimal nuevaManoObra) {
+        Usuario actual = obtenerUsuarioAutenticado();
+        if (actual != null && actual.getRol() != Rol.ADMINISTRADOR) {
+            throw new AccessDeniedException("Solo un ADMINISTRADOR puede modificar el costo de mano de obra.");
+        }
+        registrarActorEnSesionBd(actual);
+
+        OrdenTrabajo orden = buscarOrden(id);
+        if (orden.getEstado() == EstadoOrden.ENTREGADA || orden.getEstado() == EstadoOrden.CANCELADA) {
+            throw new ConflictoException("No se puede modificar mano de obra en una orden " + orden.getEstado() + ".");
+        }
+
+        BigDecimal manoObraAnterior = orden.getCostoManoObra() != null ? orden.getCostoManoObra() : BigDecimal.ZERO;
+        BigDecimal totalActual = orden.getTotalOrden() != null ? orden.getTotalOrden() : BigDecimal.ZERO;
+        BigDecimal totalPiezas = totalActual.subtract(manoObraAnterior).max(BigDecimal.ZERO);
+
+        orden.setCostoManoObra(nuevaManoObra);
+        orden.setTotalOrden(totalPiezas.add(nuevaManoObra));
+
+        return OrdenTrabajoDto.from(ordenRepository.save(orden));
+    }
+
+    @Transactional(readOnly = true)
+    public List<CargaMecanicoDto> obtenerCargaMecanicos() {
+        List<Usuario> mecanicos = usuarioRepository.findByRolAndActivoTrueOrderByNombreAsc(Rol.MECANICO);
+        List<OrdenTrabajo> todas = ordenRepository.findAllByOrderByCreadoAtDesc();
+
+        return mecanicos.stream().map(m -> {
+            long activas = todas.stream()
+                    .filter(o -> o.getMecanicoAsignado() != null && o.getMecanicoAsignado().getId().equals(m.getId()))
+                    .filter(o -> o.getEstado() != EstadoOrden.ENTREGADA && o.getEstado() != EstadoOrden.CANCELADA)
+                    .count();
+            return new CargaMecanicoDto(m.getId(), m.getNombre(), m.getEspecialidad(), activas);
+        }).toList();
     }
 
     @Transactional
@@ -262,6 +416,6 @@ public class OrdenTrabajoService {
         if (auth == null || !auth.isAuthenticated()) {
             return null;
         }
-        return usuarioRepository.findByUsername(auth.getName()).orElse(null);
+        return usuarioRepository.findByCorreoOrUsername(auth.getName()).orElse(null);
     }
 }

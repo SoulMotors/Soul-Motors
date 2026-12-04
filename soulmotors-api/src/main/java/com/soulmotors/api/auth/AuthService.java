@@ -31,8 +31,12 @@ public class AuthService {
 
     @Transactional(readOnly = true)
     public LoginResponse login(LoginRequest request) {
-        String username = request.username().trim();
-        Usuario usuario = usuarios.findByUsername(username).orElse(null);
+        String identificador = request.identificador();
+        if (identificador.isBlank()) {
+            throw new BadCredentialsException(MENSAJE_CREDENCIALES);
+        }
+
+        Usuario usuario = usuarios.findByCorreoOrUsername(identificador).orElse(null);
 
         if (usuario == null) {
             passwordEncoder.matches(request.password(), hashFicticio);
@@ -48,7 +52,7 @@ public class AuthService {
 
     @Transactional(readOnly = true)
     public UsuarioDto usuarioActual(String username) {
-        return usuarios.findByUsername(username)
+        return usuarios.findByCorreoOrUsername(username)
                 .filter(Usuario::isActivo)
                 .map(UsuarioDto::de)
                 .orElseThrow(() -> new BadCredentialsException("Sesión no válida"));
