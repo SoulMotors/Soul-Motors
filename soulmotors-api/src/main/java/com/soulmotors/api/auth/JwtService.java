@@ -32,18 +32,22 @@ public class JwtService {
         Instant ahora = Instant.now();
         Instant expira = ahora.plus(expiracion);
 
-        JwtClaimsSet claims = JwtClaimsSet.builder()
+        JwtClaimsSet.Builder claimsBuilder = JwtClaimsSet.builder()
                 .issuer(issuer)
                 .subject(usuario.getUsername())
                 .issuedAt(ahora)
                 .expiresAt(expira)
                 .claim("uid", usuario.getId())
+                .claim("usuario_id", usuario.getId())
                 .claim("nombre", usuario.getNombre())
-                .claim("rol", usuario.getRol().name())
-                .build();
+                .claim("rol", usuario.getRol().name());
+
+        if (usuario.getCorreo() != null) {
+            claimsBuilder.claim("correo", usuario.getCorreo());
+        }
 
         JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
-        String token = encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
+        String token = encoder.encode(JwtEncoderParameters.from(header, claimsBuilder.build())).getTokenValue();
         return new TokenEmitido(token, expira);
     }
 

@@ -33,6 +33,24 @@ public class Usuario {
     @Column(nullable = false, length = 255)
     private String password;
 
+    @Column(unique = true, length = 120)
+    private String correo;
+
+    @Column(unique = true, length = 30)
+    private String cedula;
+
+    @Column(length = 30)
+    private String telefono;
+
+    @Column(name = "horas_laborales_sem")
+    private Integer horasLaboralesSem = 48;
+
+    @Column(length = 80)
+    private String cargo;
+
+    @Column(length = 80)
+    private String especialidad;
+
     @Column
     private Boolean activo = Boolean.TRUE;
 
@@ -60,16 +78,88 @@ public class Usuario {
         return nombre;
     }
 
+    public void setNombre(String nombre) {
+        this.nombre = nombre;
+    }
+
     public Rol getRol() {
         return rol;
+    }
+
+    public void setRol(Rol rol) {
+        this.rol = rol;
     }
 
     public String getUsername() {
         return username;
     }
 
+    public void setUsername(String username) {
+        this.username = username;
+    }
+
     public String getPassword() {
         return password;
+    }
+
+    public void setPassword(String password) {
+        this.password = password;
+    }
+
+    public String getCorreo() {
+        return correo;
+    }
+
+    public void setCorreo(String correo) {
+        this.correo = correo;
+    }
+
+    public String getCedula() {
+        return cedula;
+    }
+
+    public void setCedula(String cedula) {
+        this.cedula = cedula;
+    }
+
+    public String getTelefono() {
+        return telefono;
+    }
+
+    public void setTelefono(String telefono) {
+        this.telefono = telefono;
+    }
+
+    public Integer getHorasLaboralesSem() {
+        return horasLaboralesSem;
+    }
+
+    public void setHorasLaboralesSem(Integer horasLaboralesSem) {
+        this.horasLaboralesSem = horasLaboralesSem;
+    }
+
+    public String getCargo() {
+        return cargo;
+    }
+
+    public void setCargo(String cargo) {
+        this.cargo = cargo;
+    }
+
+    public String getEspecialidad() {
+        return especialidad;
+    }
+
+    public void setEspecialidad(String especialidad) {
+        this.especialidad = especialidad;
+    }
+
+    public Boolean getActivo() {
+        return activo;
+    }
+
+    public void setActivo(Boolean activo) {
+        this.activo = activo;
     }
 
     public boolean isActivo() {

@@ -1,5 +1,8 @@
 package com.soulmotors.api.orden;
 
+import com.soulmotors.api.tarea.ResultadoTransferenciaDto;
+import com.soulmotors.api.tarea.TareaService;
+import com.soulmotors.api.tarea.TransferirTareasRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -13,9 +16,11 @@ import java.util.List;
 public class OrdenTrabajoController {
 
     private final OrdenTrabajoService ordenService;
+    private final TareaService tareaService;
 
-    public OrdenTrabajoController(OrdenTrabajoService ordenService) {
+    public OrdenTrabajoController(OrdenTrabajoService ordenService, TareaService tareaService) {
         this.ordenService = ordenService;
+        this.tareaService = tareaService;
     }
 
     @GetMapping
@@ -24,16 +29,64 @@ public class OrdenTrabajoController {
         return ordenService.listar(estado);
     }
 
+    @GetMapping("/mis-ordenes")
+    @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'MECANICO')")
+    public List<OrdenTecnicoDto> misOrdenes(
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) Boolean soloActivas) {
+        return ordenService.listarMisOrdenesTecnico(q, soloActivas);
+    }
+
     @GetMapping("/{id}")
     @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'VENDEDOR', 'MECANICO', 'GERENTE')")
     public OrdenTrabajoDto obtener(@PathVariable Long id) {
         return ordenService.obtenerPorId(id);
     }
 
+    @GetMapping("/{id}/tecnico")
+    @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'MECANICO')")
+    public OrdenTecnicoDto obtenerTecnico(@PathVariable Long id) {
+        return ordenService.obtenerDetalleTecnico(id);
+    }
+
+    @GetMapping("/{id}/liquidacion")
+    @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'GERENTE')")
+    public LiquidacionOrdenDto obtenerLiquidacion(@PathVariable Long id) {
+        return ordenService.obtenerLiquidacion(id);
+    }
+
     @PostMapping
-    @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'VENDEDOR')")
+    @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'VENDEDOR', 'MECANICO')")
     public ResponseEntity<OrdenTrabajoDto> crear(@Valid @RequestBody CrearOrdenRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(ordenService.crear(request));
+    }
+
+    @PostMapping("/reasignar-carga")
+    @PreAuthorize("hasRole('ADMINISTRADOR')")
+    public ResponseEntity<ResultadoTransferenciaDto> reasignarCarga(
+            @Valid @RequestBody TransferirTareasRequest request) {
+        return ResponseEntity.ok(tareaService.transferirPorInasistencia(request));
+    }
+
+    @PatchMapping("/{id}/cronometro")
+    @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'MECANICO')")
+    public OrdenTecnicoDto cronometro(@PathVariable Long id,
+                                      @Valid @RequestBody CronometroRequest request) {
+        return ordenService.gestionarCronometro(id, request);
+    }
+
+    @PatchMapping("/{id}/mecanico")
+    @PreAuthorize("hasRole('ADMINISTRADOR')")
+    public OrdenTrabajoDto reasignarMecanico(@PathVariable Long id,
+                                             @Valid @RequestBody ReasignarMecanicoRequest request) {
+        return ordenService.reasignarMecanico(id, request.mecanicoAsignadoId());
+    }
+
+    @PatchMapping("/{id}/mano-obra")
+    @PreAuthorize("hasRole('ADMINISTRADOR')")
+    public OrdenTrabajoDto actualizarManoObra(@PathVariable Long id,
+                                              @Valid @RequestBody ManoObraOrdenRequest request) {
+        return ordenService.actualizarManoObra(id, request.costoManoObra());
     }
 
     @PatchMapping("/{id}/avanzar")
@@ -56,4 +109,3 @@ public class OrdenTrabajoController {
         return ordenService.cancelar(id, request);
     }
 }
-
