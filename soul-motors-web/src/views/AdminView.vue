@@ -417,8 +417,15 @@ import WorkersMetrics from '../components/WorkersMetrics.vue'
 import { getProducts, formatCOP } from '../data/productos'
 
 const handleNavigate = (key) => {
-  if (key === 'ordenes') {
-    router.push('/ordenes')
+  const routesMap = {
+    ordenes: '/ordenes',
+    auditoria: '/auditoria',
+    'dashboard-bi': '/dashboard-bi',
+    proveedores: '/proveedores',
+    'mis-tareas': '/mis-tareas'
+  }
+  if (routesMap[key]) {
+    router.push(routesMap[key])
     return
   }
   activeSection.value = key
@@ -430,7 +437,10 @@ const navItems = [
   { key: 'ordenes', label: 'Órdenes', icon: ClipboardList },
   { key: 'finanzas', label: 'Finanzas', icon: DollarSign },
   { key: 'inventario', label: 'Inventario', icon: Package },
-  { key: 'trabajadores', label: 'Trabajadores', icon: Users }
+  { key: 'trabajadores', label: 'Trabajadores', icon: Users },
+  { key: 'auditoria', label: 'Auditoría', icon: LayoutDashboard },
+  { key: 'dashboard-bi', label: 'Dashboard BI', icon: LayoutDashboard },
+  { key: 'proveedores', label: 'Proveedores', icon: Package }
 ]
 const activeSection = ref('finanzas') // Finanzas es la sección fija e inicial del Administrador
 const router = useRouter()
