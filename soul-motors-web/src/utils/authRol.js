@@ -11,7 +11,7 @@ export const normalizarRol = (valorRol, correo = '') => {
   if (r === 'VENDEDOR' || r === 'ROLE_VENDEDOR') {
     return 'VENDEDOR'
   }
-  if (r === 'MECANICO' || r === 'MECÁNICO' || r === 'ROLE_MECANICO') {
+  if (r === 'MECANICO' || r === 'MECÁNICO' || r === 'MECÃNICO' || r === 'ROLE_MECANICO') {
     return 'MECANICO'
   }
 
@@ -26,32 +26,87 @@ export const normalizarRol = (valorRol, correo = '') => {
 }
 
 export const cerrarSesionLocal = () => {
+  localStorage.removeItem('sm_token')
   localStorage.removeItem('sm_user')
   localStorage.removeItem('sm_role')
   localStorage.removeItem('sm_email')
 }
 
-export const guardarSesionLocal = (correo, rolExplicito = '') => {
-  const rol = normalizarRol(rolExplicito, correo)
-  const userObj = { correo, rol }
+export const guardarSesionAuth = (loginResponse = {}, fallbackCorreo = '') => {
+  const usuario = loginResponse?.usuario || {}
+  const correo = usuario.correo || usuario.username || fallbackCorreo || ''
+  const rol = normalizarRol(usuario.rol || usuario.role || loginResponse?.rol, correo)
+  const userObj = {
+    id: usuario.id ?? null,
+    nombre: usuario.nombre || '',
+    correo,
+    username: usuario.username || correo,
+    rol,
+    cargo: usuario.cargo || '',
+    especialidad: usuario.especialidad || '',
+    expiraEn: loginResponse?.expiraEn || null
+  }
+
+  if (loginResponse?.token) {
+    localStorage.setItem('sm_token', loginResponse.token)
+  }
   localStorage.setItem('sm_user', JSON.stringify(userObj))
   localStorage.setItem('sm_role', rol)
   localStorage.setItem('sm_email', correo)
   return userObj
 }
 
-export const obtenerRolActual = () => {
+export const guardarSesionLocal = (correo, rolExplicito = '') => {
+  const existente = obtenerUsuarioActual()
+  const rol = normalizarRol(rolExplicito || existente?.rol, correo)
+  const userObj = {
+    ...(existente || {}),
+    correo,
+    rol
+  }
+  localStorage.setItem('sm_user', JSON.stringify(userObj))
+  localStorage.setItem('sm_role', rol)
+  localStorage.setItem('sm_email', correo)
+  return userObj
+}
+
+export const obtenerUsuarioActual = () => {
   try {
     const rawUser = localStorage.getItem('sm_user')
     if (rawUser) {
       const parsed = JSON.parse(rawUser)
       const rol = normalizarRol(parsed?.rol || parsed?.role, parsed?.correo || parsed?.email)
-      if (rol) return rol
+      return { ...parsed, rol }
     }
+  } catch {
+    // ignorar error de parseo
+  }
+  return null
+}
+
+export const obtenerRolActual = () => {
+  try {
+    const user = obtenerUsuarioActual()
+    if (user?.rol) return user.rol
     const rolDirecto = localStorage.getItem('sm_role')
     const correoDirecto = localStorage.getItem('sm_email')
     return normalizarRol(rolDirecto, correoDirecto)
   } catch {
     return ''
+  }
+}
+
+export const obtenerRutaPorRol = (rol) => {
+  switch (normalizarRol(rol)) {
+    case 'ADMINISTRADOR':
+      return '/admin'
+    case 'GERENTE':
+      return '/gerente'
+    case 'VENDEDOR':
+      return '/vendedor'
+    case 'MECANICO':
+      return '/mecanico'
+    default:
+      return '/gerente'
   }
 }
