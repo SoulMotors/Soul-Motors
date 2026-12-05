@@ -5,7 +5,7 @@
     activeKey="gerente"
     title="Panel Gerencial - Dirección General"
     subtitle="Análisis de Pérdidas, Ganancias y Rendimiento del Taller"
-    @navigate="$emit('change-view', $event)"
+    @navigate="handleNavigate"
     @toggle-theme="$emit('toggle-theme')"
     @logout="$emit('change-view', 'login')"
   >
@@ -375,6 +375,7 @@
 
 <script setup>
 import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   Chart,
   LineController,
@@ -423,9 +424,30 @@ Chart.register(
 defineProps({ isDarkMode: Boolean })
 defineEmits(['change-view', 'toggle-theme'])
 
+const router = useRouter()
+
+const handleNavigate = (key) => {
+  const routesMap = {
+    ordenes: '/ordenes',
+    'dashboard-bi': '/dashboard-bi',
+    proveedores: '/proveedores',
+    inventario: '/inventario',
+    trabajadores: '/trabajadores'
+  }
+  if (routesMap[key]) {
+    router.push(routesMap[key])
+    return
+  }
+  if (key === 'gerente') {
+    router.push('/gerente')
+  }
+}
+
 const navItems = [
   { key: 'ordenes', label: 'Órdenes', icon: ClipboardList },
   { key: 'gerente', label: 'Gerencia', icon: LayoutDashboard },
+  { key: 'dashboard-bi', label: 'Dashboard BI', icon: LayoutDashboard },
+  { key: 'proveedores', label: 'Proveedores', icon: Package },
   { key: 'inventario', label: 'Inventario', icon: Package },
   { key: 'trabajadores', label: 'Trabajadores', icon: Users }
 ]
