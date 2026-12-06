@@ -4,7 +4,6 @@
     :navItems="navItems"
     :activeKey="activeTab"
     title="Panel de Ventas y Atención al Cliente"
-    subtitle="Acceso exclusivo de Vendedor: ventas, catálogo, clientes y citas"
     @navigate="activeTab = $event"
     @toggle-theme="$emit('toggle-theme')"
     @logout="$emit('change-view', 'login')"
@@ -39,7 +38,7 @@
                 <div class="mm-stat"><span>Total vendido</span><strong class="mm-orange">$ {{ formatCOP(sumSales(sales)) }}</strong></div>
                 <div class="mm-stat"><span>Ventas registradas</span><strong>{{ sales.length }}</strong></div>
               </div>
-              <h4 class="mm-section-title">Total vendido por {{ totalGroup === 'dia' ? 'día' : totalGroup === 'mes' ? 'mes' : 'año' }}</h4>
+              
               <div class="mm-list">
                 <div v-for="g in groupedTotals" :key="g.key" class="mm-row">
                   <div class="mm-row-main">
@@ -57,9 +56,9 @@
                   <label>Disponibilidad</label>
                   <select v-model="infoAvail" class="mm-select">
                     <option value="all">Todos los repuestos</option>
-                    <option value="danger">Bajo stock</option>
-                    <option value="warning">Stock medio</option>
-                    <option value="success">Alto stock</option>
+                    <option value="danger"> Stock Bajo</option>
+                    <option value="warning">Stock Medio</option>
+                    <option value="success">Stock Alto</option>
                   </select>
                 </div>
                 <div class="mm-field">
@@ -281,17 +280,78 @@
     </div>
 
     <!-- MODAL: NUEVO CLIENTE -->
-    <div v-if="showClientModal" class="modal-overlay" @click.self="showClientModal = false">
+    <div v-if="showClientModal" class="modal-overlay" @click.self="cerrarModalCliente">
       <div class="modal-card">
-        <div class="modal-header"><h3>Nuevo cliente</h3><button class="close-btn" aria-label="Cerrar" @click="showClientModal = false"><X :size="18" /></button></div>
+        <div class="modal-header">
+          <h3>Nuevo cliente</h3>
+          <button class="close-btn" aria-label="Cerrar" @click="cerrarModalCliente">
+            <X :size="18" />
+          </button>
+        </div>
         <div class="modal-body">
-          <div class="form-group"><label>Nombre completo</label><input v-model="clientForm.name" type="text" placeholder="Ej: Laura Ramírez" class="form-input" /></div>
-          <div class="form-group"><label>Cédula</label><input v-model="clientForm.documento" type="text" class="form-input" /></div>
-          <div class="form-group"><label>Teléfono</label><input v-model="clientForm.phone" type="text" placeholder="Ej: 3001234567" class="form-input" /></div>
-          <div class="form-group"><label>Moto (opcional)</label><input v-model="clientForm.moto" type="text" placeholder="Ej: Yamaha FZ 25" class="form-input" /></div>
-          <div class="form-group"><label>Placa (opcional)</label><input v-model="clientForm.placa" type="text" placeholder="Ej: ABC-123" class="form-input" /></div>
-          <p v-if="clientError" class="form-error">{{ clientError }}</p>
-          <button class="btn-save" @click="saveClient">Guardar cliente</button>
+          <div class="form-group">
+            <label>Nombre completo *</label>
+            <input
+              v-model="clientForm.name"
+              type="text"
+              maxlength="60"
+              placeholder="Ej: Laura Ramírez"
+              class="form-input"
+              @input="sanitizarNombreCliente"
+            />
+          </div>
+
+          <div class="form-group">
+            <label>Cédula *</label>
+            <input
+              v-model="clientForm.documento"
+              type="text"
+              inputmode="numeric"
+              maxlength="12"
+              placeholder="Ej: 1090456789"
+              class="form-input"
+              @input="sanitizarSoloNumeros('documento', 12)"
+            />
+          </div>
+
+          <div class="form-group">
+            <label>Teléfono *</label>
+            <input
+               v-model="clientForm.phone"
+               type="text"
+               inputmode="numeric"
+               maxlength="10"
+               placeholder="Ej: 3001234567"
+               class="form-input"
+               @input="sanitizarSoloNumeros('phone', 10)"
+                 />
+          </div>
+
+          <div class="form-group">
+            <label>Moto (opcional)</label>
+            <input
+              v-model="clientForm.moto"
+              type="text"
+              maxlength="45"
+              placeholder="Ej: Yamaha FZ 25"
+              class="form-input"
+            />
+          </div>
+
+          <div class="form-group">
+            <label>Placa (opcional)</label>
+            <input
+              v-model="clientForm.placa"
+              type="text"
+              maxlength="7"
+              placeholder="Ej: ABC-123 o ABC-12D"
+              class="form-input"
+              @input="sanitizarPlacaCliente"
+            />
+          </div>
+
+          <p v-if="clientError" class="form-error" role="alert">{{ clientError }}</p>
+          <button type="button" class="btn-save" @click="saveClient">Guardar cliente</button>
         </div>
       </div>
     </div>
@@ -420,16 +480,123 @@ const selectedClient = ref(null)
 const showClientModal = ref(false)
 const clientError = ref('')
 const clientForm = ref({ name: '', documento: '', phone: '', moto: '', placa: '' })
-const openClientModal = () => { clientForm.value = { name: '', documento: '', phone: '', moto: '', placa: '' }; clientError.value = ''; showClientModal.value = true }
-const saveClient = () => {
-  const f = clientForm.value
-  if (!f.name.trim() || !f.documento.trim() || !f.phone.trim()) { clientError.value = 'Ingresa nombre, cédula y teléfono.'; return }
-  if (clients.value.some(c => c.documento === f.documento.trim())) { clientError.value = 'Ya existe un cliente con esa cédula.'; return }
-  clients.value.unshift({ id: Date.now(), name: f.name.trim(), documento: f.documento.trim(), phone: f.phone.trim(), moto: f.moto.trim(), placa: f.placa.trim().toUpperCase() })
-  showClientModal.value = false
-  showToast('Cliente registrado.')
+const openClientModal = () => {
+  clientForm.value = { name: '', documento: '', phone: '', moto: '', placa: '' }
+  clientError.value = ''
+  showClientModal.value = true
 }
 
+const sanitizarNombreCliente = () => {
+  clientForm.value.name = (clientForm.value.name || '')
+    .replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]/g, '')
+    .replace(/\s{2,}/g, ' ')
+}
+
+const sanitizarSoloNumeros = (campo, maxLen) => {
+  clientForm.value[campo] = (clientForm.value[campo] || '')
+    .replace(/\D/g, '')
+    .slice(0, maxLen)
+}
+
+const sanitizarPlacaCliente = () => {
+  let limpio = (clientForm.value.placa || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 6)
+
+  if (limpio.length > 3) {
+    limpio = `${limpio.slice(0, 3)}-${limpio.slice(3)}`
+  }
+  clientForm.value.placa = limpio
+}
+
+const cerrarModalCliente = () => {
+  showClientModal.value = false
+  clientError.value = ''
+}
+
+const validarFormularioCliente = () => {
+  clientError.value = ''
+
+  const nombre = (clientForm.value.name || '').trim()
+  const documento = (clientForm.value.documento || '').trim()
+  const telefono = (clientForm.value.phone || '').trim()
+  const moto = (clientForm.value.moto || '').trim()
+  const placa = (clientForm.value.placa || '').trim()
+
+  if (!nombre) {
+    clientError.value = 'El nombre completo es obligatorio.'
+    return false
+  }
+  if (!/^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]{3,60}$/.test(nombre)) {
+    clientError.value = 'El nombre solo debe contener letras y mínimo 3 caracteres.'
+    return false
+  }
+
+  if (!documento) {
+    clientError.value = 'La cédula es obligatoria.'
+    return false
+  }
+  if (!/^\d{6,12}$/.test(documento)) {
+    clientError.value = 'La cédula debe tener entre 6 y 12 dígitos numéricos.'
+    return false
+  }
+
+  if (!telefono) {
+    clientError.value = 'El teléfono es obligatorio.'
+    return false
+  }
+  if (!/^\d{7,10}$/.test(telefono)) {
+    clientError.value = 'El teléfono debe tener entre 7 y 10 dígitos numéricos.'
+    return false
+  }
+
+  if (moto && moto.length < 2) {
+    clientError.value = 'Si ingresas una moto, debe tener al menos 2 caracteres.'
+    return false
+  }
+
+  if (placa && !/^[A-Z]{3}-(\d{3}|\d{2}[A-Z])$/.test(placa)) {
+    clientError.value = 'La placa debe tener formato válido (ej: ABC-123 o ABC-12D).'
+    return false
+  }
+
+  clientForm.value.name = nombre
+  clientForm.value.documento = documento
+  clientForm.value.phone = telefono
+  clientForm.value.moto = moto
+  clientForm.value.placa = placa
+  return true
+}
+
+const saveClient = async () => {
+  if (!validarFormularioCliente()) return
+
+  const f = clientForm.value
+  const nombre = f.name.trim()
+  const documento = f.documento.trim()
+  const phone = f.phone.trim()
+  const moto = f.moto.trim()
+  const placa = f.placa.trim().toUpperCase()
+
+  if (clients.value.some(c => String(c.documento || '').trim() === documento)) {
+    clientError.value = 'Ya existe un cliente con esa cédula.'
+    return
+  }
+
+  clients.value.unshift({
+    id: Date.now(),
+    name: nombre,
+    documento,
+    phone,
+    moto,
+    placa
+  })
+
+  showClientModal.value = false
+  clientError.value = ''
+  showToast('Cliente registrado.')
+}
 /* ---------- Ventas (solo efectivo) ---------- */
 const mkSale = (id, daysAgo, time, client, items) => ({
   id, code: `#VTA-${String(id).padStart(3, '0')}`, date: daysAgoISO(daysAgo), time, client, method: 'Efectivo',
@@ -639,7 +806,6 @@ const saveCita = () => {
   showToast('Cita agendada.')
 }
 </script>
-
 <style scoped>
 .card { background-color: var(--bg-card); border: 1px solid var(--border-color); border-radius: 16px; padding: 24px; }
 .main-card { display: flex; flex-direction: column; gap: 22px; }

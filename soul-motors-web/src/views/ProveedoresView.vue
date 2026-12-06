@@ -1,227 +1,241 @@
 <template>
-  <div class="proveedores-page">
-    <header class="page-header">
-      <div>
-        <p class="eyebrow">S3-T06b · Gestión de Proveedores y Pedidos</p>
-        <h1>Pedidos a Proveedores</h1>
-        <p class="subtitle">
-          Controla el estado de pedidos, registra incumplimientos y reasigna proveedores alternativos
-          por prioridad, costo o tiempo de entrega.
-        </p>
-      </div>
-      <div class="header-actions">
-        <span class="badge-fuente" :class="{ online: conectadoApi }">
-          {{ conectadoApi ? 'API /pedidos-proveedor conectada' : 'Modo respaldo local' }}
-        </span>
-        <button type="button" class="btn-secundario" @click="cargarPedidos" :disabled="cargando">
-          {{ cargando ? 'Actualizando...' : 'Actualizar' }}
-        </button>
-        <button
-          v-if="!conectadoApi"
-          type="button"
-          class="btn-ghost"
-          @click="resetearDatosRespaldo"
-          :disabled="cargando"
-        >
-          Restablecer demo
-        </button>
-      </div>
-    </header>
-
-    <section class="kpis-grid" aria-label="Resumen de pedidos por estado">
-      <div class="kpi-card">
-        <span class="kpi-label">Total pedidos</span>
-        <strong class="kpi-valor">{{ pedidos.length }}</strong>
-      </div>
-      <div class="kpi-card warn">
-        <span class="kpi-label">Incumplidos</span>
-        <strong class="kpi-valor">{{ contarPorEstado('INCUMPLIDO') }}</strong>
-      </div>
-      <div class="kpi-card info">
-        <span class="kpi-label">Reasignados</span>
-        <strong class="kpi-valor">{{ contarPorEstado('REASIGNADO') }}</strong>
-      </div>
-      <div class="kpi-card ok">
-        <span class="kpi-label">Recibidos</span>
-        <strong class="kpi-valor">{{ contarPorEstado('RECIBIDO') }}</strong>
-      </div>
-    </section>
-
-    <section class="filtros-bar">
-      <div class="filtro-grupo">
-        <label for="filtro-estado">Estado:</label>
-        <select id="filtro-estado" v-model="filtroEstado" @change="cargarPedidos">
-          <option value="">Todos los estados</option>
-          <option v-for="estado in estadosDisponibles" :key="estado" :value="estado">
-            {{ estado }}
-          </option>
-        </select>
-      </div>
-
-      <div class="filtro-grupo busqueda">
-        <label for="filtro-texto">Buscar:</label>
-        <input
-          id="filtro-texto"
-          v-model.trim="textoBusqueda"
-          type="text"
-          placeholder="ID, proveedor, NIT o repuesto..."
-        />
-      </div>
-    </section>
-
-    <p v-if="mensajeFeedback" class="alerta-ok">{{ mensajeFeedback }}</p>
-    <p v-if="errorFeedback" class="alerta-error">{{ errorFeedback }}</p>
-
-    <div v-if="cargando && pedidos.length === 0" class="estado-box">
-      Cargando pedidos a proveedores...
-    </div>
-
-    <div v-else-if="pedidosFiltrados.length === 0" class="estado-box">
-      No hay pedidos a proveedores que coincidan con el filtro seleccionado.
-    </div>
-
-    <div v-else class="tabla-wrapper">
-      <table class="tabla-pedidos">
-        <thead>
-          <tr>
-            <th>Pedido</th>
-            <th>Proveedor</th>
-            <th>Repuestos / Detalle</th>
-            <th>Entrega est.</th>
-            <th>Costo total</th>
-            <th>Estado</th>
-            <th>Acciones</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="pedido in pedidosFiltrados" :key="pedido.id">
-            <td>
-              <strong>#{{ pedido.id }}</strong>
-              <small v-if="pedido.pedidoOrigenId" class="sub-dato">
-                Reasignado de #{{ pedido.pedidoOrigenId }}
-              </small>
-            </td>
-            <td>
-              <div class="prov-nombre">{{ pedido.proveedorNombre }}</div>
-              <small v-if="pedido.proveedorNit" class="sub-dato">NIT: {{ pedido.proveedorNit }}</small>
-              <small v-if="pedido.motivoIncumplimiento" class="motivo-texto">
-                Motivo: {{ pedido.motivoIncumplimiento }}
-              </small>
-            </td>
-            <td>
-              <ul v-if="pedido.detalles && pedido.detalles.length" class="lista-detalles">
-                <li v-for="(det, i) in pedido.detalles" :key="i">
-                  {{ det.repuestoNombre || `Repuesto #${det.repuestoId}` }} × {{ det.cantidad }}
-                </li>
-              </ul>
-              <span v-else class="sub-dato">Sin detalle de ítems</span>
-            </td>
-            <td>{{ pedido.fechaEntregaEstimada || '—' }}</td>
-            <td><strong>{{ formatoMoneda(pedido.totalCosto) }}</strong></td>
-            <td>
-              <span class="badge-estado" :class="claseEstado(pedido.estado)">
-                {{ pedido.estado }}
-              </span>
-            </td>
-            <td>
-              <div class="acciones-celda">
-                <button
-                  v-if="pedido.estado === 'GENERADO'"
-                  type="button"
-                  class="btn-accion"
-                  :disabled="procesandoId === pedido.id"
-                  @click="onEnviar(pedido)"
-                >
-                  Enviar
-                </button>
-
-                <button
-                  v-if="pedido.estado === 'ENVIADO' || pedido.estado === 'INCUMPLIDO' || pedido.estado === 'REASIGNADO'"
-                  type="button"
-                  class="btn-accion verde"
-                  :disabled="procesandoId === pedido.id"
-                  @click="onRecibir(pedido)"
-                >
-                  Recibir
-                </button>
-
-                <button
-                  v-if="pedido.estado === 'ENVIADO' || pedido.estado === 'GENERADO'"
-                  type="button"
-                  class="btn-accion warn"
-                  :disabled="procesandoId === pedido.id"
-                  @click="abrirModalIncumplimiento(pedido)"
-                >
-                  Incumplir
-                </button>
-
-                <button
-                  v-if="pedido.estado === 'INCUMPLIDO' || pedido.estado === 'ENVIADO'"
-                  type="button"
-                  class="btn-accion primario"
-                  :disabled="procesandoId === pedido.id"
-                  @click="abrirModalReasignar(pedido)"
-                >
-                  Reasignar
-                </button>
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-
-    <!-- Modal simple para registrar motivo de incumplimiento -->
-    <div
-      v-if="pedidoIncumplimiento"
-      class="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      @click.self="cerrarModalIncumplimiento"
-    >
-      <div class="modal-mini">
-        <h3>Marcar incumplimiento — Pedido #{{ pedidoIncumplimiento.id }}</h3>
-        <p class="sub-dato">Proveedor: {{ pedidoIncumplimiento.proveedorNombre }}</p>
-        <label for="motivo-incumplimiento" class="label-campo">Motivo del incumplimiento</label>
-        <textarea
-          id="motivo-incumplimiento"
-          v-model="motivoIncumplimiento"
-          rows="3"
-          placeholder="Describe el retraso o falla en la entrega..."
-        ></textarea>
-        <p v-if="errorIncumplimiento" class="alerta-error">{{ errorIncumplimiento }}</p>
-        <div class="modal-acciones">
-          <button type="button" class="btn-secundario" @click="cerrarModalIncumplimiento">
-            Cancelar
+  <AppShell
+    :isDarkMode="isDarkMode"
+    :navItems="navItems"
+    activeKey="proveedores"
+    title="Pedidos a Proveedores"
+    subtitle="Controla el estado de pedidos, registra incumplimientos y reasigna proveedores alternativos"
+    @navigate="handleNavigate"
+    @toggle-theme="$emit('toggle-theme')"
+    @logout="handleLogout"
+  >
+    <div class="proveedores-page">
+      <header class="page-header">
+        <div>
+          <p class="eyebrow"></p>
+          <h2>Trazabilidad y Reasignación</h2>
+          <p class="subtitle">
+            Revisa estados de entrega, registra incumplimientos y reasigna proveedores alternativos
+            por prioridad, costo o tiempo de entrega.
+          </p>
+        </div>
+        <div class="header-actions">
+          <span class="badge-fuente" :class="{ online: conectadoApi }">
+            {{ conectadoApi ? 'API /pedidos-proveedor conectada' : 'Modo respaldo local' }}
+          </span>
+          <button type="button" class="btn-secundario" @click="cargarPedidos" :disabled="cargando">
+            {{ cargando ? 'Actualizando...' : 'Actualizar' }}
           </button>
           <button
+            v-if="!conectadoApi"
             type="button"
-            class="btn-primario"
-            :disabled="guardandoIncumplimiento"
-            @click="confirmarIncumplimiento"
+            class="btn-ghost"
+            @click="resetearDatosRespaldo"
+            :disabled="cargando"
           >
-            {{ guardandoIncumplimiento ? 'Guardando...' : 'Confirmar incumplimiento' }}
+            Restablecer demo
           </button>
         </div>
-      </div>
-    </div>
+      </header>
 
-    <!-- Modal interactivo de reasignación de proveedor (S3-T06b) -->
-    <ReasignarProveedorModal
-      :visible="modalReasignarVisible"
-      :pedido="pedidoReasignar"
-      :alternativos="alternativosDisponibles"
-      :cargando="cargandoAlternativos"
-      :enviando="enviandoReasignacion"
-      @close="cerrarModalReasignar"
-      @confirm="onConfirmarReasignacion"
-    />
-  </div>
+      <section class="kpis-grid" aria-label="Resumen de pedidos por estado">
+        <div class="kpi-card">
+          <span class="kpi-label">Total pedidos</span>
+          <strong class="kpi-valor">{{ pedidos.length }}</strong>
+        </div>
+        <div class="kpi-card warn">
+          <span class="kpi-label">Incumplidos</span>
+          <strong class="kpi-valor">{{ conteoEstados.INCUMPLIDO }}</strong>
+        </div>
+        <div class="kpi-card info">
+          <span class="kpi-label">Reasignados</span>
+          <strong class="kpi-valor">{{ conteoEstados.REASIGNADO }}</strong>
+        </div>
+        <div class="kpi-card ok">
+          <span class="kpi-label">Recibidos</span>
+          <strong class="kpi-valor">{{ conteoEstados.RECIBIDO }}</strong>
+        </div>
+      </section>
+
+      <section class="filtros-bar">
+        <div class="filtro-grupo">
+          <label for="filtro-estado">Estado:</label>
+          <select id="filtro-estado" v-model="filtroEstado" :disabled="cargando" @change="onCambioFiltroEstado">
+            <option value="">Todos los estados</option>
+            <option v-for="estado in estadosDisponibles" :key="estado" :value="estado">
+              {{ formatearEstado(estado) }}
+            </option>
+          </select>
+        </div>
+
+        <div class="filtro-grupo busqueda">
+          <label for="filtro-texto">Buscar:</label>
+          <input
+            id="filtro-texto"
+            v-model.trim="textoBusqueda"
+            type="text"
+            placeholder="ID, proveedor, NIT o repuesto..."
+          />
+        </div>
+      </section>
+
+      <p v-if="mensajeFeedback" class="alerta-ok" role="status">{{ mensajeFeedback }}</p>
+      <p v-if="errorFeedback" class="alerta-error" role="alert">{{ errorFeedback }}</p>
+
+      <div v-if="cargando && pedidos.length === 0" class="estado-box">
+        Cargando pedidos a proveedores...
+      </div>
+
+      <div v-else-if="pedidosFiltrados.length === 0" class="estado-box">
+        No hay pedidos a proveedores que coincidan con el filtro seleccionado.
+      </div>
+
+      <div v-else class="tabla-wrapper">
+        <table class="tabla-pedidos">
+          <thead>
+            <tr>
+              <th>Pedido</th>
+              <th>Proveedor</th>
+              <th>Repuestos / Detalle</th>
+              <th>Entrega est.</th>
+              <th>Costo total</th>
+              <th>Estado</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="pedido in pedidosFiltrados" :key="pedido.id">
+              <td>
+                <strong>#{{ pedido.id }}</strong>
+                <small v-if="pedido.pedidoOrigenId" class="sub-dato">
+                  Reasignado de #{{ pedido.pedidoOrigenId }}
+                </small>
+              </td>
+              <td>
+                <div class="prov-nombre">{{ pedido.proveedorNombre }}</div>
+                <small v-if="pedido.proveedorNit" class="sub-dato">NIT: {{ pedido.proveedorNit }}</small>
+                <small v-if="pedido.motivoIncumplimiento" class="motivo-texto">
+                  Motivo: {{ pedido.motivoIncumplimiento }}
+                </small>
+              </td>
+              <td>
+                <ul v-if="pedido.detalles && pedido.detalles.length" class="lista-detalles">
+                  <li v-for="(det, i) in pedido.detalles" :key="i">
+                    {{ det.repuestoNombre || `Repuesto #${det.repuestoId}` }} × {{ det.cantidad }}
+                  </li>
+                </ul>
+                <span v-else class="sub-dato">Sin detalle de ítems</span>
+              </td>
+              <td class="nowrap">{{ pedido.fechaEntregaEstimada || '—' }}</td>
+              <td class="nowrap"><strong>{{ formatoMoneda(pedido.totalCosto) }}</strong></td>
+              <td>
+                <span class="badge-estado" :class="claseEstado(pedido.estado)">
+                  {{ pedido.estado }}
+                </span>
+              </td>
+              <td>
+                <div class="acciones-celda">
+                  <button
+                    v-if="pedido.estado === 'GENERADO'"
+                    type="button"
+                    class="btn-accion"
+                    :disabled="procesandoId === pedido.id"
+                    @click="onEnviar(pedido)"
+                  >
+                    Enviar
+                  </button>
+
+                  <button
+                    v-if="pedido.estado === 'ENVIADO' || pedido.estado === 'INCUMPLIDO' || pedido.estado === 'REASIGNADO'"
+                    type="button"
+                    class="btn-accion verde"
+                    :disabled="procesandoId === pedido.id"
+                    @click="onRecibir(pedido)"
+                  >
+                    Recibir
+                  </button>
+
+                  <button
+                    v-if="pedido.estado === 'ENVIADO' || pedido.estado === 'GENERADO'"
+                    type="button"
+                    class="btn-accion warn"
+                    :disabled="procesandoId === pedido.id"
+                    @click="abrirModalIncumplimiento(pedido)"
+                  >
+                    Incumplir
+                  </button>
+
+                  <button
+                    v-if="pedido.estado === 'INCUMPLIDO' || pedido.estado === 'ENVIADO'"
+                    type="button"
+                    class="btn-accion primario"
+                    :disabled="procesandoId === pedido.id"
+                    @click="abrirModalReasignar(pedido)"
+                  >
+                    Reasignar
+                  </button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Modal simple para registrar motivo de incumplimiento -->
+      <div
+        v-if="pedidoIncumplimiento"
+        class="modal-backdrop"
+        role="dialog"
+        aria-modal="true"
+        @click.self="cerrarModalIncumplimiento"
+      >
+        <div class="modal-mini">
+          <h3>Marcar incumplimiento — Pedido #{{ pedidoIncumplimiento.id }}</h3>
+          <p class="sub-dato">Proveedor: {{ pedidoIncumplimiento.proveedorNombre }}</p>
+          <label for="motivo-incumplimiento" class="label-campo">Motivo del incumplimiento</label>
+          <textarea
+            id="motivo-incumplimiento"
+            v-model="motivoIncumplimiento"
+            rows="3"
+            placeholder="Describe el retraso o falla en la entrega..."
+          ></textarea>
+          <p v-if="errorIncumplimiento" class="alerta-error">{{ errorIncumplimiento }}</p>
+          <div class="modal-acciones">
+            <button type="button" class="btn-secundario" @click="cerrarModalIncumplimiento">
+              Cancelar
+            </button>
+            <button
+              type="button"
+              class="btn-primario"
+              :disabled="guardandoIncumplimiento"
+              @click="confirmarIncumplimiento"
+            >
+              {{ guardandoIncumplimiento ? 'Guardando...' : 'Confirmar incumplimiento' }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal interactivo de reasignación de proveedor (S3-T06b) -->
+      <ReasignarProveedorModal
+        :visible="modalReasignarVisible"
+        :pedido="pedidoReasignar"
+        :alternativos="alternativosDisponibles"
+        :cargando="cargandoAlternativos"
+        :enviando="enviandoReasignacion"
+        @close="cerrarModalReasignar"
+        @confirm="onConfirmarReasignacion"
+      />
+    </div>
+  </AppShell>
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue';
-import ReasignarProveedorModal from '../components/ReasignarProveedorModal.vue';
+import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { ClipboardList, DollarSign, LayoutDashboard, Package, Users } from 'lucide-vue-next'
+import AppShell from '../components/AppShell.vue'
+import ReasignarProveedorModal from '../components/ReasignarProveedorModal.vue'
 import {
   ESTADOS_PEDIDO_PROVEEDOR,
   enviarPedidoProveedor,
@@ -231,230 +245,302 @@ import {
   reasignarPedidoProveedor,
   recibirPedidoProveedor,
   restablecerPedidosRespaldo
-} from '../services/proveedoresService';
+} from '../services/proveedoresService'
 
-const estadosDisponibles = ESTADOS_PEDIDO_PROVEEDOR;
+defineProps({ isDarkMode: Boolean })
+const emit = defineEmits(['change-view', 'toggle-theme'])
 
-const pedidos = ref([]);
-const conectadoApi = ref(false);
-const cargando = ref(false);
-const procesandoId = ref(null);
+const router = useRouter()
 
-const filtroEstado = ref('');
-const textoBusqueda = ref('');
+const navItems = [
+  { key: 'ordenes', label: 'Órdenes', icon: ClipboardList },
+  { key: 'finanzas', label: 'Finanzas', icon: DollarSign },
+  { key: 'inventario', label: 'Inventario', icon: Package },
+  { key: 'trabajadores', label: 'Trabajadores', icon: Users },
+  { key: 'auditoria', label: 'Auditoría', icon: LayoutDashboard },
+  { key: 'dashboard-bi', label: 'Dashboard BI', icon: LayoutDashboard },
+  { key: 'proveedores', label: 'Proveedores', icon: Package }
+]
 
-const mensajeFeedback = ref('');
-const errorFeedback = ref('');
+const routesMap = {
+  ordenes: '/ordenes',
+  finanzas: '/gerente',
+  inventario: '/inventario',
+  trabajadores: '/trabajadores',
+  auditoria: '/auditoria',
+  'dashboard-bi': '/dashboard-bi',
+  proveedores: '/proveedores'
+}
+
+const navegarSeguro = (targetPath) => {
+  if (!targetPath) return
+  if (router.currentRoute.value.path !== targetPath) {
+    router.push(targetPath).catch(() => {})
+  }
+}
+
+const handleNavigate = (key) => {
+  const target = routesMap[key]
+  if (target) {
+    navegarSeguro(target)
+    return
+  }
+  emit('change-view', key)
+}
+
+const handleLogout = () => {
+  navegarSeguro('/login')
+  emit('change-view', 'login')
+}
+
+const estadosDisponibles = ESTADOS_PEDIDO_PROVEEDOR
+
+const pedidos = ref([])
+const conectadoApi = ref(false)
+const cargando = ref(false)
+const procesandoId = ref(null)
+
+const filtroEstado = ref('')
+const textoBusqueda = ref('')
+
+const mensajeFeedback = ref('')
+const errorFeedback = ref('')
 
 // Estado modal incumplimiento
-const pedidoIncumplimiento = ref(null);
-const motivoIncumplimiento = ref('');
-const errorIncumplimiento = ref('');
-const guardandoIncumplimiento = ref(false);
+const pedidoIncumplimiento = ref(null)
+const motivoIncumplimiento = ref('')
+const errorIncumplimiento = ref('')
+const guardandoIncumplimiento = ref(false)
 
 // Estado modal reasignación
-const modalReasignarVisible = ref(false);
-const pedidoReasignar = ref(null);
-const alternativosDisponibles = ref([]);
-const cargandoAlternativos = ref(false);
-const enviandoReasignacion = ref(false);
+const modalReasignarVisible = ref(false)
+const pedidoReasignar = ref(null)
+const alternativosDisponibles = ref([])
+const cargandoAlternativos = ref(false)
+const enviandoReasignacion = ref(false)
+
+const conteoEstados = computed(() => {
+  const counts = {
+    INCUMPLIDO: 0,
+    REASIGNADO: 0,
+    RECIBIDO: 0
+  }
+  for (const p of pedidos.value || []) {
+    if (p?.estado && p.estado in counts) {
+      counts[p.estado] += 1
+    }
+  }
+  return counts
+})
+
+function formatearEstado(estado) {
+  if (!estado) return ''
+  const limpio = String(estado).replaceAll('_', ' ').toLowerCase()
+  return limpio.charAt(0).toUpperCase() + limpio.slice(1)
+}
 
 const pedidosFiltrados = computed(() => {
-  const q = textoBusqueda.value.toLowerCase();
-  return pedidos.value.filter((p) => {
-    if (filtroEstado.value && p.estado !== filtroEstado.value) return false;
-    if (!q) return true;
+  const q = textoBusqueda.value.toLowerCase()
+  return (pedidos.value || []).filter((p) => {
+    if (filtroEstado.value && p.estado !== filtroEstado.value) return false
+    if (!q) return true
     const enDetalles = (p.detalles || []).some((d) =>
       (d.repuestoNombre || '').toLowerCase().includes(q)
-    );
+    )
     return (
       String(p.id).toLowerCase().includes(q) ||
       (p.proveedorNombre || '').toLowerCase().includes(q) ||
       (p.proveedorNit || '').toLowerCase().includes(q) ||
       enDetalles
-    );
-  });
-});
+    )
+  })
+})
 
-function contarPorEstado(estado) {
-  return pedidos.value.filter((p) => p.estado === estado).length;
-}
+const monedaFormatter = new Intl.NumberFormat('es-CO', {
+  style: 'currency',
+  currency: 'COP',
+  maximumFractionDigits: 0
+})
 
 function formatoMoneda(valor) {
-  return new Intl.NumberFormat('es-CO', {
-    style: 'currency',
-    currency: 'COP',
-    maximumFractionDigits: 0
-  }).format(Number(valor || 0));
+  return monedaFormatter.format(Number(valor || 0))
 }
 
 function claseEstado(estado) {
   switch (estado) {
     case 'RECIBIDO':
-      return 'estado-recibido';
+      return 'estado-recibido'
     case 'INCUMPLIDO':
-      return 'estado-incumplido';
+      return 'estado-incumplido'
     case 'REASIGNADO':
-      return 'estado-reasignado';
+      return 'estado-reasignado'
     case 'ENVIADO':
-      return 'estado-enviado';
+      return 'estado-enviado'
     default:
-      return 'estado-generado';
+      return 'estado-generado'
   }
 }
 
 function limpiarAlertas() {
-  mensajeFeedback.value = '';
-  errorFeedback.value = '';
+  mensajeFeedback.value = ''
+  errorFeedback.value = ''
 }
 
 async function cargarPedidos() {
-  cargando.value = true;
-  limpiarAlertas();
+  if (cargando.value) return
+  cargando.value = true
+  limpiarAlertas()
   try {
     const res = await listarPedidosProveedor({
       estado: filtroEstado.value || undefined
-    });
-    pedidos.value = res.pedidos;
-    conectadoApi.value = res.desdeApi;
+    })
+    pedidos.value = Array.isArray(res?.pedidos) ? res.pedidos : []
+    conectadoApi.value = Boolean(res?.desdeApi)
   } catch (err) {
-    errorFeedback.value = err?.message || 'No fue posible cargar los pedidos a proveedores.';
+    errorFeedback.value = err?.message || 'No fue posible cargar los pedidos a proveedores.'
   } finally {
-    cargando.value = false;
+    cargando.value = false
   }
 }
 
-function resetearDatosRespaldo() {
-  restablecerPedidosRespaldo();
-  cargarPedidos();
-  mensajeFeedback.value = 'Datos de respaldo restablecidos.';
+async function onCambioFiltroEstado() {
+  await cargarPedidos()
+}
+
+async function resetearDatosRespaldo() {
+  restablecerPedidosRespaldo()
+  await cargarPedidos()
+  mensajeFeedback.value = 'Datos de respaldo restablecidos.'
 }
 
 async function onEnviar(pedido) {
-  procesandoId.value = pedido.id;
-  limpiarAlertas();
+  procesandoId.value = pedido.id
+  limpiarAlertas()
   try {
-    await enviarPedidoProveedor(pedido.id);
-    await cargarPedidos();
-    mensajeFeedback.value = `Pedido #${pedido.id} marcado como ENVIADO.`;
+    await enviarPedidoProveedor(pedido.id)
+    await cargarPedidos()
+    mensajeFeedback.value = `Pedido #${pedido.id} marcado como ENVIADO.`
   } catch (err) {
-    errorFeedback.value = err?.message || 'No se pudo enviar el pedido.';
+    errorFeedback.value = err?.message || 'No se pudo enviar el pedido.'
   } finally {
-    procesandoId.value = null;
+    procesandoId.value = null
   }
 }
 
 async function onRecibir(pedido) {
-  procesandoId.value = pedido.id;
-  limpiarAlertas();
+  procesandoId.value = pedido.id
+  limpiarAlertas()
   try {
-    await recibirPedidoProveedor(pedido.id);
-    await cargarPedidos();
-    mensajeFeedback.value = `Pedido #${pedido.id} marcado como RECIBIDO.`;
+    await recibirPedidoProveedor(pedido.id)
+    await cargarPedidos()
+    mensajeFeedback.value = `Pedido #${pedido.id} marcado como RECIBIDO.`
   } catch (err) {
-    errorFeedback.value = err?.message || 'No se pudo marcar el pedido como recibido.';
+    errorFeedback.value = err?.message || 'No se pudo marcar el pedido como recibido.'
   } finally {
-    procesandoId.value = null;
+    procesandoId.value = null
   }
 }
 
 function abrirModalIncumplimiento(pedido) {
-  pedidoIncumplimiento.value = pedido;
-  motivoIncumplimiento.value = pedido.motivoIncumplimiento || '';
-  errorIncumplimiento.value = '';
+  pedidoIncumplimiento.value = pedido
+  motivoIncumplimiento.value = pedido.motivoIncumplimiento || ''
+  errorIncumplimiento.value = ''
 }
 
 function cerrarModalIncumplimiento() {
-  if (guardandoIncumplimiento.value) return;
-  pedidoIncumplimiento.value = null;
-  motivoIncumplimiento.value = '';
-  errorIncumplimiento.value = '';
+  if (guardandoIncumplimiento.value) return
+  pedidoIncumplimiento.value = null
+  motivoIncumplimiento.value = ''
+  errorIncumplimiento.value = ''
 }
 
 async function confirmarIncumplimiento() {
-  if (!pedidoIncumplimiento.value) return;
+  if (!pedidoIncumplimiento.value) return
   if (!motivoIncumplimiento.value.trim()) {
-    errorIncumplimiento.value = 'Ingresa un motivo de incumplimiento.';
-    return;
+    errorIncumplimiento.value = 'Ingresa un motivo de incumplimiento.'
+    return
   }
 
-  guardandoIncumplimiento.value = true;
-  errorIncumplimiento.value = '';
+  guardandoIncumplimiento.value = true
+  errorIncumplimiento.value = ''
   try {
     await marcarIncumplimientoPedidoProveedor(
       pedidoIncumplimiento.value.id,
       motivoIncumplimiento.value.trim()
-    );
-    const idPedido = pedidoIncumplimiento.value.id;
-    pedidoIncumplimiento.value = null;
-    motivoIncumplimiento.value = '';
-    await cargarPedidos();
-    mensajeFeedback.value = `Pedido #${idPedido} marcado como INCUMPLIDO.`;
+    )
+    const idPedido = pedidoIncumplimiento.value.id
+    pedidoIncumplimiento.value = null
+    motivoIncumplimiento.value = ''
+    await cargarPedidos()
+    mensajeFeedback.value = `Pedido #${idPedido} marcado como INCUMPLIDO.`
   } catch (err) {
-    errorIncumplimiento.value = err?.message || 'Error al registrar incumplimiento.';
+    errorIncumplimiento.value = err?.message || 'Error al registrar incumplimiento.'
   } finally {
-    guardandoIncumplimiento.value = false;
+    guardandoIncumplimiento.value = false
   }
 }
 
 async function abrirModalReasignar(pedido) {
-  limpiarAlertas();
-  pedidoReasignar.value = pedido;
-  alternativosDisponibles.value = [];
-  modalReasignarVisible.value = true;
-  cargandoAlternativos.value = true;
+  limpiarAlertas()
+  pedidoReasignar.value = pedido
+  alternativosDisponibles.value = []
+  modalReasignarVisible.value = true
+  cargandoAlternativos.value = true
 
   try {
-    const res = await obtenerProveedoresAlternativos(pedido);
-    alternativosDisponibles.value = res.alternativos;
+    const res = await obtenerProveedoresAlternativos(pedido)
+    alternativosDisponibles.value = Array.isArray(res?.alternativos) ? res.alternativos : []
   } catch (err) {
-    errorFeedback.value = err?.message || 'No fue posible obtener proveedores alternativos.';
+    errorFeedback.value = err?.message || 'No fue posible obtener proveedores alternativos.'
   } finally {
-    cargandoAlternativos.value = false;
+    cargandoAlternativos.value = false
   }
 }
 
 function cerrarModalReasignar() {
-  if (enviandoReasignacion.value) return;
-  modalReasignarVisible.value = false;
-  pedidoReasignar.value = null;
-  alternativosDisponibles.value = [];
+  if (enviandoReasignacion.value) return
+  modalReasignarVisible.value = false
+  pedidoReasignar.value = null
+  alternativosDisponibles.value = []
 }
 
 async function onConfirmarReasignacion(payload) {
-  enviandoReasignacion.value = true;
-  limpiarAlertas();
+  enviandoReasignacion.value = true
+  limpiarAlertas()
   try {
     const res = await reasignarPedidoProveedor(payload.pedidoId, {
       nuevoProveedorId: payload.nuevoProveedorId,
       motivo: payload.motivo,
       alternativoSeleccionado: payload.alternativoSeleccionado
-    });
-    modalReasignarVisible.value = false;
-    pedidoReasignar.value = null;
-    await cargarPedidos();
-    const nuevoId = res?.nuevoPedido?.id;
+    })
+    modalReasignarVisible.value = false
+    pedidoReasignar.value = null
+    await cargarPedidos()
+    const nuevoId = res?.nuevoPedido?.id
     mensajeFeedback.value = nuevoId
       ? `Pedido #${payload.pedidoId} reasignado. Nuevo pedido #${nuevoId} generado.`
-      : `Pedido #${payload.pedidoId} reasignado correctamente.`;
+      : `Pedido #${payload.pedidoId} reasignado correctamente.`
   } catch (err) {
-    errorFeedback.value = err?.message || 'No fue posible reasignar el proveedor.';
+    errorFeedback.value = err?.message || 'No fue posible reasignar el proveedor.'
   } finally {
-    enviandoReasignacion.value = false;
+    enviandoReasignacion.value = false
   }
 }
 
 onMounted(() => {
-  cargarPedidos();
-});
+  cargarPedidos()
+})
 </script>
 
 <style scoped>
 .proveedores-page {
-  max-width: 1200px;
+  width: 100%;
+  max-width: 1280px;
   margin: 0 auto;
-  padding: 24px 20px 48px;
-  color: #0f172a;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  color: var(--text-primary);
 }
 
 .page-header {
@@ -463,26 +549,28 @@ onMounted(() => {
   justify-content: space-between;
   align-items: flex-start;
   gap: 16px;
-  margin-bottom: 20px;
 }
 
 .eyebrow {
-  margin: 0 0 4px;
-  font-size: 12px;
+  margin: 0 0 6px;
+  font-size: 11px;
   font-weight: 700;
-  color: #ea580c;
+  color: #E67E22;
   text-transform: uppercase;
+  letter-spacing: 0.06em;
 }
 
-.page-header h1 {
-  margin: 0 0 6px;
-  font-size: 26px;
+.page-header h2 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text-primary);
 }
 
 .subtitle {
   margin: 0;
-  color: #475569;
-  font-size: 14px;
+  color: var(--text-secondary);
+  font-size: 13px;
   max-width: 680px;
 }
 
@@ -496,63 +584,68 @@ onMounted(() => {
 .badge-fuente {
   font-size: 12px;
   font-weight: 600;
-  padding: 6px 10px;
+  padding: 7px 12px;
   border-radius: 999px;
-  background: #fef3c7;
-  color: #92400e;
+  background: rgba(241, 196, 15, 0.14);
+  color: #F1C40F;
+  border: 1px solid rgba(241, 196, 15, 0.35);
 }
 
 .badge-fuente.online {
-  background: #dcfce7;
-  color: #166534;
+  background: rgba(46, 204, 113, 0.14);
+  color: #2ECC71;
+  border-color: rgba(46, 204, 113, 0.35);
 }
 
 .kpis-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 12px;
-  margin-bottom: 18px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
 }
 
 .kpi-card {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  padding: 14px 16px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-left: 4px solid var(--text-secondary);
+  border-radius: 14px;
+  padding: 16px 18px;
+  min-width: 0;
 }
 
 .kpi-card.warn {
-  border-left: 4px solid #dc2626;
+  border-left-color: #E74C3C;
 }
 
 .kpi-card.info {
-  border-left: 4px solid #2563eb;
+  border-left-color: #3498DB;
 }
 
 .kpi-card.ok {
-  border-left: 4px solid #16a34a;
+  border-left-color: #2ECC71;
 }
 
 .kpi-label {
   display: block;
   font-size: 12px;
-  color: #64748b;
-  margin-bottom: 4px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
 }
 
 .kpi-valor {
   font-size: 22px;
+  font-weight: 700;
+  color: var(--text-primary);
 }
 
 .filtros-bar {
   display: flex;
   flex-wrap: wrap;
   gap: 14px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  padding: 12px 16px;
-  margin-bottom: 16px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  padding: 14px 18px;
 }
 
 .filtro-grupo {
@@ -567,17 +660,26 @@ onMounted(() => {
 }
 
 .filtro-grupo label {
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  white-space: nowrap;
 }
 
 .filtro-grupo select,
 .filtro-grupo input {
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
-  padding: 7px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 8px 12px;
   font-size: 13px;
-  background: #ffffff;
+  background: var(--input-bg);
+  color: var(--text-primary);
+  outline: none;
+}
+
+.filtro-grupo select:focus,
+.filtro-grupo input:focus {
+  border-color: #E67E22;
 }
 
 .filtro-grupo input {
@@ -585,39 +687,42 @@ onMounted(() => {
 }
 
 .alerta-ok {
-  background: #dcfce7;
-  color: #166534;
+  margin: 0;
+  background: rgba(46, 204, 113, 0.14);
+  border: 1px solid rgba(46, 204, 113, 0.35);
+  color: #2ECC71;
   padding: 10px 14px;
-  border-radius: 8px;
+  border-radius: 10px;
   font-size: 13px;
   font-weight: 600;
-  margin-bottom: 14px;
 }
 
 .alerta-error {
-  background: #fef2f2;
-  color: #b91c1c;
+  margin: 0;
+  background: rgba(231, 76, 60, 0.12);
+  border: 1px solid rgba(231, 76, 60, 0.4);
+  color: #E74C3C;
   padding: 10px 14px;
-  border-radius: 8px;
+  border-radius: 10px;
   font-size: 13px;
   font-weight: 600;
-  margin-bottom: 14px;
 }
 
 .estado-box {
-  background: #f8fafc;
-  border: 1px dashed #cbd5e1;
-  border-radius: 10px;
-  padding: 28px;
+  background: var(--bg-card);
+  border: 1px dashed var(--border-color);
+  border-radius: 16px;
+  padding: 32px 18px;
   text-align: center;
-  color: #475569;
+  color: var(--text-secondary);
+  font-size: 13px;
 }
 
 .tabla-wrapper {
   overflow-x: auto;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
 }
 
 .tabla-pedidos {
@@ -630,69 +735,87 @@ onMounted(() => {
 .tabla-pedidos td {
   padding: 12px 14px;
   text-align: left;
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid var(--border-color);
   vertical-align: top;
 }
 
 .tabla-pedidos th {
-  background: #f8fafc;
+  background: var(--input-bg);
+  font-size: 11px;
   font-weight: 700;
-  color: #334155;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.tabla-pedidos tbody tr:hover {
+  background: rgba(230, 126, 34, 0.04);
+}
+
+.nowrap {
+  white-space: nowrap;
 }
 
 .prov-nombre {
   font-weight: 600;
+  color: var(--text-primary);
 }
 
 .sub-dato {
   display: block;
   font-size: 12px;
-  color: #64748b;
+  color: var(--text-secondary);
 }
 
 .motivo-texto {
   display: block;
   font-size: 12px;
-  color: #b91c1c;
+  color: #E74C3C;
   margin-top: 3px;
 }
 
 .lista-detalles {
   margin: 0;
   padding-left: 16px;
+  color: var(--text-primary);
 }
 
 .badge-estado {
   display: inline-block;
-  padding: 4px 9px;
+  padding: 4px 10px;
   border-radius: 999px;
   font-size: 11px;
   font-weight: 700;
 }
 
 .estado-generado {
-  background: #e2e8f0;
-  color: #334155;
+  background: var(--input-bg);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-color);
 }
 
 .estado-enviado {
-  background: #dbeafe;
-  color: #1d4ed8;
+  background: rgba(52, 152, 219, 0.14);
+  color: #3498DB;
+  border: 1px solid rgba(52, 152, 219, 0.35);
 }
 
 .estado-recibido {
-  background: #dcfce7;
-  color: #15803d;
+  background: rgba(46, 204, 113, 0.14);
+  color: #2ECC71;
+  border: 1px solid rgba(46, 204, 113, 0.35);
 }
 
 .estado-incumplido {
-  background: #fee2e2;
-  color: #b91c1c;
+  background: rgba(231, 76, 60, 0.14);
+  color: #E74C3C;
+  border: 1px solid rgba(231, 76, 60, 0.35);
 }
 
 .estado-reasignado {
-  background: #ffedd5;
-  color: #c2410c;
+  background: rgba(230, 126, 34, 0.16);
+  color: #E67E22;
+  border: 1px solid rgba(230, 126, 34, 0.4);
 }
 
 .acciones-celda {
@@ -705,62 +828,94 @@ onMounted(() => {
 .btn-secundario,
 .btn-primario,
 .btn-ghost {
-  border-radius: 7px;
+  border-radius: 8px;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  transition: all 0.2s;
 }
 
 .btn-accion {
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #1e293b;
-  padding: 5px 9px;
+  border: 1px solid var(--border-color);
+  background: var(--input-bg);
+  color: var(--text-primary);
+  padding: 6px 10px;
+}
+
+.btn-accion:hover:not(:disabled) {
+  border-color: #E67E22;
+  color: #E67E22;
 }
 
 .btn-accion.verde {
-  border-color: #86efac;
-  background: #f0fdf4;
-  color: #15803d;
+  border-color: rgba(46, 204, 113, 0.4);
+  background: rgba(46, 204, 113, 0.14);
+  color: #2ECC71;
 }
 
 .btn-accion.warn {
-  border-color: #fca5a5;
-  background: #fef2f2;
-  color: #b91c1c;
+  border-color: rgba(231, 76, 60, 0.4);
+  background: rgba(231, 76, 60, 0.14);
+  color: #E74C3C;
 }
 
 .btn-accion.primario {
-  border-color: #ea580c;
-  background: #ea580c;
-  color: #ffffff;
+  border-color: #E67E22;
+  background: #E67E22;
+  color: #FFFFFF;
+}
+
+.btn-accion.primario:hover:not(:disabled) {
+  background: #D35400;
 }
 
 .btn-secundario {
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #1e293b;
+  border: 1px solid var(--border-color);
+  background: var(--input-bg);
+  color: var(--text-primary);
   padding: 8px 14px;
+}
+
+.btn-secundario:hover:not(:disabled) {
+  border-color: #E67E22;
+  color: #E67E22;
 }
 
 .btn-primario {
   border: none;
-  background: #ea580c;
-  color: #ffffff;
+  background: #E67E22;
+  color: #FFFFFF;
   padding: 8px 14px;
 }
 
+.btn-primario:hover:not(:disabled) {
+  background: #D35400;
+}
+
 .btn-ghost {
-  border: 1px dashed #cbd5e1;
+  border: 1px dashed var(--border-color);
   background: transparent;
-  color: #475569;
+  color: var(--text-secondary);
   padding: 8px 12px;
+}
+
+.btn-ghost:hover:not(:disabled) {
+  border-color: #E67E22;
+  color: #E67E22;
+}
+
+.btn-accion:disabled,
+.btn-secundario:disabled,
+.btn-primario:disabled,
+.btn-ghost:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(15, 23, 42, 0.55);
+  background: rgba(0, 0, 0, 0.65);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -771,32 +926,43 @@ onMounted(() => {
 .modal-mini {
   width: 100%;
   max-width: 460px;
-  background: #ffffff;
-  border-radius: 12px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
   padding: 20px;
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.22);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
 }
 
 .modal-mini h3 {
   margin: 0 0 4px;
   font-size: 17px;
+  color: var(--text-primary);
 }
 
 .label-campo {
   display: block;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
   margin: 12px 0 6px;
 }
 
 .modal-mini textarea {
   width: 100%;
   box-sizing: border-box;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
-  padding: 8px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 9px 12px;
   font-family: inherit;
   font-size: 13px;
+  background: var(--input-bg);
+  color: var(--text-primary);
+  outline: none;
+}
+
+.modal-mini textarea:focus {
+  border-color: #E67E22;
 }
 
 .modal-acciones {
@@ -805,4 +971,17 @@ onMounted(() => {
   gap: 8px;
   margin-top: 14px;
 }
+
+@media (max-width: 960px) {
+  .kpis-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .kpis-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 </style>
+```[cite: 6]

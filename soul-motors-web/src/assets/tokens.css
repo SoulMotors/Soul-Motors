@@ -8,6 +8,7 @@
   --bg-card: #2B2D30;
   --bg-sidebar: #18191B;
   --bg-input: #232428;
+  --input-bg: var(--bg-input);
   --bg-hover: #32353A;
   --bg-table-zebra: rgba(255, 255, 255, 0.02);
 
@@ -40,6 +41,7 @@
   --bg-card: #FFFFFF;
   --bg-sidebar: #FFFFFF;
   --bg-input: #FFFFFF;
+  --input-bg: var(--bg-input);
   --bg-hover: #EDF2F7;
   --bg-table-zebra: #F8FAFC;
 
@@ -109,7 +111,7 @@
    ESTILOS GLOBALES BASE (GUÍA DE INTERFAZ SOUL MOTORS v1.0)
    ========================================================================== */
 
-* {
+*, *::before, *::after {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
