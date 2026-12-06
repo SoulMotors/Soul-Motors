@@ -2,21 +2,19 @@
   <AppShell
     :isDarkMode="isDarkMode"
     :navItems="navItems"
-    activeKey="gerente"
+    activeKey="finanzas"
     title="Panel Gerencial - Dirección General"
     subtitle="Análisis de Pérdidas, Ganancias y Rendimiento del Taller"
     @navigate="handleNavigate"
     @toggle-theme="$emit('toggle-theme')"
     @logout="$emit('change-view', 'login')"
   >
-    <!-- Encabezado exclusivo para la versión PDF / Impresión -->
     <div class="print-header-only">
       <h2>SOUL MOTORS - INFORME GERENCIAL Y FINANCIERO</h2>
       <p>Fecha de Generación: {{ currentDateFormatted }} | Filtro: {{ activeTab === 'rotacion' ? rangoPresetLabel : activeTimeframe }}</p>
       <hr />
     </div>
 
-    <!-- DASHBOARD DE GRÁFICOS INTERACTIVO UNIFICADO -->
     <section class="card analytics-dashboard-section">
       <div class="analytics-header">
         <div class="analytics-left">
@@ -223,7 +221,6 @@
         </div>
       </div>
 
-      <!-- Indicadores Principales -->
       <div class="analytics-summary-bar">
         <div class="summary-metric">
           <span class="metric-label">Experiencia General</span>
@@ -241,7 +238,6 @@
         </div>
       </div>
 
-      <!-- Controles secundarios según pestaña activa -->
       <div class="chart-toolbar hide-on-print">
         <template v-if="activeTab === 'ventas'">
           <div class="series-controls">
@@ -254,13 +250,12 @@
         </template>
         <template v-else>
           <div class="series-controls">
-            <span class="series-chip s-first"><i></i>Consumo (#E67E22)</span>
-            <span class="series-chip s-second"><i></i>Vendidas (#3498DB)</span>
+            <span class="series-chip s-first"><i></i>Consumo </span>
+            <span class="series-chip s-second"><i></i>Vendidas </span>
           </div>
         </template>
       </div>
 
-      <!-- Resumen del filtro activo -->
       <div v-if="activeTab === 'ventas' && customMode && customSummary" class="custom-banner">
         <div class="banner-main">
           <strong>{{ customSummary.title }}</strong>
@@ -275,14 +270,12 @@
         <button type="button" class="banner-clear hide-on-print" @click="clearCustom"><X :size="14" /> Quitar filtro</button>
       </div>
 
-      <!-- Gráfica unificada con Chart.js -->
       <div class="chart-container">
         <div class="chart-canvas-wrap">
           <canvas ref="chartCanvasRef"></canvas>
         </div>
       </div>
 
-      <!-- Tarjetas secundarias -->
       <div class="mini-kpi-grid">
         <div class="mini-kpi-card">
           <span class="mini-kpi-title">Efectividad Percibida</span>
@@ -307,12 +300,11 @@
       </div>
     </section>
 
-    <!-- FLUJO DE CAJA Y DESGLOSE FINANCIERO -->
     <section class="card display-section">
       <div class="card-header-flex">
         <div class="header-titles-group">
           <h3>Flujo de Caja y Desglose Financiero</h3>
-          <p>Supervisión detallada de transacciones (Filtro activo: <strong>{{ timeFilter.toUpperCase() }}</strong>)</p>
+          <p>Supervisión detallada de transacciones </p>
         </div>
 
         <div class="controls-right-group hide-on-print">
@@ -331,12 +323,9 @@
             <button type="button" :class="['toggle-view-btn', viewMode === 'list' ? 'active' : '']" @click="viewMode = 'list'"><List :size="15" /><span>Lista</span></button>
             <button type="button" :class="['toggle-view-btn', viewMode === 'cards' ? 'active' : '']" @click="viewMode = 'cards'"><LayoutGrid :size="15" /><span>Tarjetas</span></button>
           </div>
-
-          <button type="button" class="btn-pdf-export" @click="generatePDF"><FileText :size="16" /><span>Reporte PDF</span></button>
         </div>
       </div>
 
-      <!-- Vista Lista -->
       <div v-if="viewMode === 'list'" class="transactions-list">
         <div v-for="item in filteredTransactions" :key="item.id" class="transaction-row">
           <div class="tx-info-group">
@@ -352,7 +341,6 @@
         </div>
       </div>
 
-      <!-- Vista Tarjetas -->
       <div v-else class="transactions-cards-grid">
         <div v-for="item in filteredTransactions" :key="item.id" class="card tx-card">
           <div class="tx-card-header">
@@ -389,14 +377,13 @@ import {
 } from 'chart.js'
 import {
   ClipboardList,
+  DollarSign,
   LayoutDashboard,
   Package,
   Users,
   Search,
   List,
   LayoutGrid,
-  FileText,
-  DollarSign,
   TrendingUp,
   TrendingDown,
   ArrowUpRight,
@@ -426,33 +413,37 @@ defineEmits(['change-view', 'toggle-theme'])
 
 const router = useRouter()
 
+const navItems = [
+  { key: 'ordenes', label: 'Órdenes', icon: ClipboardList },
+  { key: 'finanzas', label: 'Finanzas', icon: DollarSign },
+  { key: 'inventario', label: 'Inventario', icon: Package },
+  { key: 'trabajadores', label: 'Trabajadores', icon: Users },
+  { key: 'auditoria', label: 'Auditoría', icon: LayoutDashboard },
+  { key: 'dashboard-bi', label: 'Dashboard BI', icon: LayoutDashboard },
+  { key: 'proveedores', label: 'Proveedores', icon: Package }
+]
+
 const handleNavigate = (key) => {
   const routesMap = {
     ordenes: '/ordenes',
+    finanzas: '/gerente',
+    auditoria: '/auditoria',
     'dashboard-bi': '/dashboard-bi',
-    proveedores: '/proveedores',
-    inventario: '/inventario',
-    trabajadores: '/trabajadores'
+    proveedores: '/proveedores'
   }
-  if (routesMap[key]) {
-    router.push(routesMap[key])
+  const target = routesMap[key]
+  if (target) {
+    if (router.currentRoute.value.path !== target) {
+      router.push(target).catch(() => {})
+    }
     return
   }
-  if (key === 'gerente') {
-    router.push('/gerente')
+  if (key === 'inventario' || key === 'trabajadores') {
+    router.push({ path: '/admin', query: { seccion: key } }).catch(() => {})
   }
 }
 
-const navItems = [
-  { key: 'ordenes', label: 'Órdenes', icon: ClipboardList },
-  { key: 'gerente', label: 'Gerencia', icon: LayoutDashboard },
-  { key: 'dashboard-bi', label: 'Dashboard BI', icon: LayoutDashboard },
-  { key: 'proveedores', label: 'Proveedores', icon: Package },
-  { key: 'inventario', label: 'Inventario', icon: Package },
-  { key: 'trabajadores', label: 'Trabajadores', icon: Users }
-]
-
-const activeTab = ref('ventas') // 'ventas' | 'rotacion'
+const activeTab = ref('ventas')
 const searchQuery = ref('')
 const viewMode = ref('cards')
 const timeFilter = ref('mes')
@@ -561,11 +552,6 @@ const filteredTransactions = computed(() => {
   return result
 })
 
-const generatePDF = () => { window.print() }
-
-/* =====================================================================
-   FILTRO DE FECHAS DE LA GRÁFICA (rango / comparar dos fechas)
-   ===================================================================== */
 const showSecond = ref(false)
 const filterOpen = ref(false)
 const filterStep = ref('menu')
@@ -614,7 +600,6 @@ const pickMonth = (m) => { pMonth.value = m; pickStep.value = 'day' }
 const pickDay = (key, d) => { dates[key] = `${pYear.value}-${pad2(pMonth.value + 1)}-${pad2(d)}`; pickerOpen.value = null }
 
 const closeFilter = () => { filterOpen.value = false }
-onMounted(() => document.addEventListener('click', closeFilter))
 
 const toggleFilter = () => { filterOpen.value = !filterOpen.value; if (filterOpen.value) { filterStep.value = 'menu'; filterError.value = '' } }
 const chooseMode = (mode) => { filterStep.value = mode; dates.a = ''; dates.b = ''; pickerOpen.value = null; filterError.value = '' }
@@ -728,9 +713,6 @@ const customSummary = computed(() => {
   }
 })
 
-/* =====================================================================
-   CHART.JS: Gráfica de área/línea curva con degradado ámbar y pestañas
-   ===================================================================== */
 const chartCanvasRef = ref(null)
 let chartInstance = null
 
@@ -932,6 +914,7 @@ const renderChart = async () => {
 }
 
 onMounted(() => {
+  document.addEventListener('click', closeFilter)
   renderChart()
 })
 
@@ -974,7 +957,7 @@ onUnmounted(() => {
 .analytics-title-group p { font-size: 12px; color: var(--text-secondary); margin: 0; }
 
 .dashboard-tabs { display: flex; background-color: var(--input-bg); border: 1px solid var(--border-color); border-radius: 10px; padding: 4px; gap: 4px; }
-.tab-pill { background: transparent; border: none; color: var(--text-secondary); padding: 7px 14px; border-radius: 7px; font-size: 12px; font-weight: 600; cursor: pointer; transition: all 0.2s; }
+.tab-pill { background: transparent; border: none; color: var(--text-secondary); padding: 7px 14px; border-radius: 7px; font-size: 12px; font-weight: 600; cursor: pointer; transition: background-color 0.15s ease, color 0.15s ease; }
 .tab-pill:hover { color: #E67E22; }
 .tab-pill.active { background-color: #E67E22; color: #FFFFFF; }
 
@@ -984,7 +967,7 @@ onUnmounted(() => {
 .preset-date { width: auto; padding: 6px 10px; font-size: 12px; border-radius: 8px; background: var(--input-bg); border: 1px solid var(--border-color); color: var(--text-primary); }
 
 .analytics-timeframe-selector { display: flex; background-color: var(--input-bg); border: 1px solid var(--border-color); border-radius: 10px; padding: 4px; gap: 4px; }
-.time-tab { background: transparent; border: none; color: var(--text-secondary); padding: 6px 12px; border-radius: 6px; font-size: 12px; cursor: pointer; transition: all 0.2s; }
+.time-tab { background: transparent; border: none; color: var(--text-secondary); padding: 6px 12px; border-radius: 6px; font-size: 12px; cursor: pointer; transition: background-color 0.15s ease, color 0.15s ease; }
 .time-tab:hover { color: #E67E22; }
 .time-tab.active { background-color: #E67E22; color: #FFFFFF; font-weight: 600; }
 
@@ -1020,8 +1003,6 @@ onUnmounted(() => {
 .view-toggle-switch { display: flex; background-color: var(--input-bg); border: 1px solid var(--border-color); padding: 4px; border-radius: 10px; gap: 4px; }
 .toggle-view-btn { background: transparent; border: none; color: var(--text-secondary); padding: 6px 12px; border-radius: 6px; font-size: 12px; cursor: pointer; display: flex; align-items: center; gap: 6px; }
 .toggle-view-btn.active { background-color: #E67E22; color: #FFFFFF; font-weight: 600; }
-.btn-pdf-export { background-color: #E67E22; color: #FFFFFF; border: none; border-radius: 10px; padding: 8px 14px; font-size: 12px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: background-color 0.2s; }
-.btn-pdf-export:hover { background-color: #d35400; }
 
 .transactions-list { display: flex; flex-direction: column; gap: 10px; }
 .transaction-row { display: flex; justify-content: space-between; align-items: center; background-color: var(--input-bg); border: 1px solid var(--border-color); border-radius: 12px; padding: 14px 18px; }
@@ -1046,15 +1027,15 @@ onUnmounted(() => {
 .series-chip { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--text-primary); background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 999px; padding: 7px 14px; }
 .series-chip.s-first i { width: 10px; height: 10px; border-radius: 50%; background: #E67E22; display: inline-block; }
 .series-chip.s-second i { width: 10px; height: 10px; border-radius: 50%; background: #3498DB; display: inline-block; }
-.series-toggle { display: flex; align-items: center; gap: 8px; background: transparent; border: 1px dashed #3498DB; color: #3498DB; border-radius: 999px; padding: 7px 14px; font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.2s; }
+.series-toggle { display: flex; align-items: center; gap: 8px; background: transparent; border: 1px dashed #3498DB; color: #3498DB; border-radius: 999px; padding: 7px 14px; font-size: 13px; font-weight: 600; cursor: pointer; transition: background-color 0.15s ease, color 0.15s ease; }
 .series-toggle:hover { background: rgba(52, 152, 219, 0.12); }
 .series-toggle.on { border-style: solid; background: rgba(52, 152, 219, 0.15); }
 .date-filter-wrap { position: relative; }
-.btn-filter { display: flex; align-items: center; gap: 8px; background: var(--input-bg); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 10px; padding: 9px 16px; font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.2s; }
+.btn-filter { display: flex; align-items: center; gap: 8px; background: var(--input-bg); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 10px; padding: 9px 16px; font-size: 13px; font-weight: 600; cursor: pointer; transition: border-color 0.15s ease, color 0.15s ease; }
 .btn-filter:hover, .btn-filter.active { border-color: #E67E22; color: #E67E22; }
 .filter-pop { position: absolute; right: 0; top: calc(100% + 8px); z-index: 60; width: 320px; max-width: 92vw; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 14px; padding: 16px; box-shadow: 0 14px 34px rgba(0, 0, 0, 0.35); display: flex; flex-direction: column; gap: 12px; }
 .pop-title { margin: 0; font-size: 14px; font-weight: 700; }
-.pop-option { display: flex; align-items: center; gap: 12px; text-align: left; background: var(--input-bg); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 12px; padding: 12px 14px; cursor: pointer; transition: all 0.2s; }
+.pop-option { display: flex; align-items: center; gap: 12px; text-align: left; background: var(--input-bg); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 12px; padding: 12px 14px; cursor: pointer; transition: border-color 0.15s ease; }
 .pop-option:hover { border-color: #E67E22; }
 .pop-option svg { color: #E67E22; flex-shrink: 0; }
 .pop-option span { display: flex; flex-direction: column; gap: 2px; }
@@ -1086,7 +1067,7 @@ onUnmounted(() => {
 .dd-field:hover, .dd-field.open { border-color: #E67E22; }
 .dd-field span { flex: 1; }
 .dd-field .placeholder { color: var(--text-secondary); }
-.dd-field .chev { color: var(--text-secondary); transition: transform 0.2s; }
+.dd-field .chev { color: var(--text-secondary); transition: transform 0.15s ease; }
 .dd-field.open .chev { transform: rotate(180deg); }
 .dd-panel { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 10px; }
 .dd-crumbs { display: flex; align-items: center; gap: 4px; font-size: 12px; flex-wrap: wrap; }

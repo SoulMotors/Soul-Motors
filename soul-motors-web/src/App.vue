@@ -22,10 +22,10 @@ const email = ref('')
   const applyTheme = (dark) => {
   document.documentElement.classList.toggle('dark', dark)
   document.documentElement.classList.toggle('light', !dark)
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
   document.body.classList.toggle('dark-mode', dark)
   document.body.classList.toggle('light-mode', !dark)
 }
-
 
 
 

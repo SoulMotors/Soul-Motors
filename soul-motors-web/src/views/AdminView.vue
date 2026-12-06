@@ -86,75 +86,76 @@
 
             <div class="analytics-title">
               <h3>Rendimiento Financiero y Tendencias</h3>
-              </div>
+              <p>Ingresos y egresos del periodo seleccionado</p>
+            </div>
           </div>
 
           <div class="header-right">
             <div class="timeframe">
               <button v-for="t in timeframes" :key="t" :class="['time-tab', { active: activeTimeframe === t && !customMode }]" @click="selectTimeframe(t)">{{ t }}</button>
             </div>
-        <div class="date-filter-wrap" @click.stop>
-          <button :class="['btn-filter', { active: customMode || filterOpen }]" @click="toggleFilter">
-            <CalendarRange :size="15" /><span>Filtrar fechas</span>
-          </button>
-
-          <div v-if="filterOpen" class="filter-pop">
-            <template v-if="filterStep === 'menu'">
-              <p class="pop-title">Filtrar la gráfica por fechas</p>
-              <button class="pop-option" @click="chooseMode('rango')">
-                <CalendarRange :size="18" />
-                <span><strong>Filtrar por fechas</strong><small>Elige una fecha inicial y una final</small></span>
+            <div class="date-filter-wrap" @click.stop>
+              <button :class="['btn-filter', { active: customMode || filterOpen }]" @click="toggleFilter">
+                <CalendarRange :size="15" /><span>Filtrar fechas</span>
               </button>
-              <button class="pop-option" @click="chooseMode('comparar')">
-                <ArrowLeftRight :size="18" />
-                <span><strong>Comparar dos fechas</strong><small>Pon dos días uno encima del otro</small></span>
-              </button>
-            </template>
 
-            <template v-else>
-              <button class="pop-back" @click="filterStep = 'menu'">← Volver</button>
-              <p class="pop-title">{{ filterStep === 'rango' ? 'Filtrar por fechas' : 'Comparar dos fechas' }}</p>
-              <div v-for="slot in dateSlots" :key="slot.key" class="dd">
-                <label class="dd-label">{{ slot.label }}</label>
-                <button type="button" :class="['dd-field', { open: pickerOpen === slot.key }]" @click="togglePicker(slot.key)">
-                  <CalendarRange :size="15" />
-                  <span :class="{ placeholder: !dates[slot.key] }">{{ dates[slot.key] ? fmtLong(dates[slot.key]) : 'Seleccionar fecha' }}</span>
-                  <ChevronDown :size="15" class="chev" />
-                </button>
+              <div v-if="filterOpen" class="filter-pop">
+                <template v-if="filterStep === 'menu'">
+                  <p class="pop-title">Filtrar la gráfica por fechas</p>
+                  <button class="pop-option" @click="chooseMode('rango')">
+                    <CalendarRange :size="18" />
+                    <span><strong>Filtrar por fechas</strong><small>Elige una fecha inicial y una final</small></span>
+                  </button>
+                  <button class="pop-option" @click="chooseMode('comparar')">
+                    <ArrowLeftRight :size="18" />
+                    <span><strong>Comparar dos fechas</strong><small>Pon dos días uno encima del otro</small></span>
+                  </button>
+                </template>
 
-                <div v-if="pickerOpen === slot.key" class="dd-panel">
-                  <div class="dd-crumbs">
-                    <button v-if="pickStep !== 'year'" type="button" class="dd-back" aria-label="Volver" @click="pickStep = pickStep === 'day' ? 'month' : 'year'"><ChevronLeft :size="14" /></button>
-                    <button type="button" :class="['dd-crumb', { act: pickStep === 'year' }]" @click="pickStep = 'year'">{{ pYear !== null ? pYear : 'Año' }}</button>
-                    <template v-if="pYear !== null && pickStep !== 'year'">
-                      <span class="dd-sep">›</span>
-                      <button type="button" :class="['dd-crumb', { act: pickStep === 'month' }]" @click="pickStep = 'month'">{{ pMonth !== null ? MONTHS_FULL[pMonth] : 'Mes' }}</button>
-                    </template>
-                    <template v-if="pickStep === 'day'"><span class="dd-sep">›</span><span class="dd-crumb act">Día</span></template>
-                  </div>
+                <template v-else>
+                  <button class="pop-back" @click="filterStep = 'menu'">← Volver</button>
+                  <p class="pop-title">{{ filterStep === 'rango' ? 'Filtrar por fechas' : 'Comparar dos fechas' }}</p>
+                  <div v-for="slot in dateSlots" :key="slot.key" class="dd">
+                    <label class="dd-label">{{ slot.label }}</label>
+                    <button type="button" :class="['dd-field', { open: pickerOpen === slot.key }]" @click="togglePicker(slot.key)">
+                      <CalendarRange :size="15" />
+                      <span :class="{ placeholder: !dates[slot.key] }">{{ dates[slot.key] ? fmtLong(dates[slot.key]) : 'Seleccionar fecha' }}</span>
+                      <ChevronDown :size="15" class="chev" />
+                    </button>
 
-                  <!-- 1) Año (se desplaza) -->
-                  <div v-if="pickStep === 'year'" class="dd-years">
-                    <button v-for="y in yearList" :key="y" type="button" :class="['dd-year', { sel: y === pYear }]" @click="pickYear(y)">{{ y }}</button>
+                    <div v-if="pickerOpen === slot.key" class="dd-panel">
+                      <div class="dd-crumbs">
+                        <button v-if="pickStep !== 'year'" type="button" class="dd-back" aria-label="Volver" @click="pickStep = pickStep === 'day' ? 'month' : 'year'"><ChevronLeft :size="14" /></button>
+                        <button type="button" :class="['dd-crumb', { act: pickStep === 'year' }]" @click="pickStep = 'year'">{{ pYear !== null ? pYear : 'Año' }}</button>
+                        <template v-if="pYear !== null && pickStep !== 'year'">
+                          <span class="dd-sep">›</span>
+                          <button type="button" :class="['dd-crumb', { act: pickStep === 'month' }]" @click="pickStep = 'month'">{{ pMonth !== null ? MONTHS_FULL[pMonth] : 'Mes' }}</button>
+                        </template>
+                        <template v-if="pickStep === 'day'"><span class="dd-sep">›</span><span class="dd-crumb act">Día</span></template>
+                      </div>
+
+                      <!-- 1) Año (se desplaza) -->
+                      <div v-if="pickStep === 'year'" class="dd-years">
+                        <button v-for="y in yearList" :key="y" type="button" :class="['dd-year', { sel: y === pYear }]" @click="pickYear(y)">{{ y }}</button>
+                      </div>
+                      <!-- 2) Los 12 meses -->
+                      <div v-else-if="pickStep === 'month'" class="dd-months">
+                        <button v-for="(m, i) in MONTHS_FULL" :key="m" type="button" :disabled="monthDisabled(i)" :class="['dd-cell', { sel: i === pMonth }]" @click="pickMonth(i)">{{ m.slice(0, 3) }}</button>
+                      </div>
+                      <!-- 3) Los días del mes -->
+                      <div v-else class="dd-days">
+                        <button v-for="d in daysInPickedMonth" :key="d" type="button" :disabled="dayDisabled(d)" :class="['dd-cell', { sel: isPickedDay(slot.key, d) }]" @click="pickDay(slot.key, d)">{{ d }}</button>
+                      </div>
+                    </div>
                   </div>
-                  <!-- 2) Los 12 meses -->
-                  <div v-else-if="pickStep === 'month'" class="dd-months">
-                    <button v-for="(m, i) in MONTHS_FULL" :key="m" type="button" :disabled="monthDisabled(i)" :class="['dd-cell', { sel: i === pMonth }]" @click="pickMonth(i)">{{ m.slice(0, 3) }}</button>
+                  <p v-if="filterError" class="pop-error">{{ filterError }}</p>
+                  <div class="pop-actions">
+                    <button class="pop-cancel" @click="filterOpen = false">Cancelar</button>
+                    <button class="pop-apply" @click="applyFilter">Aplicar</button>
                   </div>
-                  <!-- 3) Los días del mes -->
-                  <div v-else class="dd-days">
-                    <button v-for="d in daysInPickedMonth" :key="d" type="button" :disabled="dayDisabled(d)" :class="['dd-cell', { sel: isPickedDay(slot.key, d) }]" @click="pickDay(slot.key, d)">{{ d }}</button>
-                  </div>
-                </div>
+                </template>
               </div>
-              <p v-if="filterError" class="pop-error">{{ filterError }}</p>
-              <div class="pop-actions">
-                <button class="pop-cancel" @click="filterOpen = false">Cancelar</button>
-                <button class="pop-apply" @click="applyFilter">Aplicar</button>
-              </div>
-            </template>
-          </div>
-        </div>
+            </div>
           </div>
         </div>
 
@@ -166,20 +167,20 @@
           </button>
         </div>
 
-      <!-- Resumen del filtro activo -->
-      <div v-if="customMode && customSummary" class="custom-banner">
-        <div class="banner-main">
-          <strong>{{ customSummary.title }}</strong>
-          <div v-if="customMode.type === 'comparar'" class="mm-seg-mini">
-            <button :class="{ active: compareMetric === 'ingresos' }" @click="compareMetric = 'ingresos'">Ingresos</button>
-            <button :class="{ active: compareMetric === 'egresos' }" @click="compareMetric = 'egresos'">Egresos</button>
+        <!-- Resumen del filtro activo -->
+        <div v-if="customMode && customSummary" class="custom-banner">
+          <div class="banner-main">
+            <strong>{{ customSummary.title }}</strong>
+            <div v-if="customMode.type === 'comparar'" class="mm-seg-mini">
+              <button :class="{ active: compareMetric === 'ingresos' }" @click="compareMetric = 'ingresos'">Ingresos</button>
+              <button :class="{ active: compareMetric === 'egresos' }" @click="compareMetric = 'egresos'">Egresos</button>
+            </div>
           </div>
+          <div class="banner-stats">
+            <span v-for="st in customSummary.stats" :key="st.label" class="banner-stat">{{ st.label }}: <b :style="{ color: st.color }">{{ st.value }}</b></span>
+          </div>
+          <button class="banner-clear" @click="clearCustom"><X :size="14" /> Quitar filtro</button>
         </div>
-        <div class="banner-stats">
-          <span v-for="st in customSummary.stats" :key="st.label" class="banner-stat">{{ st.label }}: <b :style="{ color: st.color }">{{ st.value }}</b></span>
-        </div>
-        <button class="banner-clear" @click="clearCustom"><X :size="14" /> Quitar filtro</button>
-      </div>
 
         <div class="chart-legend">
           <span class="legend-item"><i class="legend-dot dot-income"></i>{{ seriesNames[0] }}: <strong class="text-success">$ {{ formatCOP(legendTotals.first) }}</strong></span>
@@ -220,13 +221,14 @@
         <div class="card-header-flex">
           <div class="header-titles-group">
             <h3>Registro de Movimientos Financieros</h3>
-            </div>
+            <p>Historial detallado de entradas y salidas de caja</p>
+          </div>
           <button class="btn-hire-direct" @click="openMovementModal"><PlusCircle :size="16" /><span>Nuevo Movimiento</span></button>
         </div>
         <div class="transactions-list">
           <div v-for="item in financeTransactions" :key="item.id" class="transaction-row">
             <div class="tx-info-group">
-              <span class="tx-category">{{ item.category }}<span class="tx-category">{{ item.category }} · {{ item.paymentMethod || 'EFECTIVO' }}</span></span>
+              <span class="tx-category">{{ item.category }}</span>
               <h4 class="tx-title">{{ item.title }}</h4>
               <span class="tx-date">{{ item.date }}</span>
             </div>
@@ -309,10 +311,23 @@
       <div class="modal-card">
         <div class="modal-header"><h3>Modificar Trabajador</h3><button class="close-btn" aria-label="Cerrar" @click="showEditModal = false"><X :size="18" /></button></div>
         <div v-if="editForm" class="modal-body">
-          <div class="form-group"><label>Nombre</label><input v-model="editForm.name" type="text" class="form-input" /></div>
-          <div class="form-group"><label>Cargo</label><input v-model="editForm.role" type="text" class="form-input" /></div>
-          <div class="form-group"><label>Horas Semanales</label><input v-model.number="editForm.horas" type="number" min="1" class="form-input" /></div>
-          <div class="form-group"><label>Teléfono</label><input v-model="editForm.telefono" type="text" class="form-input" /></div>
+          <div class="form-group">
+            <label>Nombre</label>
+            <input v-model.trim="editForm.name" type="text" class="form-input" @input="editError = ''" />
+          </div>
+          <div class="form-group">
+            <label>Cargo</label>
+            <input v-model.trim="editForm.role" type="text" class="form-input" @input="editError = ''" />
+          </div>
+          <div class="form-group">
+            <label>Horas Semanales</label>
+            <input v-model.number="editForm.horas" type="number" min="1" max="80" step="1" class="form-input" @input="editError = ''" />
+          </div>
+          <div class="form-group">
+            <label>Teléfono</label>
+            <input v-model.trim="editForm.telefono" type="text" class="form-input" @input="editError = ''" />
+          </div>
+          <p v-if="editError" class="form-error">{{ editError }}</p>
           <button class="btn-save" @click="saveChanges">Guardar cambios</button>
         </div>
       </div>
@@ -322,15 +337,15 @@
       <div class="modal-card">
         <div class="modal-header"><h3>Contratar Nuevo Trabajador</h3><button class="close-btn" aria-label="Cerrar" @click="showHireModal = false"><X :size="18" /></button></div>
         <div class="modal-body">
-          <div class="form-group"><label>Nombre Completo</label><input v-model="hireForm.name" type="text" placeholder="Ej: Juan Pérez" class="form-input" /></div>
+          <div class="form-group"><label>Nombre Completo</label><input v-model.trim="hireForm.name" type="text" placeholder="Ej: Juan Pérez" class="form-input" @input="hireError = ''" /></div>
           <div class="form-group"><label>Cargo</label>
             <select v-model="hireForm.role" class="form-input">
               <option>Mecánico Líder</option><option>Mecánico Especialista</option><option>Ayudante de Taller</option><option>Jefe de Bodega</option>
             </select>
           </div>
-          <div class="form-group"><label>Cédula</label><input v-model="hireForm.cedula" type="text" class="form-input" /></div>
-          <div class="form-group"><label>Horas Semanales</label><input v-model.number="hireForm.horas" type="number" min="1" class="form-input" /></div>
-          <div class="form-group"><label>Teléfono</label><input v-model="hireForm.telefono" type="text" class="form-input" /></div>
+          <div class="form-group"><label>Cédula</label><input v-model.trim="hireForm.cedula" type="text" class="form-input" @input="hireError = ''" /></div>
+          <div class="form-group"><label>Horas Semanales</label><input v-model.number="hireForm.horas" type="number" min="1" max="80" step="1" class="form-input" @input="hireError = ''" /></div>
+          <div class="form-group"><label>Teléfono</label><input v-model.trim="hireForm.telefono" type="text" class="form-input" @input="hireError = ''" /></div>
           <p v-if="hireError" class="form-error">{{ hireError }}</p>
           <button class="btn-save btn-hire" @click="processHire">Confirmar contratación</button>
         </div>
@@ -343,68 +358,42 @@
         <div class="modal-body">
           <div class="form-group">
             <label>Trabajador a desvincular</label>
-            <select v-model="fireWorkerId" class="form-input"><option v-for="w in workersData" :key="w.id" :value="w.id">{{ w.name }} — {{ w.role }}</option></select>
+            <select v-model="fireWorkerId" class="form-input" @change="fireError = ''"><option v-for="w in workersData" :key="w.id" :value="w.id">{{ w.name }} — {{ w.role }}</option></select>
+          </div>
+          <div class="form-group">
+            <label>Motivo de desvinculación</label>
+            <input v-model.trim="fireReason" type="text" placeholder="Ej: Terminación de contrato o bajo rendimiento" class="form-input" @input="fireError = ''" />
           </div>
           <p v-if="fireWorker" class="warning-text">¿Confirma la desvinculación de <strong>{{ fireWorker.name }}</strong> (CC: {{ fireWorker.cedula }})? Esta acción lo quitará del equipo activo.</p>
+          <p v-if="fireError" class="form-error">{{ fireError }}</p>
           <button class="btn-save btn-fire" :disabled="!fireWorker" @click="processFire">Confirmar despido</button>
         </div>
       </div>
     </div>
 
-        <div v-if="showMovementModal" class="modal-overlay" @click.self="showMovementModal = false">
+    <div v-if="showMovementModal" class="modal-overlay" @click.self="showMovementModal = false">
       <div class="modal-card">
-        <div class="modal-header"><h3>Registrar nuevo movimiento</h3><button class="close-btn" aria-label="Cerrar" @click="showMovementModal = false"><X :size="18" /></button></div>
+        <div class="modal-header"><h3>Registrar Nuevo Movimiento</h3><button class="close-btn" aria-label="Cerrar" @click="showMovementModal = false"><X :size="18" /></button></div>
         <div class="modal-body">
           <div class="form-group"><label>Concepto</label><input v-model="newMovement.title" type="text" placeholder="Ej: Venta de repuestos" class="form-input" /></div>
           <div class="form-group"><label>Categoría</label><input v-model="newMovement.category" type="text" placeholder="Ej: VENTAS" class="form-input" /></div>
-          <div class="form-group"><label>Tipo de operación</label>
-            <select v-model="newMovement.type" class="form-input"><option value="income">Ingreso / cobro de caja</option><option value="expense">Egreso / pago menor de caja</option></select>
-            <div class="form-group">
-  <label>Método de pago</label>
-  <select v-model="newMovement.paymentMethod" class="form-input">
-    <option value="EFECTIVO">Efectivo</option>
-  </select>
-</div>
+          <div class="form-group"><label>Tipo</label>
+            <select v-model="newMovement.type" class="form-input"><option value="income">Ingreso (Ganancia)</option><option value="expense">Egreso (Gasto)</option></select>
           </div>
-          <template v-if="newMovement.type !== 'expense'">
-            <div class="form-group">
-              <label>Referencia / orden de trabajo</label>
-              <input v-model="refOrderSearch" type="text" placeholder="Buscar orden finalizada o referencia (ej. #OT-104)..." class="form-input" style="margin-bottom:6px;" />
-              <select v-model="newMovement.ordenRef" class="form-input">
-                <option value="">Sin orden de trabajo vinculada</option>
-                <option v-for="ot in filteredFinalizedOrders" :key="ot.id" :value="ot.code">{{ ot.code }} - {{ ot.moto }} ({{ ot.placa }})</option>
-              </select>
-            </div>
-            <div v-if="selectedFinalizedOrder" class="form-group" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-              <span>Cobro de OT finalizada: <strong>{{ selectedFinalizedOrder.code }}</strong></span>
-              <button type="button" class="btn-filter" @click="openGarantiaForOrder(selectedFinalizedOrder)">Certificado de garantía y checklist</button>
-            </div>
-          </template>
-          <div class="form-group">
-            <label>Monto ($ COP)</label>
-            <input :value="formattedMovementAmount" @input="onMovementAmountInput" type="text" inputmode="numeric" placeholder="$ 0" class="form-input" />
-          </div>
+          <div class="form-group"><label>Monto ($)</label><input v-model.number="newMovement.amount" type="number" min="1" class="form-input" /></div>
           <p v-if="movementError" class="form-error">{{ movementError }}</p>
           <button class="btn-save" @click="addMovement">Registrar en caja</button>
         </div>
       </div>
     </div>
 
-    <GarantiaChecklistModal
-      v-if="ordenGarantiaCaja"
-      :orden="ordenGarantiaCaja"
-      @close="ordenGarantiaCaja = null"
-      @save="guardarGarantiaCaja"
-    />
-
     <div v-if="toastMessage" class="toast" role="status">{{ toastMessage }}</div>
   </AppShell>
 </template>
 
 <script setup>
-import GarantiaChecklistModal from '../components/GarantiaChecklistModal.vue'
-import { useRouter, useRoute } from 'vue-router'
-import { LayoutDashboard,  ClipboardList } from 'lucide-vue-next'
+import { useRouter } from 'vue-router'
+import { ClipboardList,LayoutDashboard } from 'lucide-vue-next'
 import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import {
   Users, Search, DollarSign, TrendingDown, Settings, Eye, Edit3, UserPlus, UserMinus, X,
@@ -416,22 +405,18 @@ import InventoryPanel from '../components/InventoryPanel.vue'
 import WorkersMetrics from '../components/WorkersMetrics.vue'
 import { getProducts, formatCOP } from '../data/productos'
 
+defineProps({ isDarkMode: Boolean })
+defineEmits(['change-view', 'toggle-theme'])
+
+const router = useRouter()
+
 const handleNavigate = (key) => {
-  const routesMap = {
-    ordenes: '/ordenes',
-    auditoria: '/auditoria',
-    'dashboard-bi': '/dashboard-bi',
-    proveedores: '/proveedores',
-    'mis-tareas': '/mis-tareas'
-  }
-  if (routesMap[key]) {
-    router.push(routesMap[key])
+  if (key === 'ordenes') {
+    router.push('/ordenes').catch(() => {})
     return
   }
   activeSection.value = key
 }
-defineProps({ isDarkMode: Boolean })
-defineEmits(['change-view', 'toggle-theme'])
 
 const navItems = [
   { key: 'ordenes', label: 'Órdenes', icon: ClipboardList },
@@ -442,18 +427,7 @@ const navItems = [
   { key: 'dashboard-bi', label: 'Dashboard BI', icon: LayoutDashboard },
   { key: 'proveedores', label: 'Proveedores', icon: Package }
 ]
-const activeSection = ref('finanzas') // Finanzas es la sección fija e inicial del Administrador
-const router = useRouter()
-const route = useRoute()
-watch(
-  () => route.query.seccion,
-  (sec) => {
-    if (sec && ['finanzas', 'inventario', 'trabajadores'].includes(String(sec))) {
-      activeSection.value = String(sec)
-    }
-  },
-  { immediate: true }
-)
+const activeSection = ref('finanzas')
 const searchQuery = ref('')
 const activeMenuId = ref(null)
 const closeMenus = () => { activeMenuId.value = null }
@@ -505,7 +479,6 @@ const gastosBreakdown = computed(() => {
 const gastosTotal = computed(() => gastosBreakdown.value.reduce((a, g) => a + g.amount, 0))
 const recentExpenses = computed(() => financeTransactions.value.filter(t => t.type === 'expense').slice(0, 5))
 
-// Cuentas por cobrar (datos de ejemplo). dias = días para el vencimiento (negativo = vencida)
 const receivables = ref([
   { id: 1, cliente: 'Carlos Mendoza', concepto: 'Reparación de motor', monto: 1250000, dias: -6 },
   { id: 2, cliente: 'Andrea Gómez', concepto: 'Kit de arrastre y mano de obra', monto: 980000, dias: 4 },
@@ -525,48 +498,13 @@ const financeMenu = computed(() => [
   { key: 'balance', label: 'Balance general', value: `$ ${formatCOP(balanceTotal.value)}`, icon: DollarSign, tone: 'green' },
   { key: 'gastos', label: 'Gastos y repuestos', value: `$ ${formatCOP(gastosTotal.value)}`, icon: TrendingDown, tone: 'red' },
   { key: 'cobrar', label: 'Cuentas por cobrar', value: `$ ${formatCOP(CUENTAS_POR_COBRAR)}`, icon: CreditCard, tone: 'yellow' }
-  
 ])
-
 
 const showMovementModal = ref(false)
 const movementError = ref('')
-const refOrderSearch = ref('')
-const ordenGarantiaCaja = ref(null)
-const finalizedOrders = ref([{ id: 104, code: '#OT-104', moto: 'Yamaha FZ 25', placa: 'ABC-123', estado: 'FINALIZADA', garantia: {} }])
-const newMovement = ref({ title: '', category: 'VENTAS', type: 'income', paymentMethod: 'EFECTIVO', amount: null, ordenRef: '' })
-const filteredFinalizedOrders = computed(() => {
-  const q = (refOrderSearch.value || '').trim().toLowerCase()
-  if (!q) return finalizedOrders.value
-  return finalizedOrders.value.filter(o =>
-    String(o.code || '').toLowerCase().includes(q) ||
-    String(o.moto || '').toLowerCase().includes(q) ||
-    String(o.placa || '').toLowerCase().includes(q)
-  )
-})
-const selectedFinalizedOrder = computed(() =>
-  finalizedOrders.value.find(o => o.code === newMovement.value.ordenRef) || null
-)
-const formattedMovementAmount = computed(() => {
-  const n = Number(newMovement.value.amount || 0)
-  return n > 0 ? `$ ${formatCOP(n)}` : ''
-})
-const onMovementAmountInput = (e) => {
-  const digits = String(e.target.value || '').replace(/\D/g, '')
-  newMovement.value.amount = digits ? Number(digits) : null
-}
-const openGarantiaForOrder = (orden) => {
-  ordenGarantiaCaja.value = orden
-}
-const guardarGarantiaCaja = async ({ ordenId, garantia }) => {
-  const idx = finalizedOrders.value.findIndex(o => o.id === ordenId)
-  if (idx !== -1) { finalizedOrders.value[idx] = { ...finalizedOrders.value[idx], garantia } }
-  ordenGarantiaCaja.value = null
-  showToast('Certificado de garantía y checklist técnico guardados.')
-}
+const newMovement = ref({ title: '', category: 'VENTAS', type: 'income', amount: null })
 const openMovementModal = () => {
-  newMovement.value = { title: '', category: 'VENTAS', type: 'income', paymentMethod: 'EFECTIVO', amount: null, ordenRef: '' }
-  refOrderSearch.value = ''
+  newMovement.value = { title: '', category: 'VENTAS', type: 'income', amount: null }
   movementError.value = ''
   showMovementModal.value = true
 }
@@ -575,10 +513,8 @@ const addMovement = () => {
   if (!m.title.trim()) { movementError.value = 'Escribe el concepto del movimiento.'; return }
   if (!m.amount || m.amount <= 0) { movementError.value = 'El monto debe ser mayor a cero.'; return }
   const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-  const refSuffix = m.type !== 'expense' && m.ordenRef ? ` · ${m.ordenRef}` : ''
   financeTransactions.value.unshift({
-    paymentMethod: m.paymentMethod || 'EFECTIVO',
-    id: Date.now(), title: `${m.title.trim()}${refSuffix}`, category: (m.category || 'GENERAL').trim().toUpperCase(),
+    id: Date.now(), title: m.title.trim(), category: (m.category || 'GENERAL').trim().toUpperCase(),
     type: m.type, amount: m.amount, date: `Hoy, ${now}`, isNew: true
   })
   showMovementModal.value = false
@@ -629,16 +565,16 @@ const incomeAreaPath = computed(() => {
 /* =====================================================================
    FILTRO DE FECHAS DE LA GRÁFICA (rango / comparar dos fechas)
    ===================================================================== */
-const showSecond = ref(false)          // la 2ª gráfica (Egresos / Fecha B) arranca oculta
+const showSecond = ref(false)
 const filterOpen = ref(false)
-const filterStep = ref('menu')         // 'menu' | 'rango' | 'comparar'
+const filterStep = ref('menu')
 const dates = reactive({ a: '', b: '' })
-const pickerOpen = ref(null)        // 'a' | 'b' | null
-const pickStep = ref('year')        // 'year' | 'month' | 'day'
+const pickerOpen = ref(null)
+const pickStep = ref('year')
 const pYear = ref(null)
 const pMonth = ref(null)
 const filterError = ref('')
-const customMode = ref(null)           // null = periodos normales | { type, a, b }
+const customMode = ref(null)
 const compareMetric = ref('ingresos')
 
 const pad2 = (n) => String(n).padStart(2, '0')
@@ -699,7 +635,6 @@ const clearCustom = () => { customMode.value = null }
 const selectTimeframe = (t) => { customMode.value = null; activeTimeframe.value = t }
 watch(activeTimeframe, () => { customMode.value = null })
 
-// Datos de ejemplo determinísticos (la misma fecha siempre da el mismo valor)
 const hash01 = (str) => {
   let h = 2166136261
   for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) }
@@ -724,7 +659,6 @@ const daysBetween = (a, b) => {
 }
 const sum = (arr) => arr.reduce((x, y) => x + y, 0)
 
-// Serie numérica del filtro activo: { labels, first, second }
 const customSeries = computed(() => {
   const c = customMode.value
   if (!c) return null
@@ -765,7 +699,6 @@ const expenseAreaPath = computed(() => {
   return pts.length ? `${smoothPath(pts)} L ${pts[pts.length - 1].x.toFixed(1)} ${CHART_H} L ${pts[0].x.toFixed(1)} ${CHART_H} Z` : ''
 })
 
-// Rutas del SVG (viewBox 900x300) a partir de dos series numéricas
 const buildPaths = (first, second) => {
   const n = first.length
   const max = Math.max(...first, ...second, 1) * 1.1
@@ -775,7 +708,6 @@ const buildPaths = (first, second) => {
   return { incomeLine: smoothPath(a), incomeArea: area(a), expenseLine: smoothPath(b), expenseArea: area(b) }
 }
 
-// Lo que dibuja el gráfico: periodo normal o filtro de fechas
 const drawn = computed(() => {
   const cs = customSeries.value
   if (!cs) return { labels: currentChart.value.labels, incomeLine: incomeLinePath.value, incomeArea: incomeAreaPath.value, expenseLine: expenseLinePath.value, expenseArea: expenseAreaPath.value }
@@ -825,10 +757,10 @@ const customSummary = computed(() => {
 /* ---------- TRABAJADORES ---------- */
 const todayISO = () => new Date().toISOString().slice(0, 10)
 const workersData = ref([
-  { id: 1, name: 'Carlos Mendoza', role: 'Mecánico Líder', cedula: '1023456789', horas: 48, telefono: '3104567890', ingreso: '2022-03-14' },
-  { id: 2, name: 'Andrés Parra', role: 'Mecánico Especialista', cedula: '1098765432', horas: 48, telefono: '3209876541', ingreso: '2023-07-01' },
-  { id: 3, name: 'Mateo Rojas', role: 'Ayudante de Taller', cedula: '1034567812', horas: 40, telefono: '3156781234', ingreso: '2024-09-16' },
-  { id: 4, name: 'Sofía Gomez', role: 'Jefe de Bodega', cedula: '1012345678', horas: 48, telefono: '3123456789', ingreso: '2021-11-08' }
+  { id: 1, name: 'Carlos Mendoza', role: 'Mecánico Líder', cedula: '1023456789', horas: 48, telefono: '3104567890', ingreso: '2022-03-14', ordenesActivas: 0 },
+  { id: 2, name: 'Andrés Parra', role: 'Mecánico Especialista', cedula: '1098765432', horas: 48, telefono: '3209876541', ingreso: '2023-07-01', ordenesActivas: 0 },
+  { id: 3, name: 'Mateo Rojas', role: 'Ayudante de Taller', cedula: '1034567812', horas: 40, telefono: '3156781234', ingreso: '2024-09-16', ordenesActivas: 0 },
+  { id: 4, name: 'Sofía Gomez', role: 'Jefe de Bodega', cedula: '1012345678', horas: 48, telefono: '3123456789', ingreso: '2021-11-08', ordenesActivas: 0 }
 ])
 const filteredWorkers = computed(() => {
   if (!searchQuery.value) return workersData.value
@@ -837,16 +769,49 @@ const filteredWorkers = computed(() => {
 })
 const toggleMenu = (id) => { activeMenuId.value = activeMenuId.value === id ? null : id }
 
+const validarDatosTrabajador = ({ name, role, horas, telefono }) => {
+  const nombre = String(name || '').trim()
+  const cargo = String(role || '').trim()
+  const horasNum = Number(horas)
+  const telLimpio = String(telefono || '').replace(/[\s-]/g, '').trim()
+
+  if (!nombre || nombre.length < 3) return 'El nombre debe tener al menos 3 caracteres.'
+  if (!/^[A-Za-zÁÉÍÓÚáéíóúÑñüÜ\s'.-]+$/.test(nombre)) return 'El nombre solo puede contener letras y espacios.'
+  if (!cargo || cargo.length < 3) return 'El cargo debe tener al menos 3 caracteres.'
+  if (!Number.isInteger(horasNum) || horasNum < 1 || horasNum > 80) return 'Las horas semanales deben ser un número entero entre 1 y 80.'
+  if (!telLimpio || !/^[0-9]{7,15}$/.test(telLimpio)) return 'El teléfono debe contener entre 7 y 15 dígitos numéricos.'
+  return ''
+}
+
 const showConsultModal = ref(false)
 const selectedWorker = ref(null)
 const openConsultModal = (w) => { selectedWorker.value = w; showConsultModal.value = true; activeMenuId.value = null }
 
 const showEditModal = ref(false)
 const editForm = ref(null)
-const openEditModal = (w) => { editForm.value = { ...w }; showEditModal.value = true; activeMenuId.value = null }
+const editError = ref('')
+const openEditModal = (w) => {
+  editError.value = ''
+  editForm.value = { ...w }
+  showEditModal.value = true
+  activeMenuId.value = null
+}
 const saveChanges = () => {
+  if (!editForm.value) return
+  const err = validarDatosTrabajador(editForm.value)
+  if (err) { editError.value = err; return }
+
   const i = workersData.value.findIndex(w => w.id === editForm.value.id)
-  if (i !== -1) workersData.value[i] = { ...editForm.value }
+  if (i !== -1) {
+    workersData.value[i] = {
+      ...workersData.value[i],
+      ...editForm.value,
+      name: editForm.value.name.trim(),
+      role: editForm.value.role.trim(),
+      horas: Number(editForm.value.horas),
+      telefono: String(editForm.value.telefono || '').replace(/[\s-]/g, '').trim()
+    }
+  }
   showEditModal.value = false
   showToast('Trabajador modificado.')
 }
@@ -858,26 +823,54 @@ const hireForm = ref(defaultHire())
 const openHireModal = () => { hireForm.value = defaultHire(); hireError.value = ''; showHireModal.value = true; activeMenuId.value = null }
 const processHire = () => {
   const f = hireForm.value
-  if (!f.name.trim() || !String(f.cedula).trim()) { hireError.value = 'Ingresa el nombre y la cédula.'; return }
-  if (workersData.value.some(w => w.cedula === String(f.cedula).trim())) { hireError.value = 'Ya existe un trabajador con esa cédula.'; return }
-  workersData.value.push({ id: Date.now(), name: f.name.trim(), role: f.role, cedula: String(f.cedula).trim(), horas: f.horas || 48, telefono: f.telefono, ingreso: todayISO() })
+  const cedulaLimpia = String(f.cedula || '').trim()
+  const err = validarDatosTrabajador(f)
+  if (err) { hireError.value = err; return }
+  if (!cedulaLimpia || !/^[0-9]{6,15}$/.test(cedulaLimpia)) { hireError.value = 'La cédula debe contener entre 6 y 15 dígitos numéricos.'; return }
+  if (workersData.value.some(w => String(w.cedula).trim() === cedulaLimpia)) { hireError.value = 'Ya existe un trabajador con esa cédula.'; return }
+
+  workersData.value.push({
+    id: Date.now(),
+    name: f.name.trim(),
+    role: f.role,
+    cedula: cedulaLimpia,
+    horas: Number(f.horas),
+    telefono: String(f.telefono || '').replace(/[\s-]/g, '').trim(),
+    ingreso: todayISO(),
+    ordenesActivas: 0
+  })
   showHireModal.value = false
   showToast('Contratación registrada.')
 }
 
 const showFireModal = ref(false)
 const fireWorkerId = ref(null)
+const fireReason = ref('')
+const fireError = ref('')
 const fireWorker = computed(() => workersData.value.find(w => w.id === fireWorkerId.value) || null)
 const openFireModal = (w = null) => {
   fireWorkerId.value = w ? w.id : (workersData.value[0] ? workersData.value[0].id : null)
+  fireReason.value = ''
+  fireError.value = ''
   showFireModal.value = true
   activeMenuId.value = null
 }
 const processFire = () => {
   if (!fireWorker.value) return
+  if (Number(fireWorker.value.ordenesActivas || 0) > 0) {
+    fireError.value = 'No se puede desvincular un trabajador con órdenes activas asignadas.'
+    return
+  }
+  const motivo = String(fireReason.value || '').trim()
+  if (!motivo || motivo.length < 5) {
+    fireError.value = 'Ingresa un motivo de desvinculación de al menos 5 caracteres.'
+    return
+  }
   const name = fireWorker.value.name
   workersData.value = workersData.value.filter(w => w.id !== fireWorkerId.value)
   showFireModal.value = false
+  fireReason.value = ''
+  fireError.value = ''
   showToast(`${name} fue desvinculado.`)
 }
 </script>
@@ -979,7 +972,6 @@ const processFire = () => {
 .dot-cmp { background: #3498DB; }
 .text-cmp { color: #3498DB; }
 .line-expense.cmp { stroke: #3498DB; }
-/* La 2ª gráfica entra "encima" de la primera */
 
 .display-section { display: flex; flex-direction: column; gap: 20px; }
 .controls-right-group { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
@@ -1047,3 +1039,4 @@ const processFire = () => {
 .warning-text { font-size: 13px; color: var(--text-secondary); margin: 0; line-height: 1.4; }
 .toast { position: fixed; bottom: 24px; right: 24px; background: var(--bg-card); color: var(--text-primary); border: 1px solid #E67E22; border-left-width: 4px; border-radius: 10px; padding: 12px 16px; font-size: 13px; font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,0.3); z-index: 200; }
 </style>
+```[cite: 4, 5, 6]

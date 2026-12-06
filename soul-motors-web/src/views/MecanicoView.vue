@@ -4,7 +4,7 @@
     :navItems="navItems"
     :activeKey="activeTab"
     title="Panel de Taller y Mecánica"
-    subtitle="Tus órdenes, repuestos solicitados y trabajos realizados"
+    subtitle=""
     @navigate="activeTab = $event"
     @toggle-theme="$emit('toggle-theme')"
     @logout="$emit('change-view', 'login')"
@@ -27,7 +27,7 @@
                     <option value="DIAGNÓSTICO">En diagnóstico</option>
                     <option value="PENDIENTE">Pendientes</option>
                     <option value="EN_PROCESO">En proceso</option>
-                    <option value="FINALIZADA">Terminadas (finalizadas)</option>
+                    <option value="FINALIZADA">Terminadas </option>
                     <option value="ENTREGADA">Entregadas</option>
                   </select>
                 </div>
@@ -69,8 +69,8 @@
                 <div class="mm-field">
                   <label>Urgencia</label>
                   <select v-model="urgFilter" class="mm-select">
-                    <option value="all">Todas las urgencias</option>
-                    <option value="Alta">Urgentes</option>
+                    <option value="all">Todo</option>
+                    <option value="Alta">Urgente</option>
                     <option value="Media">Urgencia media</option>
                     <option value="Baja">Urgencia baja</option>
                   </select>
@@ -281,27 +281,100 @@
     </BigModal>
 
     <!-- AÑADIR REPARACIÓN -->
-    <div v-if="showRepairModal" class="modal-overlay" @click.self="showRepairModal = false">
+    <div v-if="showRepairModal" class="modal-overlay" @click.self="cerrarModalReparacion">
       <div class="modal-card">
-        <div class="modal-header"><h3>Añadir reparación</h3><button class="close-btn" aria-label="Cerrar" @click="showRepairModal = false"><X :size="18" /></button></div>
+        <div class="modal-header">
+          <h3>Añadir reparación</h3>
+          <button class="close-btn" aria-label="Cerrar" @click="cerrarModalReparacion">
+            <X :size="18" />
+          </button>
+        </div>
         <div class="modal-body">
           <div class="form-row">
-            <div class="form-group grow"><label>Placa</label><input v-model="repairForm.placa" type="text" placeholder="Ej: ABC-123" class="form-input" /></div>
-            <div class="form-group grow"><label>Moto</label><input v-model="repairForm.moto" type="text" placeholder="Ej: Yamaha FZ 25" class="form-input" /></div>
+            <div class="form-group grow">
+              <label>Placa *</label>
+              <input
+                v-model="repairForm.placa"
+                type="text"
+                maxlength="7"
+                placeholder="Ej: ABC-123"
+                class="form-input"
+                @input="sanitizarPlacaReparacion"
+              />
+            </div>
+            <div class="form-group grow">
+              <label>Moto *</label>
+              <input
+                v-model="repairForm.moto"
+                type="text"
+                maxlength="45"
+                placeholder="Ej: Yamaha FZ 25"
+                class="form-input"
+              />
+            </div>
           </div>
-          <div class="form-group"><label>Cliente (opcional)</label><input v-model="repairForm.cliente" type="text" placeholder="Nombre del cliente" class="form-input" /></div>
-          <div class="form-group"><label>Servicio o falla reportada</label><input v-model="repairForm.servicio" type="text" placeholder="Ej: Ruido metálico en el motor" class="form-input" /></div>
+
+          <div class="form-group">
+            <label>Cliente (opcional)</label>
+            <input
+              v-model="repairForm.cliente"
+              type="text"
+              maxlength="60"
+              placeholder="Nombre del cliente"
+              class="form-input"
+              @input="sanitizarClienteReparacion"
+            />
+          </div>
+
+          <div class="form-group">
+            <label>Servicio o falla reportada *</label>
+            <input
+              v-model="repairForm.servicio"
+              type="text"
+              maxlength="120"
+              placeholder="Ej: Ruido metálico en el motor"
+              class="form-input"
+            />
+          </div>
+
           <div class="form-row">
-            <div class="form-group grow"><label>Prioridad</label><select v-model="repairForm.prioridad" class="form-input"><option>Alta</option><option>Media</option><option>Baja</option></select></div>
-            <div class="form-group grow"><label>Kilometraje</label><input v-model.number="repairForm.km" type="number" min="0" placeholder="Ej: 12500" class="form-input" /></div>
+            <div class="form-group grow">
+              <label>Prioridad</label>
+              <select v-model="repairForm.prioridad" class="form-input">
+                <option>Alta</option>
+                <option>Media</option>
+                <option>Baja</option>
+              </select>
+            </div>
+            <div class="form-group grow">
+              <label>Kilometraje *</label>
+              <input
+                v-model="repairForm.km"
+                type="text"
+                inputmode="numeric"
+                maxlength="7"
+                placeholder="Ej: 12500"
+                class="form-input"
+                @input="sanitizarKmReparacion"
+              />
+            </div>
           </div>
+
           <div class="form-group">
             <label>Tiempo real</label>
-            <div class="real-time-field"><Timer :size="14" /><span>0 min · se mide con el cronómetro</span></div>
+            <div class="real-time-field">
+              <Timer :size="14" />
+              <span>0 min · se mide con el cronómetro</span>
+            </div>
           </div>
-          <label class="check-item"><input v-model="repairForm.startTimer" type="checkbox" /><span>Iniciar el cronómetro al registrar</span></label>
-          <p v-if="repairError" class="form-error">{{ repairError }}</p>
-          <button class="btn-save" @click="saveRepair">Registrar reparación</button>
+
+          <label class="check-item">
+            <input v-model="repairForm.startTimer" type="checkbox" />
+            <span>Iniciar el cronómetro al registrar</span>
+          </label>
+
+          <p v-if="repairError" class="form-error" role="alert">{{ repairError }}</p>
+          <button type="button" class="btn-save" @click="saveRepair">Registrar reparación</button>
           <p class="hint-text">La orden queda a tu nombre en estado Diagnóstico.</p>
         </div>
       </div>
@@ -345,10 +418,9 @@
 </template>
 
 <script setup>
-
 import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import {
-  LayoutDashboard, Users,ClipboardList, Package, History, Wrench, Timer, PackageSearch, PackagePlus, Search, List, LayoutGrid,
+  ClipboardList, Package, History, Wrench, Timer, PackageSearch, PackagePlus, Search, List, LayoutGrid,
   PlusCircle, Plus, X, Play, Pause, CheckSquare, ShieldCheck, Check, Clock
 } from 'lucide-vue-next'
 import AppShell from '../components/AppShell.vue'
@@ -514,22 +586,117 @@ const advanceOrder = (o) => {
 /* ---------- Añadir reparación ---------- */
 const showRepairModal = ref(false)
 const repairError = ref('')
-const defaultRepair = () => ({ placa: '', moto: '', cliente: '', servicio: '', prioridad: 'Media', km: null, startTimer: false })
+const defaultRepair = () => ({ placa: '', moto: '', cliente: '', servicio: '', prioridad: 'Media', km: '', startTimer: false })
 const repairForm = ref(defaultRepair())
 const openRepairModal = () => { repairForm.value = defaultRepair(); repairError.value = ''; showRepairModal.value = true }
+
+const cerrarModalReparacion = () => {
+  showRepairModal.value = false
+  repairError.value = ''
+}
+
+const sanitizarPlacaReparacion = () => {
+  let limpio = (repairForm.value.placa || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 6)
+
+  if (limpio.length > 3) {
+    limpio = `${limpio.slice(0, 3)}-${limpio.slice(3)}`
+  }
+  repairForm.value.placa = limpio
+}
+
+const sanitizarClienteReparacion = () => {
+  repairForm.value.cliente = (repairForm.value.cliente || '')
+    .replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]/g, '')
+    .replace(/\s{2,}/g, ' ')
+}
+
+const sanitizarKmReparacion = () => {
+  repairForm.value.km = String(repairForm.value.km ?? '')
+    .replace(/\D/g, '')
+    .slice(0, 7)
+}
+
+const validarFormularioReparacion = () => {
+  repairError.value = ''
+
+  const placa = (repairForm.value.placa || '').trim().toUpperCase()
+  const moto = (repairForm.value.moto || '').trim()
+  const cliente = (repairForm.value.cliente || '').trim()
+  const servicio = (repairForm.value.servicio || '').trim()
+  const kmRaw = String(repairForm.value.km ?? '').trim()
+  const kmNum = Number(kmRaw)
+
+  if (!placa) {
+    repairError.value = 'La placa es obligatoria.'
+    return false
+  }
+  if (!/^[A-Z]{3}-(\d{3}|\d{2}[A-Z])$/.test(placa)) {
+    repairError.value = 'Ingresa una placa válida (ej: ABC-123 o ABC-12D).'
+    return false
+  }
+
+  if (!moto || moto.length < 3) {
+    repairError.value = 'Ingresa la marca y modelo de la moto (mínimo 3 caracteres).'
+    return false
+  }
+
+  if (cliente && !/^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]{3,60}$/.test(cliente)) {
+    repairError.value = 'El nombre del cliente solo debe contener letras (mínimo 3 caracteres).'
+    return false
+  }
+
+  if (!servicio || servicio.length < 6) {
+    repairError.value = 'Describe el servicio o falla reportada (mínimo 6 caracteres).'
+    return false
+  }
+
+  if (!kmRaw || !/^\d+$/.test(kmRaw)) {
+    repairError.value = 'El kilometraje es obligatorio y debe ser un número válido.'
+    return false
+  }
+  if (kmNum <= 0 || kmNum > 500000) {
+    repairError.value = 'El kilometraje debe estar entre 1 y 500,000 km.'
+    return false
+  }
+
+  repairForm.value.placa = placa
+  repairForm.value.moto = moto
+  repairForm.value.cliente = cliente
+  repairForm.value.servicio = servicio
+  repairForm.value.km = kmNum
+  return true
+}
+
 const saveRepair = () => {
+  if (!validarFormularioReparacion()) return
+
   const f = repairForm.value
-  if (!f.placa.trim() || !f.moto.trim()) { repairError.value = 'Ingresa la placa y la moto.'; return }
-  if (!f.servicio.trim()) { repairError.value = 'Describe el servicio o la falla reportada.'; return }
   const maxNum = orders.value.reduce((a, o) => Math.max(a, parseInt(o.code.replace(/\D/g, ''), 10) || 0), 0)
   const order = {
-    id: Date.now(), code: `#OT-${maxNum + 1}`, mechanicId: currentMechanic.value.id, moto: f.moto.trim(), placa: f.placa.trim().toUpperCase(),
-    cliente: f.cliente.trim(), servicio: f.servicio.trim(), prioridad: f.prioridad, km: f.km === null || f.km === '' ? null : Number(f.km),
-    estado: 'DIAGNÓSTICO', realSec: 0, startedAt: null, checklist: emptyChecklist(), notas: '', fecha: 'Hoy', piezas: []
+    id: Date.now(),
+    code: `#OT-${maxNum + 1}`,
+    mechanicId: currentMechanic.value.id,
+    moto: f.moto.trim(),
+    placa: f.placa.trim().toUpperCase(),
+    cliente: f.cliente.trim(),
+    servicio: f.servicio.trim(),
+    prioridad: f.prioridad,
+    km: Number(f.km),
+    estado: 'DIAGNÓSTICO',
+    realSec: 0,
+    startedAt: null,
+    checklist: emptyChecklist(),
+    notas: '',
+    fecha: 'Hoy',
+    piezas: []
   }
   orders.value.push(order)
   if (f.startTimer) toggleTimer(orders.value.find(o => o.id === order.id))
   showRepairModal.value = false
+  repairError.value = ''
   activeTab.value = 'ordenes'
   showToast('Reparación registrada a tu nombre.')
 }
