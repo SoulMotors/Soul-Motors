@@ -11,7 +11,6 @@
   >
     <section class="card display-section">
       <!-- Encabezado y Barra de Herramientas alineados correctamente -->
-      <div class="card-header-flex">
         <div class="header-titles-group">
           <h3>Nómina y Equipo Activo</h3>
           <p>Listado de colaboradores registrados con opciones de consulta y modificación</p>
@@ -43,11 +42,7 @@
     <input v-model="searchQuery" type="text" placeholder="Buscar trabajador..." class="search-input" />
   </div>
 </div>
-          <div class="search-box-wrapper">
-            <Search :size="16" class="search-icon-input" />
-            <input v-model="searchQuery" type="text" placeholder="Buscar trabajador..." class="search-input" />
-          </div>
-        </div>
+          
       
 
       <!-- Métricas secundarias opcionales si ya creaste el componente -->

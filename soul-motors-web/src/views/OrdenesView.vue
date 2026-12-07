@@ -4,7 +4,6 @@
     :navItems="navItems"
     activeKey="ordenes"
     title="Gestión de Órdenes de Servicio"
-    subtitle="Asignación de mecánicos por carga, control técnico de garantía, repuestos y liquidación total"
     @navigate="handleNavigate"
     @toggle-theme="$emit('toggle-theme')"
     @logout="handleLogout"
@@ -24,12 +23,12 @@
 
           <select v-model="filtroEstado" class="filter-select">
   <option value="">Todos los estados</option>
-  <option value="DIAGNOSTICO">Diagnostico</option>
-  <option value="PENDIENTE">Pendiente</option>
-  <option value="EN_PROCESO">En proceso</option>
-  <option value="FINALIZADA">Finalizada</option>
-  <option value="ENTREGADA">Entregada</option>
-  <option value="CANCELADA">Cancelada</option>
+  <option value="Diagnostico">Diagnostico</option>
+  <option value="Pendiente">Pendiente</option>
+  <option value="En proceso">En proceso</option>
+  <option value="Finalizada">Finalizada</option>
+  <option value="Entregada">Entregada</option>
+  <option value="Cancelada">Cancelada</option>
 </select>
         </div>
       </div>
@@ -45,7 +44,7 @@
               <th>N° Orden</th>
               <th>Cliente y Vehículo</th>
               <th>Servicio, Garantía y Total</th>
-              <th>Mecánico Asignado (Carga)</th>
+              <th>Mecánico Asignado </th>
               <th>Estado</th>
               <th style="text-align: right;">Gestión Técnica</th>
             </tr>
@@ -554,18 +553,29 @@ const guardarManoObra = async () => {
 }
 
 const actualizarGarantia = async ({ ordenId, garantia }) => {
-  const resultado = await ordenesService.actualizarGarantiaOrden(ordenId, garantia, garantia.certificada)
-  const target = ordenes.value.find(o => o.id === ordenId)
-  if (target) {
-    target.garantia = resultado.garantia
-    if (resultado.nuevoEstado) {
-      target.estado = resultado.nuevoEstado
+  mensajeFeedback.value = ''
+  try {
+    if (!ordenId || !garantia?.certificada) {
+      throw new Error('Excepción: La garantía debe estar certificada antes de guardarse.')
     }
-    target.totalOrden = calcularTotalOrden(target)
+    const resultado = await ordenesService.actualizarGarantiaOrden(ordenId, garantia, garantia.certificada)
+    const target = ordenes.value.find(o => o.id === ordenId)
+    if (target) {
+      target.garantia = resultado.garantia
+      if (resultado.nuevoEstado) {
+        target.estado = resultado.nuevoEstado
+      }
+      target.totalOrden = calcularTotalOrden(target)
+    }
+    ordenGarantia.value = null
+    tipoFeedback.value = 'ok'
+    const codigoCert = resultado.garantia?.certificado?.codigo || `CERT-${ordenId}`
+    mensajeFeedback.value = `Certificado de garantía ${codigoCert} emitido para la orden ${ordenId}.`
+  } catch (err) {
+    tipoFeedback.value = 'error'
+    mensajeFeedback.value = err?.message || 'Excepción al guardar el certificado de garantía.'
   }
-  ordenGarantia.value = null
 }
-
 const actualizarPiezas = async ({ ordenId, solicitudes, totalOrden }) => {
   const target = ordenes.value.find(o => o.id === ordenId)
   if (target) {
