@@ -77,6 +77,7 @@ import {
   LayoutDashboard
 } from 'lucide-vue-next'
 import BrandLogo from './BrandLogo.vue'
+import { normalizarRol, obtenerRolActual } from '../utils/authRol'
 
 const props = defineProps({
   isDarkMode: Boolean,
@@ -100,10 +101,16 @@ const defaultNavItems = [
 ]
 
 const resolvedNavItems = computed(() => {
-  if (Array.isArray(props.navItems) && props.navItems.length) {
-    return props.navItems.filter((item) => item && item.key)
+  const rol = normalizarRol(obtenerRolActual())
+  const baseItems =
+    Array.isArray(props.navItems) && props.navItems.length
+      ? props.navItems.filter((item) => item && item.key)
+      : defaultNavItems
+
+  if (rol === 'VENDEDOR') {
+    return baseItems.filter((item) => item.key !== 'ordenes')
   }
-  return defaultNavItems
+  return baseItems
 })
 const routesByKey = {
   ordenes: '/ordenes',
