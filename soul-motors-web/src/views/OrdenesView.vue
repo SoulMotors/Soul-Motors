@@ -5,9 +5,9 @@
     activeKey="ordenes"
     title="Gestión de Órdenes de Servicio"
     subtitle="Asignación de mecánicos por carga, control técnico de garantía, repuestos y liquidación total"
-    @navigate="$emit('change-view', $event)"
+    @navigate="handleNavigate"
     @toggle-theme="$emit('toggle-theme')"
-    @logout="$emit('change-view', 'login')"
+    @logout="handleLogout"
   >
     <section class="card">
       <div class="toolbar">
@@ -23,14 +23,14 @@
           </div>
 
           <select v-model="filtroEstado" class="filter-select">
-            <option value="">Todos los estados</option>
-            <option value="DIAGNOSTICO">DIAGNOSTICO</option>
-            <option value="PENDIENTE">PENDIENTE</option>
-            <option value="EN_PROCESO">EN_PROCESO</option>
-            <option value="FINALIZADA">FINALIZADA</option>
-            <option value="ENTREGADA">ENTREGADA</option>
-            <option value="CANCELADA">CANCELADA</option>
-          </select>
+  <option value="">Todos los estados</option>
+  <option value="DIAGNOSTICO">Diagnostico</option>
+  <option value="PENDIENTE">Pendiente</option>
+  <option value="EN_PROCESO">En proceso</option>
+  <option value="FINALIZADA">Finalizada</option>
+  <option value="ENTREGADA">Entregada</option>
+  <option value="CANCELADA">Cancelada</option>
+</select>
         </div>
       </div>
 
@@ -81,7 +81,6 @@
                 </div>
               </td>
 
-              <!-- Desplegable interactivo con barra de carga de mecánicos -->
               <td class="mech-cell">
                 <div class="mech-dropdown">
                   <button
@@ -175,7 +174,6 @@
       </div>
     </section>
 
-    <!-- Sección S2-T08: Mano de Obra, Cobertura de Garantía y Total en la orden -->
     <section v-if="ordenLiquidacionActiva && !esMecanico" class="card liquidation-card">
       <div class="liq-header">
         <div>
@@ -189,7 +187,6 @@
       </div>
 
       <div class="liq-grid">
-        <!-- Bloque 1: Mano de Obra -->
         <div class="liq-box">
           <div class="liq-box-head">
             <Wrench :size="16" class="ico-amber" />
@@ -228,7 +225,6 @@
           </div>
         </div>
 
-        <!-- Bloque 2: Cobertura de Garantía -->
         <div class="liq-box">
           <div class="liq-box-head">
             <ShieldCheck :size="16" class="ico-blue" />
@@ -261,7 +257,6 @@
           </div>
         </div>
 
-        <!-- Bloque 3: Total de la Orden -->
         <div class="liq-box total-box">
           <div class="liq-box-head">
             <Calculator :size="16" class="ico-green" />
@@ -338,10 +333,20 @@
 
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import {
-  LayoutDashboard, Package, Users, ClipboardList,
-  Search, ChevronDown, ShieldCheck, Wrench, ClipboardCheck, Cog, Calculator
+  DollarSign,
+  LayoutDashboard,
+  Package,
+  Users,
+  ClipboardList,
+  Search,
+  ChevronDown,
+  ShieldCheck,
+  Wrench,
+  ClipboardCheck,
+  Cog,
+  Calculator
 } from 'lucide-vue-next'
 import AppShell from '../components/AppShell.vue'
 import GarantiaChecklistModal from '../components/GarantiaChecklistModal.vue'
@@ -350,27 +355,57 @@ import { ordenesService, calcularTotalOrden } from '../services/ordenesService'
 import { obtenerRolActual } from '../utils/authRol'
 
 defineProps({ isDarkMode: Boolean })
-defineEmits(['change-view', 'toggle-theme'])
+const emit = defineEmits(['change-view', 'toggle-theme'])
 
 const route = useRoute()
+const router = useRouter()
 const rolActual = ref(obtenerRolActual())
 const refrescarRol = () => {
   rolActual.value = obtenerRolActual()
 }
 watch(() => route.fullPath, refrescarRol, { immediate: true })
-const esAdmin = computed(() => rolActual.value === 'ADMINISTRADOR')
 const esMecanico = computed(() => rolActual.value === 'MECANICO')
-
-const navItems = computed(() => [
-  { key: 'ordenes', label: 'Órdenes', icon: ClipboardList },
-  esAdmin.value
-    ? { key: 'admin', label: 'Finanzas', icon: LayoutDashboard }
-    : { key: 'gerente', label: 'Gerencia', icon: LayoutDashboard },
-  { key: 'inventario', label: 'Inventario', icon: Package },
-  { key: 'trabajadores', label: 'Trabajadores', icon: Users }
-])
-
 const esAdministrador = computed(() => rolActual.value === 'ADMINISTRADOR')
+
+const navItems = [
+  { key: 'ordenes', label: 'Órdenes', icon: ClipboardList },
+  { key: 'finanzas', label: 'Finanzas', icon: DollarSign },
+  { key: 'inventario', label: 'Inventario', icon: Package },
+  { key: 'trabajadores', label: 'Trabajadores', icon: Users },
+  { key: 'auditoria', label: 'Auditoría', icon: LayoutDashboard },
+  { key: 'dashboard-bi', label: 'Dashboard BI', icon: LayoutDashboard },
+  { key: 'proveedores', label: 'Proveedores', icon: Package }
+]
+
+const handleNavigate = (key) => {
+  dropdownAbierto.value = null
+
+  const routesMap = {
+    ordenes: '/ordenes',
+    finanzas: '/gerente',
+    inventario: '/inventario',
+    trabajadores: '/trabajadores',
+    auditoria: '/auditoria',
+    'dashboard-bi': '/dashboard-bi',
+    proveedores: '/proveedores'
+  }
+
+  const target = routesMap[key]
+  if (target && router.currentRoute.value.path !== target) {
+    router.push(target).catch(() => {})
+    return
+  }
+
+  emit('change-view', key)
+}
+
+const handleLogout = () => {
+  dropdownAbierto.value = null
+  if (router.currentRoute.value.path !== '/login') {
+    router.push('/login').catch(() => {})
+  }
+  emit('change-view', 'login')
+}
 
 const ordenes = ref([])
 const mecanicos = ref([])
@@ -589,7 +624,12 @@ const formatCOP = (valor) =>
 
 const slugEstado = (estado) => (estado || '').toLowerCase().replace(/[\s_]+/g, '-')
 </script>
+
 <style scoped>
+.filter-select,
+.filter-select option {
+  text-transform: lowercase;
+}
 .card { background-color: var(--bg-card); border: 1px solid var(--border-color); border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 20px; }
 .toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
 .toolbar-left { display: flex; align-items: center; gap: 10px; }
@@ -619,7 +659,6 @@ const slugEstado = (estado) => (estado || '').toLowerCase().replace(/[\s_]+/g, '
 .mini-tag.certified { background: rgba(46, 204, 113, 0.14); color: #2ECC71; }
 .mini-tag.total-pill { background: rgba(230, 126, 34, 0.14); color: #E67E22; font-weight: 700; }
 
-/* Selector desplegable de mecánicos con barra de carga */
 .mech-cell { position: relative; min-width: 220px; }
 .mech-dropdown { position: relative; }
 .mech-trigger { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 10px; padding: 8px 10px; color: var(--text-primary); cursor: pointer; text-align: left; }
@@ -653,7 +692,6 @@ const slugEstado = (estado) => (estado || '').toLowerCase().replace(/[\s_]+/g, '
 .action-btn:disabled { opacity: 0.45; cursor: default; }
 .action-btn.orange { background: rgba(230, 126, 34, 0.14); border-color: rgba(230, 126, 34, 0.4); color: #E67E22; font-weight: 600; }
 
-/* Sección Mano de Obra, Cobertura de Garantía y Total */
 .liquidation-card { gap: 18px; }
 .liq-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
 .section-tag { font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: #E67E22; font-weight: 700; }
