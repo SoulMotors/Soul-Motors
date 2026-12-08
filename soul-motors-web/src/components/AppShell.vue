@@ -228,6 +228,10 @@ onUnmounted(() => clearInterval(timer))
   color: #E67E22;
 }
 
+.nav-item svg {
+  flex-shrink: 0;
+}
+
 .sidebar-footer {
   padding: 0 12px;
   flex-shrink: 0;

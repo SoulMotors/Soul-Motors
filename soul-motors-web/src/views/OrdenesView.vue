@@ -662,7 +662,7 @@ const slugEstado = (estado) => (estado || '').toLowerCase().replace(/[\s_]+/g, '
 .order-id { color: #E67E22; font-size: 13px; display: block; }
 .sub-text { display: block; font-size: 11px; color: var(--text-secondary); margin-top: 2px; }
 .warranty-ref { display: inline-block; margin-top: 4px; font-size: 10px; font-weight: 600; color: #3498DB; }
-.plate { font-weight: 700; color: var(--text-primary); }
+.plate { white-space: nowrap; font-weight: 700; color: var(--text-primary); }
 .service-text { display: block; font-size: 13px; margin-bottom: 6px; }
 .mini-tags { display: flex; gap: 6px; flex-wrap: wrap; }
 .mini-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 2px 8px; border-radius: 6px; background: var(--input-bg); color: var(--text-secondary); }

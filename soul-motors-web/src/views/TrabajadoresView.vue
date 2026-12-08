@@ -208,13 +208,28 @@
 </template>
 
 <script setup>
-
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import {
-  LayoutDashboard, Package, Users, ClipboardList, Search, Settings, Eye, Edit3, UserPlus, UserMinus, X
+  LayoutDashboard,
+  Package,
+  Users,
+  ClipboardList,
+  Search,
+  Settings,
+  Eye,
+  Edit3,
+  UserPlus,
+  UserMinus,
+  X
 } from 'lucide-vue-next'
 import AppShell from '../components/AppShell.vue'
 import WorkersMetrics from '../components/WorkersMetrics.vue'
+import {
+  listarTrabajadores,
+  contratarTrabajador,
+  actualizarTrabajador,
+  desvincularTrabajador
+} from '../services/trabajadoresService'
 import { obtenerRolActual } from '../utils/authRol'
 
 defineProps({ isDarkMode: Boolean })
@@ -233,12 +248,12 @@ const navItems = computed(() => {
   ]
 
   if (esAdminTrabajadores.value || esGerenteTrabajadores.value) {
-  base.push(
-    { key: 'auditoria', label: 'Auditoría', icon: LayoutDashboard },
-    { key: 'dashboard-bi', label: 'Dashboard BI', icon: LayoutDashboard },
-    { key: 'proveedores', label: 'Proveedores', icon: Package }
-  )
-}
+    base.push(
+      { key: 'auditoria', label: 'Auditoría', icon: LayoutDashboard },
+      { key: 'dashboard-bi', label: 'Dashboard BI', icon: LayoutDashboard },
+      { key: 'proveedores', label: 'Proveedores', icon: Package }
+    )
+  }
 
   return base
 })
@@ -256,7 +271,9 @@ const fireError = ref('')
 const selectedWorker = ref(null)
 const editForm = ref(null)
 const editError = ref('')
-
+const cargandoTrabajadores = ref(false)
+const errorTrabajadores = ref('')
+const feedbackTrabajadores = ref('')
 
 const defaultHire = () => ({
   name: '',
@@ -267,34 +284,61 @@ const defaultHire = () => ({
 })
 
 const hireForm = ref(defaultHire())
-// Control de existencia del componente de métricas para evitar errores si no está creado
 const hasWorkersMetrics = ref(false)
 
-const closeMenus = () => { activeMenuId.value = null }
-onMounted(() => document.addEventListener('click', closeMenus))
-onUnmounted(() => document.removeEventListener('click', closeMenus))
+const workersData = ref([])
 
-const fmtDate = (iso) => (iso ? new Date(iso + 'T00:00:00').toLocaleDateString('es-CO', { day: '2-digit', month: 'short', year: 'numeric' }) : '—')
+const cargarTrabajadores = async () => {
+  cargandoTrabajadores.value = true
+  errorTrabajadores.value = ''
+  try {
+    const lista = await listarTrabajadores()
+    workersData.value = lista.filter((w) => w.activo !== false)
+  } catch (err) {
+    workersData.value = []
+    errorTrabajadores.value = err?.message || 'No se pudo consultar la nómina.'
+  } finally {
+    cargandoTrabajadores.value = false
+  }
+}
+const closeMenus = () => {
+  activeMenuId.value = null
+}
+
+onMounted(() => {
+  document.addEventListener('click', closeMenus)
+  cargarTrabajadores()
+})
+
+onUnmounted(() => {
+  document.removeEventListener('click', closeMenus)
+})
+
+const fmtDate = (iso) =>
+  iso
+    ? new Date(String(iso).slice(0, 10) + 'T00:00:00').toLocaleDateString('es-CO', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric'
+      })
+    : '—'
+
 const todayISO = () => new Date().toISOString().slice(0, 10)
-
-const workersData = ref([
-  { id: 1, name: 'Carlos Mendoza', role: 'Mecánico Líder', cedula: '1023456789', horas: 48, telefono: '3104567890', ingreso: '2022-03-14', ordenesActivas: 0 },
-  { id: 2, name: 'Andrés Parra', role: 'Mecánico Especialista', cedula: '1098765432', horas: 48, telefono: '3209876541', ingreso: '2023-07-01', ordenesActivas: 0 },
-  { id: 3, name: 'Mateo Rojas', role: 'Ayudante de Taller', cedula: '1034567812', horas: 40, telefono: '3156781234', ingreso: '2024-09-16', ordenesActivas: 0 },
-  { id: 4, name: 'Sofía Gomez', role: 'Jefe de Bodega', cedula: '1012345678', horas: 48, telefono: '3123456789', ingreso: '2021-11-08', ordenesActivas: 0 }
-])
 
 const filteredWorkers = computed(() => {
   if (!searchQuery.value) return workersData.value
   const q = searchQuery.value.toLowerCase()
-  return workersData.value.filter(w =>
-    w.name.toLowerCase().includes(q) ||
-    w.role.toLowerCase().includes(q) ||
-    w.cedula.includes(q)
+  return workersData.value.filter(
+    (w) =>
+      String(w.name || '').toLowerCase().includes(q) ||
+      String(w.role || '').toLowerCase().includes(q) ||
+      String(w.cedula || '').includes(q)
   )
 })
 
-const fireWorker = computed(() => workersData.value.find(w => w.id === fireWorkerId.value) || null)
+const fireWorker = computed(
+  () => workersData.value.find((w) => w.id === fireWorkerId.value) || null
+)
 
 const validarDatosTrabajador = ({ name, role, horas, telefono }) => {
   const nombre = String(name || '').trim()
@@ -302,15 +346,27 @@ const validarDatosTrabajador = ({ name, role, horas, telefono }) => {
   const horasNum = Number(horas)
   const telLimpio = String(telefono || '').replace(/[\s-]/g, '').trim()
 
-  if (!nombre || nombre.length < 3) return 'El nombre completo debe tener al menos 3 caracteres.'
-  if (!/^[A-Za-zÁÉÍÓÚáéíóúÑñüÜ\s'.-]+$/.test(nombre)) return 'El nombre solo puede contener letras y espacios.'
-  if (!cargo || cargo.length < 3) return 'Debes indicar un cargo o rol válido.'
-  if (!Number.isInteger(horasNum) || horasNum < 1 || horasNum > 80) return 'Las horas semanales deben ser un número entero entre 1 y 80.'
-  if (!telLimpio || !/^[0-9]{7,15}$/.test(telLimpio)) return 'El teléfono debe tener entre 7 y 15 dígitos numéricos.'
+  if (!nombre || nombre.length < 3) {
+    return 'El nombre completo debe tener al menos 3 caracteres.'
+  }
+  if (!/^[A-Za-zÁÉÍÓÚáéíóúÑñüÜ\s'.-]+$/.test(nombre)) {
+    return 'El nombre solo puede contener letras y espacios.'
+  }
+  if (!cargo || cargo.length < 3) {
+    return 'Debes indicar un cargo o rol válido.'
+  }
+  if (!Number.isInteger(horasNum) || horasNum < 1 || horasNum > 80) {
+    return 'Las horas semanales deben ser un número entero entre 1 y 80.'
+  }
+  if (!telLimpio || !/^[0-9]{7,15}$/.test(telLimpio)) {
+    return 'El teléfono debe tener entre 7 y 15 dígitos numéricos.'
+  }
   return ''
 }
 
-const toggleMenu = (id) => { activeMenuId.value = activeMenuId.value === id ? null : id }
+const toggleMenu = (id) => {
+  activeMenuId.value = activeMenuId.value === id ? null : id
+}
 
 const openConsultModal = (worker) => {
   selectedWorker.value = worker
@@ -325,7 +381,7 @@ const openEditModal = (worker) => {
   activeMenuId.value = null
 }
 
-const saveChanges = () => {
+const saveChanges = async () => {
   if (!editForm.value) return
   const err = validarDatosTrabajador(editForm.value)
   if (err) {
@@ -333,19 +389,27 @@ const saveChanges = () => {
     return
   }
 
-  const index = workersData.value.findIndex(w => w.id === editForm.value.id)
-  if (index !== -1) {
-    workersData.value[index] = {
-      ...workersData.value[index],
+  try {
+    const actualizado = await actualizarTrabajador(editForm.value.id, {
       ...editForm.value,
       name: editForm.value.name.trim(),
       role: editForm.value.role.trim(),
       horas: Number(editForm.value.horas),
       telefono: String(editForm.value.telefono || '').replace(/[\s-]/g, '').trim()
+    })
+
+    const index = workersData.value.findIndex((w) => w.id === editForm.value.id)
+    if (index !== -1) {
+      workersData.value[index] = {
+        ...workersData.value[index],
+        ...actualizado
+      }
     }
+    showEditModal.value = false
+    feedbackTrabajadores.value = 'Datos del trabajador actualizados con éxito.'
+  } catch (apiErr) {
+    editError.value = apiErr?.message || 'No se pudieron guardar los cambios.'
   }
-  showEditModal.value = false
-  alert('¡Datos del trabajador actualizados con éxito!')
 }
 
 const openHireModal = () => {
@@ -355,7 +419,7 @@ const openHireModal = () => {
   activeMenuId.value = null
 }
 
-const processHire = () => {
+const processHire = async () => {
   const f = hireForm.value
   const cedulaLimpia = String(f.cedula || '').trim()
   const err = validarDatosTrabajador(f)
@@ -367,24 +431,27 @@ const processHire = () => {
     hireError.value = 'La cédula debe contener entre 6 y 15 dígitos numéricos.'
     return
   }
-  if (workersData.value.some(w => String(w.cedula).trim() === cedulaLimpia)) {
+  if (workersData.value.some((w) => String(w.cedula).trim() === cedulaLimpia)) {
     hireError.value = 'Ya existe un trabajador registrado con esa cédula.'
     return
   }
 
-  workersData.value.push({
-    id: Date.now(),
-    name: f.name.trim(),
-    role: f.role.trim(),
-    cedula: cedulaLimpia,
-    horas: Number(f.horas),
-    telefono: String(f.telefono || '').replace(/[\s-]/g, '').trim(),
-    ingreso: todayISO(),
-    ordenesActivas: 0
-  })
-
-  showHireModal.value = false
-  alert('¡Trabajador contratado con éxito!')
+  try {
+    const nuevo = await contratarTrabajador({
+      name: f.name.trim(),
+      role: f.role.trim(),
+      cedula: cedulaLimpia,
+      horas: Number(f.horas),
+      telefono: String(f.telefono || '').replace(/[\s-]/g, '').trim(),
+      ingreso: todayISO(),
+      ordenesActivas: 0
+    })
+    workersData.value.push(nuevo)
+    showHireModal.value = false
+    feedbackTrabajadores.value = 'Trabajador contratado con éxito.'
+  } catch (apiErr) {
+    hireError.value = apiErr?.message || 'No se pudo registrar la contratación.'
+  }
 }
 
 const openFireModal = (worker = null) => {
@@ -396,7 +463,7 @@ const openFireModal = (worker = null) => {
   activeMenuId.value = null
 }
 
-const processFire = () => {
+const processFire = async () => {
   if (!fireWorker.value) {
     fireError.value = 'Selecciona un trabajador para desvincular.'
     return
@@ -411,12 +478,17 @@ const processFire = () => {
     return
   }
 
-  const nombreDesvinculado = fireWorker.value.name
-  workersData.value = workersData.value.filter(w => w.id !== fireWorkerId.value)
-  showFireModal.value = false
-  fireReason.value = ''
-  fireError.value = ''
-  alert(`${nombreDesvinculado} fue desvinculado del equipo.`)
+  try {
+    await desvincularTrabajador(fireWorker.value.id, motivo, fireWorker.value)
+    const nombreDesvinculado = fireWorker.value.name
+    workersData.value = workersData.value.filter((w) => w.id !== fireWorkerId.value)
+    showFireModal.value = false
+    fireReason.value = ''
+    fireError.value = ''
+    feedbackTrabajadores.value = `${nombreDesvinculado} fue desvinculado del equipo.`
+  } catch (apiErr) {
+    fireError.value = apiErr?.message || 'No se pudo desvincular al trabajador.'
+  }
 }
 </script>
 

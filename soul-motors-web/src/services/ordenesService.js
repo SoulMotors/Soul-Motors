@@ -24,6 +24,16 @@ let catalogoDB = clonar(repuestosDisponiblesMock)
 const tieneSesionApi = () => Boolean(localStorage.getItem('sm_token'))
 const esIdNumerico = (id) => typeof id === 'number' || /^\d+$/.test(String(id || ''))
 
+const extraerLista = (data) => {
+  if (Array.isArray(data)) return data
+  if (Array.isArray(data?.content)) return data.content
+  if (Array.isArray(data?.contenido)) return data.contenido
+  if (Array.isArray(data?.ordenes)) return data.ordenes
+  if (Array.isArray(data?.trabajadores)) return data.trabajadores
+  if (Array.isArray(data?.data)) return data.data
+  return []
+}
+
 export const calcularTotalOrden = (orden) => {
   if (!orden) return 0
 
@@ -68,10 +78,81 @@ const mapearDetalleDto = (dto) => {
   }
 }
 
-const normalizarOrden = (orden) => {
-  const copia = clonar(orden)
-  copia.costoManoObra = Math.max(0, Number(copia.costoManoObra) || 0)
-  copia.solicitudesPiezas = Array.isArray(copia.solicitudesPiezas) ? copia.solicitudesPiezas : []
+const formatearPlaca = (valor) => {
+  const limpia = String(valor || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+  if (/^[A-Z]{3}(\d{3}|\d{2}[A-Z])$/.test(limpia)) {
+    return `${limpia.slice(0, 3)}-${limpia.slice(3)}`
+  }
+  return limpia || '—'
+}
+
+const normalizarOrden = (orden, idx = 0) => {
+  const copia = clonar(orden || {})
+  const clienteObj = copia.cliente && typeof copia.cliente === 'object' ? copia.cliente : null
+  const vehiculoObj = copia.vehiculo && typeof copia.vehiculo === 'object' ? copia.vehiculo : null
+  const motoObj = copia.moto && typeof copia.moto === 'object' ? copia.moto : null
+  const autoObj = vehiculoObj || motoObj
+
+  copia.id = copia.id ?? copia.ordenId ?? `ORD-${String(idx + 1).padStart(3, '0')}`
+  copia.codigoDisplay = String(copia.codigo || copia.numeroOrden || copia.id)
+
+  copia.cliente =
+    clienteObj?.nombre ||
+    clienteObj?.name ||
+    copia.clienteNombre ||
+    copia.nombreCliente ||
+    (typeof copia.cliente === 'string' && copia.cliente.trim()) ||
+    'Cliente de taller'
+
+  const marcaModelo = autoObj
+    ? `${autoObj.marca || ''} ${autoObj.modelo || autoObj.nombre || ''}`.trim()
+    : ''
+  copia.vehiculo =
+    marcaModelo ||
+    (typeof copia.vehiculo === 'string' && copia.vehiculo.trim()) ||
+    (typeof copia.moto === 'string' && copia.moto.trim()) ||
+    copia.modeloMoto ||
+    copia.vehiculoDescripcion ||
+    'Motocicleta'
+
+  copia.placa = formatearPlaca(
+    copia.placa ||
+    copia.placaMoto ||
+    copia.placaVehiculo ||
+    autoObj?.placa
+  )
+
+  copia.servicio = String(
+    copia.servicio ||
+    copia.descripcion ||
+    copia.motivo ||
+    copia.motivoIngreso ||
+    copia.tipoServicio ||
+    copia.observaciones ||
+    'Servicio de taller'
+  )
+
+  copia.estado = String(copia.estado || copia.estadoOrden || 'PENDIENTE').toUpperCase()
+  copia.mecanicoId = copia.mecanicoId ?? copia.mecanico?.id ?? copia.empleadoId ?? null
+
+  const fechaCruda = String(
+    copia.fechaIngreso || copia.fechaCreacion || copia.fecha || ''
+  ).trim()
+  copia.fechaIngreso = fechaCruda
+    ? fechaCruda.slice(0, 10)
+    : new Date().toISOString().slice(0, 10)
+
+  copia.costoManoObra = Math.max(
+    0,
+    Number(copia.costoManoObra ?? copia.manoObra ?? copia.valorManoObra ?? 0) || 0
+  )
+
+  copia.solicitudesPiezas = Array.isArray(copia.solicitudesPiezas)
+    ? copia.solicitudesPiezas
+    : Array.isArray(copia.detalles)
+      ? copia.detalles.map(mapearDetalleDto)
+      : []
+
   copia.garantia = copia.garantia || {
     estadoGarantia: 'PENDIENTE',
     checklist: {
@@ -88,33 +169,69 @@ const normalizarOrden = (orden) => {
     seriesLotesPiezas: '',
     certificada: false
   }
+
   if (!copia.garantia.estadoGarantia) {
     copia.garantia.estadoGarantia = copia.garantia.certificada ? 'VIGENTE' : 'PENDIENTE'
   }
-  copia.totalOrden = calcularTotalOrden(copia)
+
+  const totalBackend = Number(copia.totalOrden ?? copia.total ?? copia.montoTotal)
+  copia.totalOrden =
+    Number.isFinite(totalBackend) && totalBackend > 0
+      ? totalBackend
+      : calcularTotalOrden(copia)
+
   return copia
 }
 
-ordenesDB = ordenesDB.map(normalizarOrden)
+ordenesDB = ordenesDB.map((o, i) => normalizarOrden(o, i))
 
 export const ordenesService = {
   async obtenerOrdenes() {
-    return ordenesDB.map(normalizarOrden)
+    try {
+      const { data } = await api.get('/ordenes', { params: { size: 100 } })
+      const base = data?.data && typeof data.data === 'object' ? data.data : data
+      const lista = extraerLista(base)
+      if (Array.isArray(lista)) {
+        ordenesDB = lista.map((item, i) => normalizarOrden(item, i))
+      }
+    } catch {
+      // Mantiene ordenesDB si el endpoint no responde o no está disponible
+    }
+    return ordenesDB.map((o, i) => normalizarOrden(o, i))
   },
 
   async obtenerMecanicos() {
+    try {
+      const { data } = await api.get('/trabajadores')
+      const base = data?.data && typeof data.data === 'object' ? data.data : data
+      const lista = extraerLista(base)
+      if (Array.isArray(lista) && lista.length > 0) {
+        return lista
+          .filter((t) => t?.activo !== false && String(t?.estado || 'ACTIVO').toUpperCase() !== 'DESVINCULADO')
+          .map((t, idx) => ({
+            id: t?.id ?? idx + 1,
+            nombre: t?.nombre || t?.name || `Trabajador #${idx + 1}`,
+            especialidad: t?.cargo || t?.rol || t?.especialidad || 'Mecánico',
+            ordenesActivas: Number(t?.ordenesActivas ?? 0),
+            capacidadMaxima: Number(t?.capacidadMaxima ?? 5)
+          }))
+      }
+    } catch {
+      // Respaldo local si /trabajadores no está disponible
+    }
     return clonar(mecanicosMock)
   },
 
   async obtenerRepuestos() {
     try {
       const { data } = await api.get('/piezas', { params: { size: 50 } })
-      const contenido = Array.isArray(data) ? data : data?.content
+      const base = data?.data && typeof data.data === 'object' ? data.data : data
+      const contenido = extraerLista(base)
       if (Array.isArray(contenido) && contenido.length > 0) {
         catalogoDB = contenido.map((p) => ({
           id: p.id,
-          sku: p.sku || `REP-${p.id}`,
-          nombre: p.nombre,
+          sku: p.sku || p.codigo || `REP-${p.id}`,
+          nombre: p.nombre || p.name,
           stock: Number(p.stockActual ?? p.stock ?? 0),
           precioVenta: Number(p.precioVenta ?? p.precio ?? 0)
         }))
@@ -193,7 +310,8 @@ export const ordenesService = {
     ordenesDB.unshift(nuevaOrden)
     return normalizarOrden(nuevaOrden)
   },
-    async actualizarEstadoOrden(ordenId, nuevoEstado, motivoCancelacion = null) {
+
+  async actualizarEstadoOrden(ordenId, nuevoEstado, motivoCancelacion = null) {
     if (!ESTADOS_ORDEN_VALIDOS.includes(nuevoEstado)) {
       throw new Error(`Estado de orden no válido: ${nuevoEstado}`)
     }
@@ -231,6 +349,7 @@ export const ordenesService = {
 
     return normalizarOrden(orden)
   },
+
   async actualizarGarantiaOrden(ordenId, garantiaPayload, marcarFinalizada = false) {
     const orden = ordenesDB.find((o) => String(o.id) === String(ordenId))
     const nuevoEstado = marcarFinalizada ? 'FINALIZADA' : null
@@ -483,7 +602,7 @@ export const ordenesService = {
         }
         orden.totalOrden = typeof data?.totalOrden === 'number' ? data.totalOrden : totalCalculado
         return clonar(orden)
-      } catch (err) {
+      } catch {
         // Fallback local limpio si el endpoint aún no está montado en el backend activo
       }
     }
@@ -496,7 +615,4 @@ export const ordenesService = {
     orden.totalOrden = totalCalculado
     return clonar(orden)
   }
-
-
-
 }
