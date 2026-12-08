@@ -27,6 +27,10 @@ public record OrdenTrabajoDto(
         LocalDateTime actualizadoAt
 ) {
     public static OrdenTrabajoDto from(OrdenTrabajo o) {
+        return from(o, false);
+    }
+
+    public static OrdenTrabajoDto from(OrdenTrabajo o, boolean ocultarMontos) {
         String placa = o.getVehiculo() != null ? o.getVehiculo().getPlaca() : null;
         String descMoto = o.getVehiculo() != null
                 ? o.getVehiculo().getMarca() + " " + o.getVehiculo().getModelo()
@@ -51,8 +55,8 @@ public record OrdenTrabajoDto(
                 o.getCronometroInicioAt(),
                 o.getDescripcionIngreso(),
                 o.getViabilidadTecnica(),
-                o.getCostoManoObra(),
-                o.getTotalOrden(),
+                ocultarMontos ? null : o.getCostoManoObra(),
+                ocultarMontos ? null : o.getTotalOrden(),
                 o.getMotivoCancelacion(),
                 o.getCreadoAt(),
                 o.getActualizadoAt()
