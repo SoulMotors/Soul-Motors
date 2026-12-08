@@ -362,6 +362,7 @@
 </template>
 
 <script setup>
+import { obtenerEstadoCaja } from '../services/finanzasService'
 import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import {
@@ -531,14 +532,28 @@ const presetVentasSeries = computed(() => {
   }
 })
 
-const transactions = ref([
-  { id: 1, title: 'Reparación Motor Pulsar NS200', category: 'SERVICIOS TALLER', date: 'Hoy', amount: 850000, type: 'income', ref: '#101', filter: 'dia' },
-  { id: 2, title: 'Compra Repuestos Proveedor Central', category: 'INVENTARIO', date: 'Hoy', amount: 420000, type: 'expense', ref: '#102', filter: 'dia' },
-  { id: 3, title: 'Venta Kit de Arrastre FZ', category: 'VENTAS', date: 'Hoy', amount: 350000, type: 'income', ref: '#103', filter: 'dia' },
-  { id: 4, title: 'Mantenimiento preventivo flotilla', category: 'SERVICIOS TALLER', date: 'Hace 3 días', amount: 1200000, type: 'income', ref: '#104', filter: 'semana' },
-  { id: 5, title: 'Pago de Servicios Públicos Taller', category: 'GASTOS OPERATIVOS', date: 'Hace 4 días', amount: 690000, type: 'expense', ref: '#105', filter: 'semana' },
-  { id: 6, title: 'Nómina Quincenal Mecánicos', category: 'PERSONAL', date: 'Hace 15 días', amount: 9500000, type: 'expense', ref: '#106', filter: 'mes' }
-])
+const transactions = ref([])
+const cargandoCaja = ref(false)
+const errorCaja = ref('')
+
+const cargarCajaGerente = async () => {
+  cargandoCaja.value = true
+  errorCaja.value = ''
+  try {
+    const cajaData = await obtenerEstadoCaja()
+    const movs = Array.isArray(cajaData.movimientos) ? cajaData.movimientos : []
+    transactions.value = movs.map((m, idx) => ({
+      ...m,
+      ref: m.ref || `#${m.id ?? idx + 1}`,
+      filter: 'mes'
+    }))
+  } catch (err) {
+    transactions.value = []
+    errorCaja.value = err?.message || 'No se pudo cargar el flujo de caja.'
+  } finally {
+    cargandoCaja.value = false
+  }
+}
 const recentByType = (type) => transactions.value.filter(t => t.type === type).slice(0, 4)
 
 const filteredTransactions = computed(() => {
@@ -915,6 +930,7 @@ const renderChart = async () => {
 
 onMounted(() => {
   document.addEventListener('click', closeFilter)
+  cargarCajaGerente()
   renderChart()
 })
 

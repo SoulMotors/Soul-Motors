@@ -21,7 +21,7 @@
 
         <div class="au-controls">
           <span class="au-badge" :class="{ online: conectadoApi }">
-            {{ conectadoApi ? 'API Auditoría conectada' : 'Respaldo local' }}
+            {{ conectadoApi ? 'API Auditoría conectada' : 'Sin conexión a API' }}
           </span>
           <button type="button" class="btn-refrescar" :disabled="cargando" @click="buscar(0)">
             {{ cargando ? 'Cargando...' : 'Actualizar' }}
@@ -46,7 +46,7 @@
           <label for="au-tabla">Tabla</label>
           <select id="au-tabla" v-model="filtros.tabla" @change="buscar(0)">
             <option value="">Todas las tablas</option>
-            <option v-for="t in tablas" :key="t" :value="t">{{ t }}</option>
+            <option v-for="t in tablas" :key="t" :value="t">{{ formatearTabla(t) }}</option>
           </select>
         </div>
 
@@ -54,11 +54,11 @@
           <label for="au-accion">Acción</label>
           <select id="au-accion" v-model="filtros.accion" @change="buscar(0)">
             <option value="">Todas</option>
-            <option value="INSERT">Insertar</option>
-            <option value="UPDATE">Actualizar</option>
-            <option value="DELETE">Eliminar</option>
-            <option value="REASIGNAR">Reasignar</option>
-            <option value="TRANSFERIR">Transferir</option>
+            <option value="INSERT">Creación</option>
+            <option value="UPDATE">Actualización</option>
+            <option value="DELETE">Eliminación</option>
+            <option value="REASIGNAR">Reasignación</option>
+            <option value="TRANSFERIR">Transferencia</option>
           </select>
         </div>
 
@@ -82,7 +82,9 @@
         </div>
       </section>
 
-      <p v-if="errorMsg" class="au-error" role="alert">{{ errorMsg }}</p>
+      <div v-if="errorMsg" class="au-error" role="alert">
+        <strong>Error al consultar auditoría:</strong> {{ errorMsg }}
+      </div>
 
       <section class="au-panel">
         <div class="au-meta">
@@ -92,6 +94,10 @@
 
         <div v-if="cargando && !registros.length" class="au-vacio">
           Consultando registros de auditoría...
+        </div>
+
+        <div v-else-if="errorMsg && !registros.length" class="au-vacio">
+          No se pudieron cargar los registros debido a un error del servidor.
         </div>
 
         <div v-else-if="!registros.length" class="au-vacio">
@@ -120,14 +126,14 @@
                     ID {{ reg.usuarioId }}<span v-if="reg.usuarioUsername"> · @{{ reg.usuarioUsername }}</span>
                   </small>
                 </td>
-                <td><code class="tabla-code">{{ reg.tablaAfectada }}</code></td>
+                <td><span class="tabla-label">{{ formatearTabla(reg.tablaAfectada) }}</span></td>
                 <td>
-                  <span class="pill" :class="(reg.accion || '').toLowerCase()">
-                    {{ reg.accion }}
+                  <span class="pill" :class="claseAccion(reg.accion)">
+                    {{ traducirAccion(reg.accion) }}
                   </span>
                 </td>
                 <td>
-                  <pre class="detalle-json">{{ formatearDetalle(reg.detalle) }}</pre>
+                  <p class="detalle-resumen">{{ resumirDetalle(reg) }}</p>
                 </td>
               </tr>
             </tbody>
@@ -221,6 +227,96 @@ const paginacion = ref({
 
 const totalPaginasSeguro = computed(() => Math.max(1, Number(paginacion.value.totalPaginas) || 1))
 
+const TABLAS_MAP = {
+  pedido_proveedor: 'Pedidos a Proveedores',
+  orden_trabajo: 'Órdenes de Trabajo',
+  tarea: 'Tareas',
+  pieza: 'Inventario / Piezas'
+}
+
+const ACCIONES_MAP = {
+  INSERT: 'CREACIÓN',
+  UPDATE: 'ACTUALIZACIÓN',
+  DELETE: 'ELIMINACIÓN',
+  REASIGNAR: 'REASIGNACIÓN',
+  TRANSFERIR: 'TRANSFERENCIA'
+}
+
+const CAMPOS_MAP = {
+  pedidoId: 'Pedido',
+  proveedorAnteriorId: 'Proveedor anterior',
+  proveedorNuevoId: 'Proveedor nuevo',
+  motivo: 'Motivo',
+  tareaId: 'Tarea',
+  empleadoAusenteId: 'Empleado anterior',
+  nuevoResponsableId: 'Nuevo responsable',
+  ordenId: 'Orden',
+  estadoAnterior: 'Estado anterior',
+  estadoNuevo: 'Estado nuevo',
+  sku: 'Referencia / SKU',
+  stockAnterior: 'Stock anterior',
+  stockNuevo: 'Stock nuevo'
+}
+
+function formatearTabla(tabla) {
+  if (!tabla) return 'General'
+  const key = String(tabla).trim()
+  if (TABLAS_MAP[key]) return TABLAS_MAP[key]
+  return key
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+}
+
+function traducirAccion(accion) {
+  if (!accion) return 'SIN ACCIÓN'
+  const key = String(accion).trim().toUpperCase()
+  return ACCIONES_MAP[key] || key
+}
+
+function claseAccion(accion) {
+  const key = String(accion || '').trim().toUpperCase()
+  if (key === 'INSERT' || key === 'CREACIÓN') return 'insert'
+  if (key === 'DELETE' || key === 'ELIMINACIÓN') return 'delete'
+  if (key === 'REASIGNAR' || key === 'REASIGNACIÓN') return 'reasignar'
+  if (key === 'TRANSFERIR' || key === 'TRANSFERENCIA') return 'transferir'
+  return 'update'
+}
+
+function parsearObjetoDetalle(detalle) {
+  if (!detalle) return null
+  if (typeof detalle === 'object') return detalle
+  if (typeof detalle === 'string') {
+    const trimmed = detalle.trim()
+    if (!trimmed || trimmed === '{}') return null
+    try {
+      const parsed = JSON.parse(trimmed)
+      return parsed && typeof parsed === 'object' ? parsed : { Resumen: trimmed }
+    } catch {
+      return { Resumen: trimmed }
+    }
+  }
+  return { Resumen: String(detalle) }
+}
+
+function resumirDetalle(reg) {
+  const obj = parsearObjetoDetalle(reg?.detalle)
+  if (!obj) {
+    return `Registro en ${formatearTabla(reg?.tablaAfectada)} sin datos adicionales.`
+  }
+
+  const partes = Object.entries(obj)
+    .filter(([, val]) => val !== null && val !== undefined && val !== '')
+    .map(([clave, val]) => {
+      const etiqueta = CAMPOS_MAP[clave] || clave.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase())
+      const valorTexto = typeof val === 'object' ? JSON.stringify(val) : String(val)
+      return `${etiqueta}: ${valorTexto}`
+    })
+
+  return partes.length
+    ? partes.join(' · ')
+    : `Registro en ${formatearTabla(reg?.tablaAfectada)} sin datos adicionales.`
+}
+
 const fechaFormatter = new Intl.DateTimeFormat('es-CO', {
   dateStyle: 'short',
   timeStyle: 'medium'
@@ -231,16 +327,6 @@ function formatearFechaHora(valor) {
   const d = new Date(valor)
   if (Number.isNaN(d.getTime())) return String(valor)
   return fechaFormatter.format(d)
-}
-
-function formatearDetalle(detalle) {
-  if (!detalle) return '{}'
-  if (typeof detalle === 'string') return detalle
-  try {
-    return JSON.stringify(detalle, null, 2)
-  } catch {
-    return String(detalle)
-  }
 }
 
 function limpiarFiltros() {
@@ -287,8 +373,10 @@ async function buscar(paginaObjetivo = 0) {
     }
     conectadoApi.value = Boolean(res?.desdeApi)
   } catch (err) {
-    errorMsg.value =
-      err?.response?.data?.message || err?.message || 'No se pudo consultar la auditoría.'
+    conectadoApi.value = false
+    registros.value = []
+    paginacion.value.totalElementos = 0
+    errorMsg.value = err?.message || 'No se pudo consultar la auditoría.'
   } finally {
     cargando.value = false
   }
@@ -298,8 +386,11 @@ onMounted(async () => {
   try {
     const lista = await listarTablasAuditadas()
     tablas.value = Array.isArray(lista) ? lista : []
-  } catch {
+  } catch (err) {
     tablas.value = []
+    if (!errorMsg.value) {
+      errorMsg.value = err?.message || 'No se pudieron cargar las tablas de auditoría.'
+    }
   }
   await buscar(0)
 })
@@ -358,9 +449,9 @@ onMounted(async () => {
   font-weight: 600;
   padding: 7px 12px;
   border-radius: 999px;
-  background: rgba(241, 196, 15, 0.14);
-  color: #F1C40F;
-  border: 1px solid rgba(241, 196, 15, 0.35);
+  background: rgba(231, 76, 60, 0.14);
+  color: #E74C3C;
+  border: 1px solid rgba(231, 76, 60, 0.35);
 }
 
 .au-badge.online {
@@ -539,13 +630,15 @@ onMounted(async () => {
   font-size: 11px;
 }
 
-.tabla-code {
+.tabla-label {
+  display: inline-block;
   background: var(--input-bg);
   border: 1px solid var(--border-color);
   color: var(--text-primary);
-  padding: 2px 7px;
+  padding: 3px 9px;
   border-radius: 6px;
   font-size: 12px;
+  font-weight: 600;
 }
 
 .pill {
@@ -579,16 +672,11 @@ onMounted(async () => {
   border-color: rgba(231, 76, 60, 0.35);
 }
 
-.detalle-json {
+.detalle-resumen {
   margin: 0;
-  max-width: 380px;
-  max-height: 96px;
-  overflow: auto;
-  background: var(--input-bg);
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-  padding: 7px 9px;
-  font-size: 11px;
+  max-width: 420px;
+  line-height: 1.45;
+  font-size: 12px;
   color: var(--text-primary);
 }
 

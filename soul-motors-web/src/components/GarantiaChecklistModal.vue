@@ -1,15 +1,21 @@
 <template>
-  <div class="modal-backdrop" @click.self="$emit('close')">
+  <div class="modal-backdrop" @click.self="cerrarSeguro">
     <div class="modal-box">
       <div class="modal-head">
         <div>
           <span class="modal-tag">Control de Calidad y Garantía</span>
           <h3>Orden {{ orden.id }} — {{ orden.vehiculo }} ({{ orden.placa }})</h3>
         </div>
-        <button class="close-btn" @click="$emit('close')"><X :size="18" /></button>
+        <button type="button" class="close-btn" @click="cerrarSeguro" aria-label="Cerrar">
+          <X :size="18" />
+        </button>
       </div>
 
       <div class="modal-body">
+        <div v-if="errorValidacion" class="alert-error" role="alert">
+          {{ errorValidacion }}
+        </div>
+
         <div class="section-block">
           <h4>Checklist Técnico de Trabajos Realizados</h4>
           <p class="hint">Verifica los 5 puntos críticos antes de certificar la garantía de entrega.</p>
@@ -61,16 +67,16 @@
           <h4>Cobertura y Datos de Entrega</h4>
           <div class="coverage-row">
             <div class="field">
-              <label>Cobertura en Días</label>
+              <label for="garantia-dias">Cobertura en Días</label>
               <div class="input-unit">
-                <input type="number" min="0" v-model.number="form.dias" />
+                <input id="garantia-dias" type="number" min="0" v-model.number="form.dias" />
                 <span>días</span>
               </div>
             </div>
             <div class="field">
-              <label>Cobertura en Kilómetros</label>
+              <label for="garantia-km">Cobertura en Kilómetros</label>
               <div class="input-unit">
-                <input type="number" min="0" step="100" v-model.number="form.kilometros" />
+                <input id="garantia-km" type="number" min="0" step="100" v-model.number="form.kilometros" />
                 <span>km</span>
               </div>
             </div>
@@ -78,15 +84,22 @@
 
           <div class="coverage-row" style="margin-top: 12px;">
             <div class="field">
-              <label>Kilometraje de Entrega</label>
+              <label for="garantia-km-entrega">Kilometraje de Entrega</label>
               <div class="input-unit">
-                <input type="number" min="0" v-model.number="form.kmEntrega" placeholder="Ej. 45200" />
+                <input
+                  id="garantia-km-entrega"
+                  type="number"
+                  min="0"
+                  v-model="form.kmEntrega"
+                  placeholder="Ej. 45200"
+                />
                 <span>km</span>
               </div>
             </div>
             <div class="field">
-              <label>Series/Lotes de Piezas</label>
+              <label for="garantia-series">Series/Lotes de Piezas</label>
               <input
+                id="garantia-series"
                 type="text"
                 class="text-input"
                 v-model="form.seriesLotesPiezas"
@@ -96,20 +109,33 @@
           </div>
 
           <div class="field" style="margin-top: 12px;">
-            <label>Observaciones Técnicas</label>
-            <textarea v-model="form.observaciones" rows="2" placeholder="Notas del control de calidad..."></textarea>
+            <label for="garantia-obs">Observaciones Técnicas</label>
+            <textarea
+              id="garantia-obs"
+              v-model="form.observaciones"
+              rows="2"
+              placeholder="Notas del control de calidad..."
+            ></textarea>
           </div>
         </div>
       </div>
 
       <div class="modal-foot">
         <span class="status-note" :class="todosMarcados ? 'ok' : 'warn'">
-          {{ todosMarcados ? 'Checklist completo (5/5)' : 'Faltan puntos por verificar en el checklist (0-5/5)' }}
+          {{ mensajeChecklist }}
         </span>
         <div class="foot-actions">
-          <button class="btn-secondary" @click="$emit('close')">Cancelar</button>
-          <button class="btn-primary" :disabled="!todosMarcados" @click="guardar">
-            <ShieldCheck :size="16" /> Guardar y Certificar Garantía
+          <button type="button" class="btn-secondary" :disabled="guardando" @click="cerrarSeguro">
+            Cancelar
+          </button>
+          <button
+            type="button"
+            class="btn-primary"
+            :disabled="!todosMarcados || guardando"
+            @click="guardar"
+          >
+            <ShieldCheck :size="16" />
+            {{ guardando ? 'Certificando...' : 'Guardar y Certificar Garantía' }}
           </button>
         </div>
       </div>
@@ -118,7 +144,7 @@
 </template>
 
 <script setup>
-import { reactive, computed } from 'vue'
+import { reactive, ref, computed } from 'vue'
 import { X, ShieldCheck } from 'lucide-vue-next'
 
 const props = defineProps({ orden: { type: Object, required: true } })
@@ -126,6 +152,9 @@ const emit = defineEmits(['close', 'save'])
 
 const garantiaActual = props.orden?.garantia ?? {}
 const checklistActual = garantiaActual.checklist ?? {}
+
+const errorValidacion = ref('')
+const guardando = ref(false)
 
 const form = reactive({
   checklist: {
@@ -136,46 +165,151 @@ const form = reactive({
     estanqueidadEmpaques: Boolean(checklistActual.estanqueidadEmpaques)
   },
   dias: garantiaActual.dias ?? 30,
-  kilometros: garantiaActual.kilometros ?? 0,
+  kilometros: garantiaActual.kilometros ?? 1000,
   kmEntrega: garantiaActual.kmEntrega ?? '',
   seriesLotesPiezas: garantiaActual.seriesLotesPiezas ?? '',
   observaciones: garantiaActual.observaciones ?? ''
 })
 
-const todosMarcados = computed(() =>
-  form.checklist.torque &&
-  form.checklist.frenos &&
-  form.checklist.sistemaElectrico &&
-  form.checklist.pruebaRuta &&
-  form.checklist.estanqueidadEmpaques
-)
+const puntosMarcados = computed(() => {
+  const values = Object.values(form.checklist)
+  return values.filter(Boolean).length
+})
+
+const totalPuntos = 5
+const todosMarcados = computed(() => puntosMarcados.value === totalPuntos)
+
+const mensajeChecklist = computed(() => {
+  if (todosMarcados.value) {
+    return `Checklist completo (${puntosMarcados.value}/${totalPuntos})`
+  }
+  const faltantes = totalPuntos - puntosMarcados.value
+  return `Faltan ${faltantes} punto(s) por verificar (${puntosMarcados.value}/${totalPuntos})`
+})
+
+const cerrarSeguro = () => {
+  if (guardando.value) return
+  emit('close')
+}
+
+const validarFormularioGarantia = () => {
+  if (!props.orden?.id) {
+    throw new Error('Excepción: No se encontró una orden válida para certificar la garantía.')
+  }
+
+  if (!todosMarcados.value) {
+    throw new Error(
+      `Excepción de checklist: Debes verificar los ${totalPuntos} puntos críticos (${puntosMarcados.value}/${totalPuntos} completos).`
+    )
+  }
+
+  const diasNum = Number(form.dias)
+  const kmNum = Number(form.kilometros)
+
+  if (!Number.isFinite(diasNum) || !Number.isInteger(diasNum) || diasNum < 0) {
+    throw new Error('Excepción de cobertura: Los días de cobertura deben ser un número entero mayor o igual a 0.')
+  }
+
+  if (diasNum > 730) {
+    throw new Error('Excepción lógica de cobertura: La cobertura en días no puede superar los 730 días (máximo 2 años).')
+  }
+
+  if (!Number.isFinite(kmNum) || kmNum < 0) {
+    throw new Error('Excepción de cobertura: La cobertura en kilómetros no puede ser negativa.')
+  }
+
+  if (kmNum > 100000) {
+    throw new Error('Excepción lógica de cobertura: La cobertura en kilómetros no puede superar los 100,000 km.')
+  }
+
+  if (diasNum === 0 && kmNum === 0) {
+    throw new Error('Excepción de cobertura: Debes ingresar cobertura en días (> 0) o en kilómetros (> 0).')
+  }
+
+  const rawKmEntrega = String(form.kmEntrega ?? '').trim()
+  if (!rawKmEntrega) {
+    throw new Error('Excepción de entrega: El kilometraje de entrega es obligatorio para emitir el certificado.')
+  }
+
+  const kmEnt = Number(rawKmEntrega)
+  if (!Number.isFinite(kmEnt) || kmEnt <= 0) {
+    throw new Error('Excepción lógica de entrega: El kilometraje de entrega debe ser un número mayor a 0 km.')
+  }
+
+  if (kmEnt > 300000) {
+    throw new Error('Excepción lógica de entrega: El kilometraje de entrega (300,000 km máx.) es ilógico para el vehículo.')
+  }
+
+  const seriesLimpia = String(form.seriesLotesPiezas || '').trim()
+  if (seriesLimpia.length > 120) {
+    throw new Error('Excepción de datos: El campo Series/Lotes de Piezas no puede superar los 120 caracteres.')
+  }
+
+  const obsLimpia = String(form.observaciones || '').trim()
+  if (obsLimpia.length > 500) {
+    throw new Error('Excepción de datos: Las observaciones técnicas no pueden superar los 500 caracteres.')
+  }
+
+  return {
+    dias: diasNum,
+    kilometros: kmNum,
+    kmEntrega: kmEnt
+  }
+}
 
 const guardar = () => {
-  if (!todosMarcados.value) return
+  errorValidacion.value = ''
+  guardando.value = true
 
-  emit('save', {
-    ordenId: props.orden.id,
-    garantia: {
-      checklist: { ...form.checklist },
-      dias: form.dias ?? 30,
-      kilometros: form.kilometros ?? 0,
-      kmEntrega: form.kmEntrega,
-      seriesLotesPiezas: form.seriesLotesPiezas,
-      observaciones: form.observaciones,
-      certificada: true
-    }
-  })
+  try {
+    const datosValidados = validarFormularioGarantia()
+    const fechaEmision = new Date().toISOString().slice(0, 10)
+    const codigoCertificado =
+      props.orden?.garantia?.certificado?.codigo ||
+      `CERT-${props.orden.id}-${fechaEmision.replaceAll('-', '')}`
+
+    emit('save', {
+      ordenId: props.orden.id,
+      garantia: {
+        checklist: { ...form.checklist },
+        dias: datosValidados.dias,
+        kilometros: datosValidados.kilometros,
+        kmEntrega: datosValidados.kmEntrega,
+        seriesLotesPiezas: String(form.seriesLotesPiezas || '').trim(),
+        observaciones: String(form.observaciones || '').trim(),
+        estadoGarantia: 'VIGENTE',
+        certificada: true,
+        certificado: {
+          codigo: codigoCertificado,
+          ordenId: props.orden.id,
+          vehiculo: props.orden.vehiculo,
+          placa: props.orden.placa,
+          cliente: props.orden.cliente,
+          fechaEmision,
+          vigenciaDias: datosValidados.dias,
+          vigenciaKm: datosValidados.kilometros,
+          kmEntrega: datosValidados.kmEntrega,
+          checklistVerificado: true
+        }
+      }
+    })
+  } catch (err) {
+    errorValidacion.value = err?.message || 'Ocurrió una excepción al validar el certificado de garantía.'
+  } finally {
+    guardando.value = false
+  }
 }
 </script>
 
 <style scoped>
 .modal-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.65); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 20px; }
-.modal-box { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 16px; width: 100%; max-width: 680px; max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4); }
+.modal-box { background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 16px; width: 100%; max-width: 680px; max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4); }
 .modal-head { display: flex; justify-content: space-between; align-items: flex-start; padding: 20px 24px; border-bottom: 1px solid var(--border-color); }
 .modal-tag { font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: #E67E22; font-weight: 700; }
 .modal-head h3 { margin: 4px 0 0; font-size: 17px; }
 .close-btn { background: transparent; border: none; color: var(--text-secondary); cursor: pointer; padding: 4px; }
 .modal-body { padding: 20px 24px; display: flex; flex-direction: column; gap: 20px; overflow-y: auto; }
+.alert-error { background: rgba(231, 76, 60, 0.14); border: 1px solid rgba(231, 76, 60, 0.45); color: #E74C3C; padding: 10px 14px; border-radius: 10px; font-size: 12px; font-weight: 600; }
 .section-block h4 { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
 .hint { margin: 0 0 12px; font-size: 12px; color: var(--text-secondary); }
 .checklist-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

@@ -380,20 +380,25 @@
     <div v-if="toastMessage" class="toast" role="status">{{ toastMessage }}</div>
   </AppShell>
 </template>
-
 <script setup>
-
-import { ref, reactive, computed, watch, onUnmounted } from 'vue'
+import { stockLevel, stockLabel, stockColor, stockPct, formatCOP } from '../data/productos'
+import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
 import {
   ShoppingBag, Package, Users, CalendarDays, Receipt, Wallet, PackageSearch, Search, List, LayoutGrid,
-  PlusCircle, UserPlus, CalendarPlus, ShoppingCart, Plus, Minus, Trash2, X, Banknote, ClipboardList
+  PlusCircle, UserPlus, CalendarPlus, ShoppingCart, Plus, Minus, Trash2, X
 } from 'lucide-vue-next'
 import AppShell from '../components/AppShell.vue'
 import MetricsMenu from '../components/MetricsMenu.vue'
 import ProductCollection from '../components/ProductCollection.vue'
 import ProductDetailModal from '../components/ProductDetailModal.vue'
 import BigModal from '../components/BigModal.vue'
-import { getProducts, stockLevel, stockLabel, stockColor, stockPct, formatCOP } from '../data/productos'
+import {
+  listarVentas,
+  crearVenta,
+  listarClientes,
+  crearClienteVenta,
+  listarPiezasVenta
+} from '../services/ventasService'
 
 defineProps({ isDarkMode: Boolean })
 defineEmits(['change-view', 'toggle-theme'])
@@ -424,16 +429,45 @@ onUnmounted(() => clearTimeout(toastTimer))
 
 /* ---------- Fechas ---------- */
 const toISO = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-const todayISO = () => toISO(new Date())
-const daysAgoISO = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return toISO(d) }
+const todayISO = () => {
+  const ahora = new Date()
+  const y = ahora.getFullYear()
+  const m = String(ahora.getMonth() + 1).padStart(2, '0')
+  const d = String(ahora.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
 const fmtDate = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString('es-CO', { day: '2-digit', month: 'short', year: 'numeric' })
 const formatHour = (t) => {
   const [h, m] = t.split(':').map(Number)
   return `${String(h % 12 === 0 ? 12 : h % 12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`
 }
 
-/* ---------- Productos ---------- */
-const products = ref(getProducts())
+/* ---------- Productos, Clientes y Ventas desde API ---------- */
+const products = ref([])
+const clients = ref([])
+const sales = ref([])
+const cargandoVentas = ref(false)
+const guardandoVenta = ref(false)
+const guardandoCliente = ref(false)
+
+const cargarDatosMostrador = async () => {
+  cargandoVentas.value = true
+  try {
+    const [piezasRes, clientesRes, ventasRes] = await Promise.allSettled([
+      listarPiezasVenta(),
+      listarClientes(),
+      listarVentas()
+    ])
+    if (piezasRes.status === 'fulfilled') products.value = piezasRes.value
+    if (clientesRes.status === 'fulfilled') clients.value = clientesRes.value
+    if (ventasRes.status === 'fulfilled') sales.value = ventasRes.value
+  } finally {
+    cargandoVentas.value = false
+  }
+}
+
+onMounted(cargarDatosMostrador)
+
 const selectedProduct = ref(null)
 const filteredCatalog = computed(() => {
   const q = search.catalogo.trim().toLowerCase()
@@ -442,12 +476,6 @@ const filteredCatalog = computed(() => {
 })
 
 /* ---------- Clientes ---------- */
-const clients = ref([
-  { id: 1, name: 'Carlos Mendoza', documento: '1023456789', phone: '3001112233', moto: 'Yamaha FZ 25', placa: 'FZ2-250' },
-  { id: 2, name: 'Andrea Gómez', documento: '1098765432', phone: '3004445566', moto: 'Pulsar NS 200', placa: 'NS2-200' },
-  { id: 3, name: 'Alejandro Morales', documento: '1034567812', phone: '3007778899', moto: 'Pulsar NS 200', placa: 'XYZ-123' },
-  { id: 4, name: 'Diana Marcela', documento: '1012345678', phone: '3000001122', moto: 'Yamaha FZ 25', placa: 'ABC-789' }
-])
 const clientDisplay = (client) => {
   if (!client) return 'Consumidor Final'
   if (typeof client === 'string') return client.trim() || 'Consumidor Final'
@@ -475,7 +503,6 @@ const clientSales = computed(() =>
     : []
 )
 const selectedClient = ref(null)
-
 
 const showClientModal = ref(false)
 const clientError = ref('')
@@ -570,53 +597,34 @@ const validarFormularioCliente = () => {
 }
 
 const saveClient = async () => {
+  if (guardandoCliente.value) return
   if (!validarFormularioCliente()) return
 
   const f = clientForm.value
-  const nombre = f.name.trim()
   const documento = f.documento.trim()
-  const phone = f.phone.trim()
-  const moto = f.moto.trim()
-  const placa = f.placa.trim().toUpperCase()
-
-  if (clients.value.some(c => String(c.documento || '').trim() === documento)) {
+  if (clients.value.some((c) => String(c.documento || '').trim() === documento)) {
     clientError.value = 'Ya existe un cliente con esa cédula.'
     return
   }
 
-  clients.value.unshift({
-    id: Date.now(),
-    name: nombre,
-    documento,
-    phone,
-    moto,
-    placa
-  })
-
-  showClientModal.value = false
+  guardandoCliente.value = true
   clientError.value = ''
-  showToast('Cliente registrado.')
+  try {
+    const creado = await crearClienteVenta(f)
+    clients.value.unshift(creado)
+    showClientModal.value = false
+    showToast('Cliente registrado.')
+  } catch (err) {
+    clientError.value = err?.message || 'No se pudo registrar el cliente.'
+  } finally {
+    guardandoCliente.value = false
+  }
 }
-/* ---------- Ventas (solo efectivo) ---------- */
-const mkSale = (id, daysAgo, time, client, items) => ({
-  id, code: `#VTA-${String(id).padStart(3, '0')}`, date: daysAgoISO(daysAgo), time, client, method: 'Efectivo',
-  items, total: items.reduce((a, i) => a + i.qty * i.price, 0)
-})
-const it = (code, name, qty, price) => ({ code, name, qty, price })
-const sales = ref([
-  mkSale(1, 0, '10:20', 'Carlos Mendoza', [it('#REP-101', 'Aceite Sintético 10W40 4T (1L)', 2, 45000), it('#REP-105', 'Filtro de Aceite Yamaha FZ 25', 1, 28000)]),
-  mkSale(2, 0, '11:05', 'Andrea Gómez', [it('#REP-102', 'Kit de Arrastre Pulsar NS 200', 1, 210000)]),
-  mkSale(3, 1, '15:40', 'Alejandro Morales', [it('#REP-103', 'Pastillas de Freno Delanteras', 2, 65000)]),
-  mkSale(4, 3, '09:15', 'Diana Marcela', [it('#REP-104', 'Bujía Iridium CR9EIX', 2, 52000)]),
-  mkSale(5, 12, '16:30', 'Carlos Mendoza', [it('#REP-101', 'Aceite Sintético 10W40 4T (1L)', 1, 45000), it('#REP-104', 'Bujía Iridium CR9EIX', 1, 52000)]),
-  mkSale(6, 40, '12:10', 'Andrea Gómez', [it('#REP-105', 'Filtro de Aceite Yamaha FZ 25', 2, 28000)]),
-  mkSale(7, 100, '10:00', 'Consumidor Final', [it('#REP-102', 'Kit de Arrastre Pulsar NS 200', 1, 210000)]),
-  mkSale(8, 400, '14:25', 'Diana Marcela', [it('#REP-103', 'Pastillas de Freno Delanteras', 1, 65000)])
-])
 
+/* ---------- Ventas ---------- */
 const sumSales = (list) =>
   Array.isArray(list) ? list.reduce((a, s) => a + (Number(s?.total) || 0), 0) : 0
-let saleCounter = sales.value.length
+
 const saleSummary = (s) => {
   const items = Array.isArray(s?.items) ? s.items : []
   if (!items.length) return 'Sin repuestos'
@@ -637,7 +645,6 @@ const filteredSales = computed(() => {
   })
 })
 
-// Paneles del menú de indicadores
 const periods = [{ value: 'dia', label: 'Día' }, { value: 'mes', label: 'Mes' }, { value: 'anio', label: 'Año' }]
 const salesPeriod = ref('dia')
 const totalGroup = ref('dia')
@@ -704,6 +711,7 @@ const inCartQty = (code) =>
 
 const remainingStock = (code) =>
   Math.max(0, stockOf(code) - inCartQty(code))
+
 const openSaleModal = (productCode = null, clientId = '') => {
   requiereFacturaCliente.value = Boolean(clientId)
   clientSearch.value = ''
@@ -734,9 +742,12 @@ const addLine = () => {
   if (!product) { saleError.value = 'Selecciona un repuesto.'; return }
   if (!qty || qty < 1) { saleError.value = 'La cantidad debe ser al menos 1.'; return }
   const existing = cartLines.value.find(l => l.code === product.code)
-  if ((existing ? existing.qty : 0) + qty > product.stock) { saleError.value = `Solo hay ${product.stock} u. disponibles de "${product.name}".`; return }
+  if ((existing ? existing.qty : 0) + qty > product.stock) {
+    saleError.value = `Solo hay ${product.stock} u. disponibles de "${product.name}".`
+    return
+  }
   if (existing) existing.qty += qty
-  else cartLines.value.push({ code: product.code, name: product.name, price: product.price, qty })
+  else cartLines.value.push({ id: product.id, code: product.code, name: product.name, price: product.price, qty })
   saleForm.value.productCode = ''
   saleForm.value.qty = 1
 }
@@ -748,32 +759,71 @@ const changeQty = (line, delta) => {
   if (next > stockOf(line.code)) { saleError.value = `Solo hay ${stockOf(line.code)} u. disponibles de "${line.name}".`; return }
   line.qty = next
 }
-  const confirmSale = () => {
+const confirmSale = async () => {
+  if (guardandoVenta.value) return
   if (requiereFacturaCliente.value && !saleForm.value.clientId) {
     saleError.value = 'Selecciona un cliente registrado o desmarca la factura a cliente registrado.'
     return
   }
-  if (!cartLines.value.length) { saleError.value = 'Agrega al menos un repuesto a la venta.'; return }
-  for (const l of cartLines.value) {
-    if (l.qty > stockOf(l.code)) { saleError.value = `El stock de "${l.name}" cambió. Ajusta la cantidad.`; return }
+  if (!cartLines.value.length) {
+    saleError.value = 'Agrega al menos un repuesto a la venta.'
+    return
   }
-  cartLines.value.forEach(l => {
-    const p = products.value.find(x => x.code === l.code)
-    if (p) { p.stock -= l.qty; p.sold += l.qty }
-  })
-  saleCounter += 1
-  const client = clients.value.find(c => String(c.id) === String(saleForm.value.clientId))
-  sales.value.push({
-    id: Date.now(), code: `#VTA-${String(saleCounter).padStart(3, '0')}`, date: todayISO(),
-    time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    client: client ? (client.name || client.nombre || 'Consumidor Final') : 'Consumidor Final', method: 'Efectivo',
-    items: cartLines.value.map(l => ({ ...l })), total: cartTotal.value
-  })
-  showSaleModal.value = false
-  activeTab.value = 'ventas'
-  showToast('Venta registrada y stock actualizado.')
-}
+  for (const l of cartLines.value) {
+    if (l.qty > stockOf(l.code)) {
+      saleError.value = `El stock de "${l.name}" cambió. Ajusta la cantidad.`
+      return
+    }
+  }
 
+  guardandoVenta.value = true
+  saleError.value = ''
+
+  try {
+    const clienteId = requiereFacturaCliente.value ? saleForm.value.clientId : null
+    const ventaCreada = await crearVenta({
+      clienteId,
+      metodoPago: 'EFECTIVO',
+      items: cartLines.value
+    })
+
+    const ventaLista = {
+      ...ventaCreada,
+      date: ventaCreada?.date || todayISO(),
+      time: ventaCreada?.time || new Date().toTimeString().slice(0, 5),
+      items:
+        Array.isArray(ventaCreada?.items) && ventaCreada.items.length
+          ? ventaCreada.items
+          : cartLines.value.map((l) => ({ ...l })),
+      total:
+        Number(ventaCreada?.total) > 0 ? Number(ventaCreada.total) : cartTotal.value
+    }
+
+    const [ventasActualizadas, piezasActualizadas] = await Promise.all([
+      listarVentas().catch(() => null),
+      listarPiezasVenta().catch(() => null)
+    ])
+
+    if (Array.isArray(ventasActualizadas)) {
+      const yaEsta = ventasActualizadas.some((v) => String(v.id) === String(ventaLista.id))
+      sales.value = yaEsta ? ventasActualizadas : [...ventasActualizadas, ventaLista]
+    } else {
+      sales.value = [...sales.value, ventaLista]
+    }
+
+    if (Array.isArray(piezasActualizadas)) {
+      products.value = piezasActualizadas
+    }
+
+    showSaleModal.value = false
+    activeTab.value = 'ventas'
+    showToast('Venta registrada y stock actualizado.')
+  } catch (err) {
+    saleError.value = err?.message || 'No se pudo registrar la venta.'
+  } finally {
+    guardandoVenta.value = false
+  }
+}
 /* ---------- Citas ---------- */
 const citas = ref([
   { id: 1, time24: '09:00', cliente: 'Alejandro Morales', moto: 'Pulsar NS 200', placa: 'XYZ-123' },
@@ -807,101 +857,660 @@ const saveCita = () => {
 }
 </script>
 <style scoped>
-.card { background-color: var(--bg-card); border: 1px solid var(--border-color); border-radius: 16px; padding: 24px; }
-.main-card { display: flex; flex-direction: column; gap: 22px; }
-.main-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; }
-.header-left { display: flex; align-items: center; gap: 14px; }
-.header-titles h3 { font-size: 17px; font-weight: 600; margin: 0 0 4px; }
-.header-titles p { font-size: 12px; color: var(--text-secondary); margin: 0; }
-.controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.search-box { position: relative; display: flex; align-items: center; }
-.search-ico { position: absolute; left: 12px; color: var(--text-secondary); }
-.search-input { background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 10px; padding: 8px 14px 8px 36px; color: var(--text-primary); font-size: 12px; outline: none; width: 230px; height: 40px; box-sizing: border-box; }
-.search-input:focus { border-color: #E67E22; }
-.view-toggle { display: flex; background: var(--input-bg); border: 1px solid var(--border-color); padding: 4px; border-radius: 10px; gap: 4px; height: 40px; box-sizing: border-box; align-items: center; }
-.toggle-btn { background: transparent; border: none; color: var(--text-secondary); padding: 6px 12px; border-radius: 6px; font-size: 12px; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: all 0.2s; }
-.toggle-btn:hover { color: #E67E22; }
-.toggle-btn.active { background-color: #E67E22; color: #FFFFFF; font-weight: 600; }
-.btn-primary { background-color: #E67E22; color: #FFFFFF; border: none; border-radius: 10px; padding: 8px 16px; font-size: 13px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 8px; height: 40px; transition: background-color 0.2s; }
-.btn-primary:hover:not(:disabled) { background-color: #D35400; }
-.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-primary.big { height: 46px; padding: 0 22px; font-size: 14px; }
-.empty { font-size: 13px; color: var(--text-secondary); margin: 0; }
+.card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  padding: 24px;
+}
 
-.big-list { display: flex; flex-direction: column; gap: 14px; }
-.big-row { display: flex; align-items: center; gap: 20px; background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 16px; padding: 20px 24px; transition: transform 0.2s, border-color 0.2s; }
-.big-row.clickable, .big-card.clickable { cursor: pointer; }
-.big-row.clickable:hover { transform: translateX(4px); border-color: #E67E22; }
-.big-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.big-main h4 { margin: 0; font-size: 19px; font-weight: 700; }
-.big-code { font-size: 12px; font-weight: 700; color: var(--text-secondary); }
-.big-sub { font-size: 14px; color: var(--text-secondary); }
-.big-end { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex-shrink: 0; }
-.big-end strong { font-size: 15px; }
-.money { font-size: 21px !important; color: #2ECC71; }
-.method-badge, .status-pill { font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 6px; background: rgba(46, 204, 113, 0.15); color: #2ECC71; }
-.status-pill.right { align-self: flex-end; }
-.plate { color: #E67E22; font-size: 16px; }
-.big-avatar { width: 56px; height: 56px; border-radius: 14px; background: rgba(230, 126, 34, 0.15); color: #E67E22; font-weight: 800; font-size: 20px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.big-avatar.lg { width: 76px; height: 76px; font-size: 26px; border-radius: 18px; }
-.big-avatar.xl { width: 92px; height: 92px; font-size: 32px; border-radius: 22px; }
-.big-time { min-width: 100px; font-size: 20px; font-weight: 800; color: #E67E22; }
-.big-time-lg { font-size: 26px; font-weight: 800; color: #E67E22; }
-.big-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 22px; }
-.big-card { background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 20px; padding: 26px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s; }
-.big-card:hover { transform: translateY(-4px); box-shadow: 0 12px 26px rgba(0, 0, 0, 0.2); border-color: #E67E22; }
-.big-card h4 { margin: 6px 0 0; font-size: 21px; font-weight: 700; }
-.big-chip { margin-top: 6px; font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: 8px; background: rgba(230, 126, 34, 0.12); color: #E67E22; }
+.main-card {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
 
-.detail-top { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
-.detail-grid { flex: 1; display: grid; grid-template-columns: repeat(2, minmax(150px, 1fr)); gap: 14px; }
-.detail-grid.single { grid-template-columns: 1fr 1fr; }
-.detail-grid div { background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }
-.detail-grid span { font-size: 11px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.4px; }
-.detail-grid strong { font-size: 16px; }
+.main-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
 
-.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.6); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; z-index: 100; padding: 16px; }
-.modal-card { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 16px; width: 440px; max-width: 100%; max-height: 90vh; overflow-y: auto; padding: 24px; display: flex; flex-direction: column; gap: 16px; }
-.modal-card.modal-wide { width: 580px; }
-.modal-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 12px; }
-.modal-header h3 { font-size: 16px; margin: 0; font-weight: 600; }
-.close-btn { background: transparent; border: none; color: var(--text-secondary); cursor: pointer; display: flex; }
-.close-btn:hover { color: var(--text-primary); }
-.modal-body { display: flex; flex-direction: column; gap: 12px; }
-.form-group { display: flex; flex-direction: column; gap: 4px; }
-.form-group.grow { flex: 1; min-width: 0; }
-.form-group label { font-size: 11px; font-weight: 700; color: var(--text-secondary); }
-.form-input { background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 8px; padding: 8px 12px; color: var(--text-primary); font-size: 13px; outline: none; width: 100%; box-sizing: border-box; }
-.form-input:focus { border-color: #E67E22; }
-.form-error { font-size: 12px; color: #E74C3C; margin: 0; }
-.btn-save { background: #E67E22; color: #FFF; border: none; border-radius: 8px; padding: 10px 16px; font-weight: 600; cursor: pointer; transition: background-color 0.2s, opacity 0.2s; }
-.btn-save:hover:not(:disabled) { background: #D35400; }
-.btn-save:disabled { opacity: 0.5; cursor: not-allowed; }
-.add-line-row { display: flex; align-items: flex-end; gap: 10px; }
-.qty-group { width: 80px; }
-.btn-add-line { background: #E67E22; color: #FFF; border: none; border-radius: 8px; width: 38px; height: 36px; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.btn-add-line:hover { background: #D35400; }
-.cart-box { background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 8px; min-height: 52px; }
-.cart-empty { font-size: 12px; color: var(--text-secondary); margin: 0; padding: 6px 4px; }
-.cart-line { display: flex; align-items: center; gap: 12px; padding: 6px 4px; border-bottom: 1px solid var(--border-color); }
-.cart-line:last-child { border-bottom: none; }
-.cart-line-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.cart-line-info strong { font-size: 13px; }
-.cart-line-info span { font-size: 11px; color: var(--text-secondary); }
-.cart-qty { display: flex; align-items: center; gap: 8px; }
-.cart-qty span { font-size: 13px; font-weight: 700; min-width: 18px; text-align: center; }
-.cart-qty button { background: var(--bg-card); border: 1px solid var(--border-color); color: var(--text-primary); width: 24px; height: 24px; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
-.cart-qty button:hover { border-color: #E67E22; color: #E67E22; }
-.cart-line-total { font-size: 13px; font-weight: 700; color: #2ECC71; min-width: 84px; text-align: right; }
-.cart-remove { background: transparent; border: none; color: var(--text-secondary); cursor: pointer; display: flex; padding: 4px; border-radius: 6px; }
-.cart-remove:hover { color: #E74C3C; background: rgba(231, 76, 60, 0.1); }
-.method-selector { display: flex; gap: 8px; }
-.method-option { flex: 1; background: var(--input-bg); border: 1px solid var(--border-color); color: var(--text-secondary); border-radius: 8px; padding: 8px 10px; font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 6px; }
-.method-option.active { background: #E67E22; border-color: #E67E22; color: #FFFFFF; }
-.cart-total-row { display: flex; justify-content: space-between; align-items: center; font-size: 14px; border-top: 1px solid var(--border-color); padding-top: 12px; }
-.cart-total-row strong { font-size: 20px; color: #2ECC71; }
-.modal-actions { display: flex; justify-content: flex-end; }
-.toast { position: fixed; bottom: 24px; right: 24px; background: var(--bg-card); color: var(--text-primary); border: 1px solid #E67E22; border-left-width: 4px; border-radius: 10px; padding: 12px 16px; font-size: 13px; font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,0.3); z-index: 200; }
-@media (max-width: 768px) { .big-row { flex-wrap: wrap; } .big-end { align-items: flex-start; } }
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.header-titles h3 {
+  font-size: 17px;
+  font-weight: 600;
+  margin: 0 0 4px;
+  color: var(--text-primary);
+}
+
+.header-titles p {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.search-ico {
+  position: absolute;
+  left: 12px;
+  color: var(--text-secondary);
+  pointer-events: none;
+}
+
+.search-input {
+  background: var(--input-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 8px 14px 8px 36px;
+  color: var(--text-primary);
+  font-size: 12px;
+  outline: none;
+  width: 230px;
+  height: 40px;
+  box-sizing: border-box;
+}
+
+.search-input:focus {
+  border-color: #E67E22;
+}
+
+.view-toggle {
+  display: flex;
+  background: var(--input-bg);
+  border: 1px solid var(--border-color);
+  padding: 4px;
+  border-radius: 10px;
+  gap: 4px;
+  height: 40px;
+  box-sizing: border-box;
+  align-items: center;
+}
+
+.toggle-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.2s;
+}
+
+.toggle-btn:hover {
+  color: #E67E22;
+}
+
+.toggle-btn.active {
+  background-color: #E67E22;
+  color: #FFFFFF;
+  font-weight: 600;
+}
+
+.btn-primary {
+  background-color: #E67E22;
+  color: #FFFFFF;
+  border: none;
+  border-radius: 10px;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  transition: background-color 0.2s;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background-color: #D35400;
+}
+
+.btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-primary.big {
+  height: 46px;
+  padding: 0 22px;
+  font-size: 14px;
+}
+
+.empty {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+.big-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.big-row {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  background: var(--input-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  padding: 20px 24px;
+  transition: transform 0.2s, border-color 0.2s;
+}
+
+.big-row.clickable,
+.big-card.clickable {
+  cursor: pointer;
+}
+
+.big-row.clickable:hover {
+  transform: translateX(4px);
+  border-color: #E67E22;
+}
+
+.big-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.big-main h4 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.big-code {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.big-sub {
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.big-end {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  flex-shrink: 0;
+  color: var(--text-primary);
+}
+
+.big-end strong {
+  font-size: 15px;
+}
+
+.money {
+  font-size: 21px !important;
+  color: #2ECC71;
+}
+
+.method-badge,
+.status-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(46, 204, 113, 0.15);
+  color: #2ECC71;
+}
+
+.status-pill.right {
+  align-self: flex-end;
+}
+
+.plate {
+  color: #E67E22;
+  font-size: 16px;
+}
+
+.big-avatar {
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  background: rgba(230, 126, 34, 0.15);
+  color: #E67E22;
+  font-weight: 800;
+  font-size: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.big-avatar.lg {
+  width: 76px;
+  height: 76px;
+  font-size: 26px;
+  border-radius: 18px;
+}
+
+.big-avatar.xl {
+  width: 92px;
+  height: 92px;
+  font-size: 32px;
+  border-radius: 22px;
+}
+
+.big-time {
+  min-width: 100px;
+  font-size: 20px;
+  font-weight: 800;
+  color: #E67E22;
+}
+
+.big-time-lg {
+  font-size: 26px;
+  font-weight: 800;
+  color: #E67E22;
+}
+
+.big-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 22px;
+}
+
+.big-card {
+  background: var(--input-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 20px;
+  padding: 26px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s;
+}
+
+.big-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.2);
+  border-color: #E67E22;
+}
+
+.big-card h4 {
+  margin: 6px 0 0;
+  font-size: 21px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.big-chip {
+  margin-top: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(230, 126, 34, 0.12);
+  color: #E67E22;
+}
+
+.detail-top {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  flex-wrap: wrap;
+}
+
+.detail-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(150px, 1fr));
+  gap: 14px;
+}
+
+.detail-grid.single {
+  grid-template-columns: 1fr 1fr;
+}
+
+.detail-grid div {
+  background: var(--input-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.detail-grid span {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.detail-grid strong {
+  font-size: 16px;
+  color: var(--text-primary);
+}
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  padding: 16px;
+}
+
+.modal-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  width: 440px;
+  max-width: 100%;
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.modal-card.modal-wide {
+  width: 580px;
+}
+
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid var(--border-color);
+  padding-bottom: 12px;
+}
+
+.modal-header h3 {
+  font-size: 16px;
+  margin: 0;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.close-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: flex;
+}
+
+.close-btn:hover {
+  color: var(--text-primary);
+}
+
+.modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.form-group.grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.form-group label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.form-input {
+  background: var(--input-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 8px 12px;
+  color: var(--text-primary);
+  font-size: 13px;
+  outline: none;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.form-input:focus {
+  border-color: #E67E22;
+}
+
+.form-error {
+  font-size: 12px;
+  color: #E74C3C;
+  margin: 0;
+}
+
+.btn-save {
+  background: #E67E22;
+  color: #FFF;
+  border: none;
+  border-radius: 8px;
+  padding: 10px 16px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s, opacity 0.2s;
+}
+
+.btn-save:hover:not(:disabled) {
+  background: #D35400;
+}
+
+.btn-save:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.add-line-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.qty-group {
+  width: 80px;
+}
+
+.btn-add-line {
+  background: #E67E22;
+  color: #FFF;
+  border: none;
+  border-radius: 8px;
+  width: 38px;
+  height: 36px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.btn-add-line:hover {
+  background: #D35400;
+}
+
+.cart-box {
+  background: var(--input-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 52px;
+}
+
+.cart-empty {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin: 0;
+  padding: 6px 4px;
+}
+
+.cart-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.cart-line:last-child {
+  border-bottom: none;
+}
+
+.cart-line-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cart-line-info strong {
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.cart-line-info span {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.cart-qty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cart-qty span {
+  font-size: 13px;
+  font-weight: 700;
+  min-width: 18px;
+  text-align: center;
+  color: var(--text-primary);
+}
+
+.cart-qty button {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cart-qty button:hover {
+  border-color: #E67E22;
+  color: #E67E22;
+}
+
+.cart-line-total {
+  font-size: 13px;
+  font-weight: 700;
+  color: #2ECC71;
+  min-width: 84px;
+  text-align: right;
+}
+
+.cart-remove {
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: flex;
+  padding: 4px;
+  border-radius: 6px;
+}
+
+.cart-remove:hover {
+  color: #E74C3C;
+  background: rgba(231, 76, 60, 0.1);
+}
+
+.cart-total-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 14px;
+  border-top: 1px solid var(--border-color);
+  padding-top: 12px;
+  color: var(--text-primary);
+}
+
+.cart-total-row strong {
+  font-size: 20px;
+  color: #2ECC71;
+}
+
+.toast {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  border: 1px solid #E67E22;
+  border-left-width: 4px;
+  border-radius: 10px;
+  padding: 12px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+  z-index: 200;
+}
+
+@media (max-width: 768px) {
+  .big-row {
+    flex-wrap: wrap;
+  }
+
+  .big-end {
+    align-items: flex-start;
+  }
+}
 </style>
-
