@@ -43,12 +43,13 @@ public class OrdenTrabajoService {
         this.garantiaRepository = garantiaRepository;
     }
 
-    @Transactional(readOnly = true)
+   @Transactional(readOnly = true)
     public List<OrdenTrabajoDto> listar(EstadoOrden estado) {
         Usuario actual = obtenerUsuarioAutenticado();
+        boolean esMecanico = actual != null && actual.getRol() == Rol.MECANICO;
         List<OrdenTrabajo> ordenes;
 
-        if (actual != null && actual.getRol() == Rol.MECANICO) {
+        if (esMecanico) {
             ordenes = ordenRepository.findByMecanicoAsignadoIdOrderByCreadoAtDesc(actual.getId());
             if (estado != null) {
                 ordenes = ordenes.stream().filter(o -> o.getEstado() == estado).toList();
@@ -58,7 +59,7 @@ public class OrdenTrabajoService {
         } else {
             ordenes = ordenRepository.findAllByOrderByCreadoAtDesc();
         }
-        return ordenes.stream().map(OrdenTrabajoDto::from).toList();
+        return ordenes.stream().map(o -> OrdenTrabajoDto.from(o, esMecanico)).toList();
     }
 
     @Transactional(readOnly = true)
@@ -87,11 +88,13 @@ public class OrdenTrabajoService {
                 .toList();
     }
 
-    @Transactional(readOnly = true)
+   @Transactional(readOnly = true)
     public OrdenTrabajoDto obtenerPorId(Long id) {
         OrdenTrabajo orden = buscarOrden(id);
         validarAccesoLecturaMecanico(orden);
-        return OrdenTrabajoDto.from(orden);
+        Usuario actual = obtenerUsuarioAutenticado();
+        boolean esMecanico = actual != null && actual.getRol() == Rol.MECANICO;
+        return OrdenTrabajoDto.from(orden, esMecanico);
     }
 
     @Transactional(readOnly = true)

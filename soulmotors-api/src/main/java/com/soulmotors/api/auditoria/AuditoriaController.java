@@ -10,7 +10,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping({"/auditoria", "/audit-log"})
-@PreAuthorize("hasRole('ADMINISTRADOR', 'GERENTE")
+@PreAuthorize("hasAnyRole('ADMINISTRADOR', 'GERENTE')")
 public class AuditoriaController {
 
     private final AuditoriaService auditoriaService;
