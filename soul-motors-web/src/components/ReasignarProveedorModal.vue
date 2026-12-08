@@ -276,7 +276,7 @@ function confirmar() {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(15, 23, 42, 0.6);
+  background: rgba(0, 0, 0, 0.65);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -289,11 +289,12 @@ function confirmar() {
   max-width: 680px;
   max-height: 90vh;
   overflow-y: auto;
-  background: #ffffff;
-  color: #1e293b;
+  background: var(--bg-card, #ffffff);
+  color: var(--text-primary, #1e293b);
+  border: 1px solid var(--border-color, #e2e8f0);
   border-radius: 12px;
   padding: 20px 24px;
-  box-shadow: 0 20px 45px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 20px 45px rgba(0, 0, 0, 0.35);
 }
 
 .modal-header {
@@ -315,12 +316,13 @@ function confirmar() {
 .modal-header h3 {
   margin: 0;
   font-size: 18px;
+  color: var(--text-primary, #1e293b);
 }
 
 .btn-cerrar {
-  border: none;
-  background: #f1f5f9;
-  color: #334155;
+  border: 1px solid var(--border-color, #cbd5e1);
+  background: var(--input-bg, #f1f5f9);
+  color: var(--text-primary, #334155);
   border-radius: 8px;
   width: 32px;
   height: 32px;
@@ -331,8 +333,8 @@ function confirmar() {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 10px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--input-bg, #f8fafc);
+  border: 1px solid var(--border-color, #e2e8f0);
   border-radius: 8px;
   padding: 12px;
   margin-bottom: 12px;
@@ -341,17 +343,18 @@ function confirmar() {
 .resumen-pedido .label {
   display: block;
   font-size: 12px;
-  color: #64748b;
+  color: var(--text-secondary, #64748b);
 }
 
 .resumen-pedido .valor {
   font-size: 14px;
+  color: var(--text-primary, #1e293b);
 }
 
 .alerta-incumplimiento {
-  background: #fef2f2;
+  background: rgba(220, 38, 38, 0.12);
   border-left: 4px solid #dc2626;
-  color: #991b1b;
+  color: var(--text-primary, #991b1b);
   padding: 10px 12px;
   border-radius: 6px;
   font-size: 13px;
@@ -370,7 +373,7 @@ function confirmar() {
 .criterio-label {
   font-size: 13px;
   font-weight: 600;
-  color: #475569;
+  color: var(--text-secondary, #475569);
 }
 
 .criterio-botones {
@@ -380,9 +383,9 @@ function confirmar() {
 }
 
 .btn-criterio {
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #334155;
+  border: 1px solid var(--border-color, #cbd5e1);
+  background: var(--input-bg, #ffffff);
+  color: var(--text-primary, #334155);
   padding: 6px 12px;
   border-radius: 6px;
   font-size: 12px;
@@ -391,8 +394,8 @@ function confirmar() {
 }
 
 .btn-criterio.activo {
-  background: #0f172a;
-  border-color: #0f172a;
+  background: #ea580c;
+  border-color: #ea580c;
   color: #ffffff;
 }
 
@@ -405,7 +408,8 @@ function confirmar() {
 
 .tarjeta-alternativo {
   display: block;
-  border: 1.5px solid #cbd5e1;
+  border: 1.5px solid var(--border-color, #cbd5e1);
+  background: var(--input-bg, transparent);
   border-radius: 10px;
   padding: 12px 14px;
   cursor: pointer;
@@ -414,7 +418,7 @@ function confirmar() {
 
 .tarjeta-alternativo.seleccionado {
   border-color: #ea580c;
-  background: #fff7ed;
+  background: rgba(234, 88, 12, 0.12);
 }
 
 .radio-oculto {
@@ -433,8 +437,9 @@ function confirmar() {
   display: inline-block;
   font-size: 11px;
   font-weight: 700;
-  background: #e2e8f0;
-  color: #1e293b;
+  background: var(--bg-card, #e2e8f0);
+  border: 1px solid var(--border-color, #cbd5e1);
+  color: var(--text-primary, #1e293b);
   padding: 2px 8px;
   border-radius: 999px;
   margin-bottom: 4px;
@@ -443,11 +448,12 @@ function confirmar() {
 .alt-nombre {
   margin: 0;
   font-size: 15px;
+  color: var(--text-primary, #1e293b);
 }
 
 .alt-nit {
   font-size: 12px;
-  color: #64748b;
+  color: var(--text-secondary, #64748b);
 }
 
 .alt-costo {
@@ -457,20 +463,21 @@ function confirmar() {
 .alt-costo strong {
   display: block;
   font-size: 15px;
+  color: var(--text-primary, #1e293b);
 }
 
 .diferencia {
   font-size: 12px;
   font-weight: 600;
-  color: #475569;
+  color: var(--text-secondary, #475569);
 }
 
 .diferencia.ahorro {
-  color: #15803d;
+  color: #2ecc71;
 }
 
 .diferencia.sobrecosto {
-  color: #b45309;
+  color: #e67e22;
 }
 
 .alt-meta {
@@ -478,7 +485,7 @@ function confirmar() {
   flex-wrap: wrap;
   gap: 16px;
   font-size: 13px;
-  color: #334155;
+  color: var(--text-secondary, #334155);
 }
 
 .campo-motivo {
@@ -491,10 +498,13 @@ function confirmar() {
 .campo-motivo label {
   font-size: 13px;
   font-weight: 600;
+  color: var(--text-primary, #1e293b);
 }
 
 .campo-motivo textarea {
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--border-color, #cbd5e1);
+  background: var(--input-bg, #ffffff);
+  color: var(--text-primary, #1e293b);
   border-radius: 8px;
   padding: 8px 10px;
   font-family: inherit;
@@ -502,7 +512,7 @@ function confirmar() {
 }
 
 .error-texto {
-  color: #dc2626;
+  color: #e74c3c;
   font-size: 13px;
   font-weight: 600;
   margin: 4px 0 8px;
@@ -512,7 +522,9 @@ function confirmar() {
 .estado-vacio {
   padding: 16px;
   text-align: center;
-  background: #f8fafc;
+  background: var(--input-bg, #f8fafc);
+  color: var(--text-secondary, #475569);
+  border: 1px solid var(--border-color, #e2e8f0);
   border-radius: 8px;
   font-size: 13px;
   margin-bottom: 12px;
@@ -536,8 +548,9 @@ function confirmar() {
 }
 
 .btn-secundario {
-  background: #e2e8f0;
-  color: #1e293b;
+  background: var(--input-bg, #e2e8f0);
+  color: var(--text-primary, #1e293b);
+  border: 1px solid var(--border-color, #cbd5e1);
 }
 
 .btn-primario {

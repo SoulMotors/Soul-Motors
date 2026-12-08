@@ -371,27 +371,34 @@
       </div>
     </div>
 
-    <div v-if="showMovementModal" class="modal-overlay" @click.self="showMovementModal = false">
+   <div v-if="showMovementModal" class="modal-overlay" @click.self="showMovementModal = false">
       <div class="modal-card">
         <div class="modal-header"><h3>Registrar Nuevo Movimiento</h3><button class="close-btn" aria-label="Cerrar" @click="showMovementModal = false"><X :size="18" /></button></div>
         <div class="modal-body">
           <div class="form-group"><label>Concepto</label><input v-model="newMovement.title" type="text" placeholder="Ej: Venta de repuestos" class="form-input" /></div>
           <div class="form-group"><label>Categoría</label><input v-model="newMovement.category" type="text" placeholder="Ej: VENTAS" class="form-input" /></div>
           <div class="form-group"><label>Tipo</label>
-            <select v-model="newMovement.type" class="form-input"><option value="income">Ingreso (Ganancia)</option><option value="expense">Egreso (Gasto)</option></select>
+            <select v-model="newMovement.type" class="form-input">
+              <option value="income">Ingreso</option>
+              <option value="expense">Egreso</option>
+            </select>
           </div>
-          <div class="form-group"><label>Monto ($)</label><input v-model.number="newMovement.amount" type="number" min="1" class="form-input" /></div>
+          <div class="form-group"><label>Monto ($)</label><input v-model.number="newMovement.amount" type="number" min="1" max="99999999" class="form-input" /></div>
           <p v-if="movementError" class="form-error">{{ movementError }}</p>
           <button class="btn-save" @click="addMovement">Registrar en caja</button>
         </div>
       </div>
     </div>
-
     <div v-if="toastMessage" class="toast" role="status">{{ toastMessage }}</div>
   </AppShell>
 </template>
 
 <script setup>
+import { listarInventario } from '../services/inventarioService'
+import {
+  obtenerEstadoCaja,
+  registrarMovimientoCaja
+} from '../services/finanzasService'
 import { useRouter } from 'vue-router'
 import { ClipboardList,LayoutDashboard } from 'lucide-vue-next'
 import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
@@ -403,7 +410,7 @@ import AppShell from '../components/AppShell.vue'
 import MetricsMenu from '../components/MetricsMenu.vue'
 import InventoryPanel from '../components/InventoryPanel.vue'
 import WorkersMetrics from '../components/WorkersMetrics.vue'
-import { getProducts, formatCOP } from '../data/productos'
+import {  formatCOP } from '../data/productos'
 
 defineProps({ isDarkMode: Boolean })
 defineEmits(['change-view', 'toggle-theme'])
@@ -431,8 +438,12 @@ const activeSection = ref('finanzas')
 const searchQuery = ref('')
 const activeMenuId = ref(null)
 const closeMenus = () => { activeMenuId.value = null }
-onMounted(() => document.addEventListener('click', closeMenus))
-onUnmounted(() => { document.removeEventListener('click', closeMenus); clearTimeout(toastTimer) })
+onMounted(() => {
+  document.addEventListener('click', closeMenus)
+  document.addEventListener('click', closeFilter)
+  cargarDatosFinanzas()
+})
+
 
 const toastMessage = ref('')
 let toastTimer = null
@@ -446,79 +457,177 @@ const pretty = (s) => { const t = String(s).toLowerCase(); return t.charAt(0).to
 const fmtDate = (iso) => (iso ? new Date(iso + 'T00:00:00').toLocaleDateString('es-CO', { day: '2-digit', month: 'short', year: 'numeric' }) : '—')
 
 /* ---------- INVENTARIO ---------- */
-const inventoryData = ref(getProducts())
+const inventoryData = ref([])
 
-/* ---------- FINANZAS: movimientos y menú de indicadores ---------- */
-const BALANCE_BASE = 28450000
-const CUENTAS_POR_COBRAR = 5100000
-const gastosBase = [
-  { cat: 'REPUESTOS', amount: 6100000 },
-  { cat: 'NÓMINA', amount: 4200000 },
-  { cat: 'SERVICIOS PÚBLICOS', amount: 1200000 },
-  { cat: 'OTROS', amount: 800000 }
-]
+const cargarInventarioAdmin = async () => {
+  try {
+    inventoryData.value = await listarInventario()
+  } catch (err) {
+    inventoryData.value = []
+  }
+}
 
-const financeTransactions = ref([
-  { id: 1, title: 'Venta Kit de Arrastre Pulsar NS200', category: 'VENTAS', date: 'Hoy, 16:45', amount: 350000, type: 'income', isNew: false },
-  { id: 2, title: 'Pago Proveedor Lubricantes 10W40', category: 'REPUESTOS', date: 'Hoy, 14:20', amount: 1200000, type: 'expense', isNew: false },
-  { id: 3, title: 'Servicio Mantenimiento General FZ', category: 'SERVICIOS TALLER', date: 'Ayer, 11:10', amount: 180000, type: 'income', isNew: false }
-])
-const sumNew = (type) => financeTransactions.value.filter(t => t.isNew && t.type === type).reduce((a, t) => a + t.amount, 0)
-const balanceTotal = computed(() => BALANCE_BASE + sumNew('income') - sumNew('expense'))
+onMounted(() => {
+  document.addEventListener('click', closeMenus)
+  document.addEventListener('click', closeFilter)
+  cargarDatosFinanzas()
+  cargarInventarioAdmin()
+})
+
+/* ---------- FINANZAS: caja y movimientos desde API ---------- */
+const cargandoFinanzas = ref(false)
+const errorFinanzas = ref('')
+const saldoCajaApi = ref(null)
+const cuentasPorCobrarApi = ref(0)
+const gastosBase = ref([])
+const financeTransactions = ref([])
+
+const cargarDatosFinanzas = async () => {
+  cargandoFinanzas.value = true
+  errorFinanzas.value = ''
+
+  try {
+    const cajaData = await obtenerEstadoCaja()
+
+    saldoCajaApi.value =
+      typeof cajaData.saldoActual === 'number' ? cajaData.saldoActual : null
+    cuentasPorCobrarApi.value = 0
+
+    const listaMovimientos = Array.isArray(cajaData.movimientos)
+      ? cajaData.movimientos
+      : []
+    financeTransactions.value = listaMovimientos
+
+    const gastosDesdeApi = listaMovimientos
+      .filter((m) => m.type === 'expense')
+      .reduce((acc, m) => {
+        const cat = (m.category || 'GENERAL').toUpperCase()
+        acc[cat] = (acc[cat] || 0) + Number(m.amount || 0)
+        return acc
+      }, {})
+
+    gastosBase.value = Object.entries(gastosDesdeApi).map(([cat, amount]) => ({
+      cat,
+      amount
+    }))
+  } catch (err) {
+    saldoCajaApi.value = null
+    financeTransactions.value = []
+    gastosBase.value = []
+    errorFinanzas.value =
+      err?.message || 'No se pudo consultar la caja en el servidor.'
+  } finally {
+    cargandoFinanzas.value = false
+  }
+}
+
+const balanceTotal = computed(() => {
+  if (typeof saldoCajaApi.value === 'number') return saldoCajaApi.value
+  const ingresos = financeTransactions.value
+    .filter((t) => t.type === 'income')
+    .reduce((a, t) => a + Number(t.amount || 0), 0)
+  const egresos = financeTransactions.value
+    .filter((t) => t.type === 'expense')
+    .reduce((a, t) => a + Number(t.amount || 0), 0)
+  return ingresos - egresos
+})
 
 const gastosBreakdown = computed(() => {
   const map = {}
-  gastosBase.forEach(g => { map[g.cat] = (map[g.cat] || 0) + g.amount })
-  financeTransactions.value.filter(t => t.isNew && t.type === 'expense').forEach(t => {
-    const k = t.category.toUpperCase()
-    map[k] = (map[k] || 0) + t.amount
+  gastosBase.value.forEach((g) => {
+    map[g.cat] = (map[g.cat] || 0) + Number(g.amount || 0)
   })
   const total = Object.values(map).reduce((a, b) => a + b, 0) || 1
-  return Object.entries(map).map(([cat, amount]) => ({ cat, amount, pct: Math.round((amount / total) * 100) })).sort((a, b) => b.amount - a.amount)
+  return Object.entries(map)
+    .map(([cat, amount]) => ({
+      cat,
+      amount,
+      pct: Math.round((amount / total) * 100)
+    }))
+    .sort((a, b) => b.amount - a.amount)
 })
-const gastosTotal = computed(() => gastosBreakdown.value.reduce((a, g) => a + g.amount, 0))
-const recentExpenses = computed(() => financeTransactions.value.filter(t => t.type === 'expense').slice(0, 5))
 
-const receivables = ref([
-  { id: 1, cliente: 'Carlos Mendoza', concepto: 'Reparación de motor', monto: 1250000, dias: -6 },
-  { id: 2, cliente: 'Andrea Gómez', concepto: 'Kit de arrastre y mano de obra', monto: 980000, dias: 4 },
-  { id: 3, cliente: 'Flotilla Express', concepto: 'Mantenimiento preventivo de flotilla', monto: 2100000, dias: 18 },
-  { id: 4, cliente: 'Diana Marcela', concepto: 'Cambio de frenos', monto: 770000, dias: 25 }
-])
+const gastosTotal = computed(() =>
+  gastosBreakdown.value.reduce((a, g) => a + g.amount, 0)
+)
+const recentExpenses = computed(() =>
+  financeTransactions.value.filter((t) => t.type === 'expense').slice(0, 5)
+)
+
+const receivables = ref([])
 const receivableFilter = ref('all')
 const receivableState = (d) => (d < 0 ? 'Vencida' : d <= 7 ? 'Por vencer' : 'Vigente')
 const receivableTone = (d) => (d < 0 ? 'danger' : d <= 7 ? 'warning' : 'success')
-const dueText = (d) => (d < 0 ? `venció hace ${Math.abs(d)} días` : d === 0 ? 'vence hoy' : `vence en ${d} días`)
+const dueText = (d) =>
+  d < 0
+    ? `venció hace ${Math.abs(d)} días`
+    : d === 0
+      ? 'vence hoy'
+      : `vence en ${d} días`
 const filteredReceivables = computed(() =>
-  receivables.value.filter(r => receivableFilter.value === 'all' || receivableState(r.dias) === receivableFilter.value).sort((a, b) => a.dias - b.dias)
+  receivables.value
+    .filter((r) => receivableFilter.value === 'all' || receivableState(r.dias) === receivableFilter.value)
+    .sort((a, b) => a.dias - b.dias)
 )
-const overdueTotal = computed(() => receivables.value.filter(r => r.dias < 0).reduce((a, r) => a + r.monto, 0))
+const overdueTotal = computed(() =>
+  receivables.value.filter((r) => r.dias < 0).reduce((a, r) => a + r.monto, 0)
+)
 
 const financeMenu = computed(() => [
   { key: 'balance', label: 'Balance general', value: `$ ${formatCOP(balanceTotal.value)}`, icon: DollarSign, tone: 'green' },
   { key: 'gastos', label: 'Gastos y repuestos', value: `$ ${formatCOP(gastosTotal.value)}`, icon: TrendingDown, tone: 'red' },
-  { key: 'cobrar', label: 'Cuentas por cobrar', value: `$ ${formatCOP(CUENTAS_POR_COBRAR)}`, icon: CreditCard, tone: 'yellow' }
+  { key: 'cobrar', label: 'Cuentas por cobrar', value: `$ ${formatCOP(cuentasPorCobrarApi.value)}`, icon: CreditCard, tone: 'yellow' }
 ])
 
 const showMovementModal = ref(false)
 const movementError = ref('')
+const guardandoMovimiento = ref(false)
 const newMovement = ref({ title: '', category: 'VENTAS', type: 'income', amount: null })
+
 const openMovementModal = () => {
   newMovement.value = { title: '', category: 'VENTAS', type: 'income', amount: null }
   movementError.value = ''
   showMovementModal.value = true
 }
-const addMovement = () => {
+
+const MAX_MOVEMENT_AMOUNT = 999999999
+
+const addMovement = async () => {
+  if (guardandoMovimiento.value) return
   const m = newMovement.value
-  if (!m.title.trim()) { movementError.value = 'Escribe el concepto del movimiento.'; return }
-  if (!m.amount || m.amount <= 0) { movementError.value = 'El monto debe ser mayor a cero.'; return }
-  const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-  financeTransactions.value.unshift({
-    id: Date.now(), title: m.title.trim(), category: (m.category || 'GENERAL').trim().toUpperCase(),
-    type: m.type, amount: m.amount, date: `Hoy, ${now}`, isNew: true
-  })
-  showMovementModal.value = false
-  showToast('Movimiento registrado en caja.')
+  const monto = Number(m.amount)
+
+  if (!m.title.trim()) {
+    movementError.value = 'Escribe el concepto del movimiento.'
+    return
+  }
+  if (!monto || Number.isNaN(monto) || monto <= 0) {
+    movementError.value = 'El monto debe ser mayor a cero.'
+    return
+  }
+  if (monto > MAX_MOVEMENT_AMOUNT) {
+    movementError.value = `El monto no puede superar $ ${formatCOP(MAX_MOVEMENT_AMOUNT)}.`
+    return
+  }
+
+  guardandoMovimiento.value = true
+  movementError.value = ''
+
+  try {
+    await registrarMovimientoCaja({
+      title: m.title.trim(),
+      category: (m.category || 'GENERAL').trim().toUpperCase(),
+      type: m.type,
+      amount: monto
+    })
+    showMovementModal.value = false
+    await cargarDatosFinanzas()
+    showToast('Movimiento registrado en caja.')
+  } catch (err) {
+    movementError.value = err?.message || 'No se pudo registrar el movimiento en caja.'
+  } finally {
+    guardandoMovimiento.value = false
+  }
 }
 
 /* ---------- FINANZAS: gráfico por periodo (datos simulados) ---------- */

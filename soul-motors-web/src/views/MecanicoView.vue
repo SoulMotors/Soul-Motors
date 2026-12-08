@@ -400,15 +400,26 @@
                 <option v-for="p in partsCatalog" :key="p.code" :value="p.code" :disabled="p.stock === 0">{{ p.name }} ({{ p.stock }} u.)</option>
               </select>
             </div>
-            <div class="form-group qty-group"><label>Cant.</label><input v-model.number="requestForm.qty" type="number" min="1" class="form-input" /></div>
+            <div class="form-group qty-group">
+              <label>Cant.</label>
+              <input
+                v-model.number="requestForm.qty"
+                type="number"
+                min="1"
+                :max="selectedPartObj ? selectedPartObj.stock : undefined"
+                class="form-input"
+              />
+            </div>
           </div>
           <div class="form-group">
             <label>Urgencia</label>
             <select v-model="requestForm.urgencia" class="form-input"><option value="Alta">Urgente (la moto está detenida)</option><option value="Media">Media</option><option value="Baja">Baja</option></select>
           </div>
+          <p v-if="exceedsStock" class="form-error" role="alert">
+            La cantidad supera el stock disponible ({{ selectedPartObj.stock }} u.).
+          </p>
           <p v-if="requestError" class="form-error">{{ requestError }}</p>
-          <button class="btn-save" @click="sendRequest">Enviar solicitud</button>
-          <p class="hint-text">El Administrador aprueba o rechaza la solicitud. Tú no ves precios.</p>
+          <button class="btn-save" :disabled="exceedsStock" @click="sendRequest">Enviar solicitud</button>
         </div>
       </div>
     </div>
@@ -702,6 +713,14 @@ const saveRepair = () => {
 }
 
 /* ---------- Solicitar repuestos ---------- */
+const selectedPartObj = computed(() =>
+  partsCatalog.value.find(p => p.code === requestForm.value.partCode) || null
+)
+
+const exceedsStock = computed(() => {
+  if (!selectedPartObj.value) return false
+  return Number(requestForm.value.qty) > Number(selectedPartObj.value.stock)
+})
 const requestableOrders = computed(() => myOrders.value.filter(o => !isClosed(o)))
 const showRequestModal = ref(false)
 const requestError = ref('')
