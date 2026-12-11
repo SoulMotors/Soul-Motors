@@ -110,30 +110,35 @@
               <tr>
                 <th>ID</th>
                 <th>Fecha y hora</th>
-                <th>Usuario</th>
+                <th class="col-usuario">Usuario</th>
                 <th>Tabla</th>
                 <th>Acción</th>
-                <th>Detalle</th>
+                <th class="col-detalle">Detalle</th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="reg in registros" :key="reg.id">
-                <td>#{{ reg.id }}</td>
+                <td class="nowrap">#{{ reg.id }}</td>
                 <td class="nowrap">{{ formatearFechaHora(reg.creadoAt) }}</td>
-                <td>
-                  <div class="usuario-nombre">{{ reg.usuarioNombre || 'Sistema / Trigger BD' }}</div>
+                <td class="col-usuario">
+                  <div class="usuario-nombre">{{ formatearUsuario(reg) }}</div>
                   <small v-if="reg.usuarioId" class="usuario-meta">
                     ID {{ reg.usuarioId }}<span v-if="reg.usuarioUsername"> · @{{ reg.usuarioUsername }}</span>
                   </small>
                 </td>
                 <td><span class="tabla-label">{{ formatearTabla(reg.tablaAfectada) }}</span></td>
-                <td>
+                <td class="nowrap">
                   <span class="pill" :class="claseAccion(reg.accion)">
                     {{ traducirAccion(reg.accion) }}
                   </span>
                 </td>
-                <td>
-                  <p class="detalle-resumen">{{ resumirDetalle(reg) }}</p>
+                <td class="col-detalle">
+                  <div class="detalle-celda">
+                    <p class="detalle-resumen">{{ resumirDetalle(reg) }}</p>
+                    <button type="button" class="btn-ver-detalle" @click="abrirModalDetalle(reg)">
+                      Ver detalle
+                    </button>
+                  </div>
                 </td>
               </tr>
             </tbody>
@@ -159,19 +164,35 @@
           </button>
         </div>
       </section>
+
+      <div v-if="registroSeleccionado" class="au-modal-backdrop" @click.self="cerrarModalDetalle">
+        <div class="au-modal" role="dialog" aria-modal="true" aria-labelledby="au-modal-titulo">
+          <div class="au-modal-header">
+            <div>
+              <h3 id="au-modal-titulo">Detalle del registro #{{ registroSeleccionado.id }}</h3>
+              <p class="au-modal-sub">
+                {{ formatearTabla(registroSeleccionado.tablaAfectada) }} · {{ traducirAccion(registroSeleccionado.accion) }} · {{ formatearFechaHora(registroSeleccionado.creadoAt) }}
+              </p>
+            </div>
+            <button type="button" class="btn-limpiar" @click="cerrarModalDetalle">Cerrar</button>
+          </div>
+          <pre class="au-json-pre">{{ formatearJsonModal(registroSeleccionado) }}</pre>
+        </div>
+      </div>
     </div>
   </AppShell>
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ClipboardList, DollarSign, LayoutDashboard, Package, Users } from 'lucide-vue-next'
 import AppShell from '../components/AppShell.vue'
 import { consultarAuditoria, listarTablasAuditadas } from '../services/auditoriaService'
+import { normalizarRol, obtenerRolActual } from '../utils/authRol'
 
 defineProps({ isDarkMode: Boolean })
-defineEmits(['change-view', 'toggle-theme'])
+const emit = defineEmits(['change-view', 'toggle-theme'])
 
 const router = useRouter()
 
@@ -186,9 +207,13 @@ const navItems = [
 ]
 
 const handleNavigate = (key) => {
+  if (key === 'auditoria') return
+  emit('change-view', key)
+
+  const rol = normalizarRol(obtenerRolActual())
   const routesMap = {
     ordenes: '/ordenes',
-    finanzas: '/gerente',
+    finanzas: rol === 'ADMINISTRADOR' ? '/admin?seccion=finanzas' : '/gerente',
     auditoria: '/auditoria',
     'dashboard-bi': '/dashboard-bi',
     proveedores: '/proveedores',
@@ -197,11 +222,10 @@ const handleNavigate = (key) => {
   }
 
   const target = routesMap[key]
-  if (!target || router.currentRoute.value.path === target) return
+  if (!target || !router?.currentRoute?.value) return
+  if (router.currentRoute.value.path === target.split('?')[0]) return
 
-  router.push(target).catch(() => {
-    window.location.assign(target)
-  })
+  router.push(target).catch(() => {})
 }
 
 const registros = ref([])
@@ -209,6 +233,7 @@ const tablas = ref([])
 const conectadoApi = ref(false)
 const cargando = ref(false)
 const errorMsg = ref('')
+const registroSeleccionado = ref(null)
 
 const filtros = ref({
   usuarioId: '',
@@ -231,7 +256,9 @@ const TABLAS_MAP = {
   pedido_proveedor: 'Pedidos a Proveedores',
   orden_trabajo: 'Órdenes de Trabajo',
   tarea: 'Tareas',
-  pieza: 'Inventario / Piezas'
+  pieza: 'Inventario / Piezas',
+  mov_caja: 'Movimientos de Caja',
+  detalle_venta: 'Detalle de Venta'
 }
 
 const ACCIONES_MAP = {
@@ -243,19 +270,62 @@ const ACCIONES_MAP = {
 }
 
 const CAMPOS_MAP = {
+  id: 'ID',
+  sku: 'Código',
+  nombre: 'Nombre',
+  concepto: 'Concepto',
+  estado: 'Estado',
+  stock_actual: 'Stock actual',
+  stock_maximo: 'Stock máximo',
+  stockAnterior: 'Stock anterior',
+  stockNuevo: 'Stock nuevo',
+  estadoAnterior: 'Estado anterior',
+  estadoNuevo: 'Estado nuevo',
+  monto: 'Monto',
+  total_costo: 'Total costo',
+  subtotal: 'Subtotal',
+  cantidad: 'Cantidad',
+  metodo_pago: 'Método de pago',
+  tipo_movimiento: 'Tipo de movimiento',
   pedidoId: 'Pedido',
   proveedorAnteriorId: 'Proveedor anterior',
   proveedorNuevoId: 'Proveedor nuevo',
   motivo: 'Motivo',
+  motivo_incumplimiento: 'Motivo incumplimiento',
   tareaId: 'Tarea',
   empleadoAusenteId: 'Empleado anterior',
   nuevoResponsableId: 'Nuevo responsable',
   ordenId: 'Orden',
-  estadoAnterior: 'Estado anterior',
-  estadoNuevo: 'Estado nuevo',
-  sku: 'Referencia / SKU',
-  stockAnterior: 'Stock anterior',
-  stockNuevo: 'Stock nuevo'
+  venta_id: 'Venta'
+}
+
+const CAMPOS_OCULTOS = new Set([
+  'creado_at',
+  'actualizado_at',
+  'fecha_movimiento',
+  'fecha_pago',
+  'fecha_pedido',
+  'fecha_entrega_real',
+  'fecha_entrega_estimada',
+  'imagen_url',
+  'usuario_id',
+  'proveedor_id',
+  'pedido_origen_id',
+  'orden_id',
+  'pieza_id',
+  'pago_id',
+  'referencia_comprobante',
+  'categoria',
+  'sistema',
+  'precio_venta'
+])
+
+function formatearUsuario(reg) {
+  const raw = String(reg?.usuarioNombre || '').trim()
+  if (!raw || /trigger/i.test(raw) || /^sistema\s*\/\s*trigger/i.test(raw)) {
+    return 'Automático (Sistema)'
+  }
+  return raw
 }
 
 function formatearTabla(tabla) {
@@ -282,39 +352,157 @@ function claseAccion(accion) {
   return 'update'
 }
 
-function parsearObjetoDetalle(detalle) {
-  if (!detalle) return null
-  if (typeof detalle === 'object') return detalle
-  if (typeof detalle === 'string') {
-    const trimmed = detalle.trim()
-    if (!trimmed || trimmed === '{}') return null
-    try {
-      const parsed = JSON.parse(trimmed)
-      return parsed && typeof parsed === 'object' ? parsed : { Resumen: trimmed }
-    } catch {
-      return { Resumen: trimmed }
+function intentarParsearJson(texto) {
+  if (typeof texto !== 'string') return null
+  const limpio = texto.trim()
+  if (!limpio) return null
+  try {
+    return JSON.parse(limpio)
+  } catch {
+    return null
+  }
+}
+
+function extraerBloquesTexto(raw) {
+  if (!raw) return null
+  if (typeof raw === 'object') {
+    return { nuevo: raw.nuevo ?? raw.Nuevo ?? null, anterior: raw.anterior ?? raw.Anterior ?? null, plano: raw }
+  }
+  const str = String(raw).trim()
+  if (!str || str === '{}') return null
+
+  const jsonDirecto = intentarParsearJson(str)
+  if (jsonDirecto && typeof jsonDirecto === 'object') {
+    if ('nuevo' in jsonDirecto || 'anterior' in jsonDirecto || 'Nuevo' in jsonDirecto || 'Anterior' in jsonDirecto) {
+      return {
+        nuevo: jsonDirecto.nuevo ?? jsonDirecto.Nuevo ?? null,
+        anterior: jsonDirecto.anterior ?? jsonDirecto.Anterior ?? null,
+        plano: null
+      }
+    }
+    return { nuevo: jsonDirecto, anterior: null, plano: jsonDirecto }
+  }
+
+  const markerNuevo = 'Nuevo:'
+  const markerAnterior = '· Anterior:'
+  const markerRegistro = '· Registro id:'
+
+  const idxNuevo = str.indexOf(markerNuevo)
+  if (idxNuevo !== -1) {
+    const idxAnt = str.indexOf(markerAnterior, idxNuevo)
+    const idxReg = str.indexOf(markerRegistro, idxAnt !== -1 ? idxAnt : idxNuevo)
+
+    const parteNuevo = idxAnt !== -1
+      ? str.slice(idxNuevo + markerNuevo.length, idxAnt).trim()
+      : (idxReg !== -1 ? str.slice(idxNuevo + markerNuevo.length, idxReg).trim() : str.slice(idxNuevo + markerNuevo.length).trim())
+
+    const parteAnterior = idxAnt !== -1
+      ? (idxReg !== -1 ? str.slice(idxAnt + markerAnterior.length, idxReg).trim() : str.slice(idxAnt + markerAnterior.length).trim())
+      : ''
+
+    const parteRegistro = idxReg !== -1
+      ? str.slice(idxReg + markerRegistro.length).trim()
+      : ''
+
+    return {
+      nuevo: intentarParsearJson(parteNuevo),
+      anterior: intentarParsearJson(parteAnterior),
+      registroId: parteRegistro
     }
   }
-  return { Resumen: String(detalle) }
+
+  return { plano: { Resumen: str } }
+}
+
+function formatearValorCampo(clave, valor) {
+  if (valor === null || valor === undefined || valor === '') return ''
+  if (typeof valor === 'boolean') return valor ? 'Sí' : 'No'
+  if (typeof valor === 'object') return ''
+  if ((clave === 'monto' || clave === 'total_costo' || clave === 'subtotal') && !Number.isNaN(Number(valor))) {
+    return `$ ${Number(valor).toLocaleString('es-CO')}`
+  }
+  return String(valor)
+}
+
+function resumirObjeto(obj) {
+  if (!obj || typeof obj !== 'object') return []
+  const prioridades = ['sku', 'nombre', 'concepto', 'estado', 'stock_actual', 'stock_maximo', 'monto', 'total_costo', 'subtotal', 'cantidad', 'metodo_pago', 'tipo_movimiento', 'motivo_incumplimiento', 'id']
+  const entradas = Object.entries(obj).filter(([k, v]) => {
+    if (CAMPOS_OCULTOS.has(k)) return false
+    const txt = formatearValorCampo(k, v)
+    return Boolean(txt)
+  })
+
+  entradas.sort(([a], [b]) => {
+    const ia = prioridades.indexOf(a)
+    const ib = prioridades.indexOf(b)
+    if (ia === -1 && ib === -1) return 0
+    if (ia === -1) return 1
+    if (ib === -1) return -1
+    return ia - ib
+  })
+
+  return entradas.slice(0, 4).map(([k, v]) => {
+    const etiqueta = CAMPOS_MAP[k] || k.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase())
+    return `${etiqueta}: ${formatearValorCampo(k, v)}`
+  })
 }
 
 function resumirDetalle(reg) {
-  const obj = parsearObjetoDetalle(reg?.detalle)
-  if (!obj) {
-    return `Registro en ${formatearTabla(reg?.tablaAfectada)} sin datos adicionales.`
+  const accionTexto = traducirAccion(reg?.accion).toLowerCase()
+  const tablaTexto = formatearTabla(reg?.tablaAfectada)
+  const bloques = extraerBloquesTexto(reg?.detalle)
+
+  if (!bloques) {
+    return `Registro ${accionTexto} en ${tablaTexto}.`
   }
 
-  const partes = Object.entries(obj)
-    .filter(([, val]) => val !== null && val !== undefined && val !== '')
-    .map(([clave, val]) => {
-      const etiqueta = CAMPOS_MAP[clave] || clave.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase())
-      const valorTexto = typeof val === 'object' ? JSON.stringify(val) : String(val)
-      return `${etiqueta}: ${valorTexto}`
-    })
+  if (bloques.plano && bloques.plano.Resumen) {
+    return bloques.plano.Resumen
+  }
 
-  return partes.length
-    ? partes.join(' · ')
-    : `Registro en ${formatearTabla(reg?.tablaAfectada)} sin datos adicionales.`
+  const resumenNuevo = resumirObjeto(bloques.nuevo)
+  const identificacion = resumenNuevo.length ? resumenNuevo.join(' · ') : (bloques.registroId ? `Ref. #${bloques.registroId}` : tablaTexto)
+
+  return `Registro ${accionTexto} (${tablaTexto}): ${identificacion}`
+}
+
+function formatearJsonModal(reg) {
+  const raw = reg?.detalle
+  if (!raw) return '{}'
+  if (typeof raw === 'object') {
+    return JSON.stringify(raw, null, 2)
+  }
+  const str = String(raw).trim()
+  const jsonDirecto = intentarParsearJson(str)
+  if (jsonDirecto) {
+    return JSON.stringify(jsonDirecto, null, 2)
+  }
+
+  const bloques = extraerBloquesTexto(str)
+  if (bloques && (bloques.nuevo || bloques.anterior || bloques.registroId)) {
+    const estructurado = {}
+    if (bloques.registroId) estructurado.registroId = bloques.registroId
+    if (bloques.nuevo) estructurado.nuevo = bloques.nuevo
+    if (bloques.anterior) estructurado.anterior = bloques.anterior
+    return JSON.stringify(estructurado, null, 2)
+  }
+
+  return str
+}
+
+function abrirModalDetalle(reg) {
+  registroSeleccionado.value = reg
+}
+
+function cerrarModalDetalle() {
+  registroSeleccionado.value = null
+}
+
+function manejarTeclaEscape(e) {
+  if (e.key === 'Escape' && registroSeleccionado.value) {
+    cerrarModalDetalle()
+  }
 }
 
 const fechaFormatter = new Intl.DateTimeFormat('es-CO', {
@@ -375,7 +563,12 @@ async function buscar(paginaObjetivo = 0) {
   } catch (err) {
     conectadoApi.value = false
     registros.value = []
-    paginacion.value.totalElementos = 0
+    paginacion.value = {
+      pagina: 0,
+      tamanio: paginacion.value.tamanio || 20,
+      totalElementos: 0,
+      totalPaginas: 1
+    }
     errorMsg.value = err?.message || 'No se pudo consultar la auditoría.'
   } finally {
     cargando.value = false
@@ -383,6 +576,7 @@ async function buscar(paginaObjetivo = 0) {
 }
 
 onMounted(async () => {
+  window.addEventListener('keydown', manejarTeclaEscape)
   try {
     const lista = await listarTablasAuditadas()
     tablas.value = Array.isArray(lista) ? lista : []
@@ -393,6 +587,10 @@ onMounted(async () => {
     }
   }
   await buscar(0)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', manejarTeclaEscape)
 })
 </script>
 
@@ -462,7 +660,8 @@ onMounted(async () => {
 
 .btn-primario,
 .btn-refrescar,
-.btn-limpiar {
+.btn-limpiar,
+.btn-ver-detalle {
   border-radius: 10px;
   font-size: 13px;
   font-weight: 600;
@@ -492,6 +691,21 @@ onMounted(async () => {
 .btn-limpiar:hover:not(:disabled) {
   border-color: #E67E22;
   color: #E67E22;
+}
+
+.btn-ver-detalle {
+  padding: 5px 11px;
+  font-size: 12px;
+  background: var(--input-bg);
+  color: #E67E22;
+  border-color: rgba(230, 126, 34, 0.45);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.btn-ver-detalle:hover {
+  background: rgba(230, 126, 34, 0.14);
+  border-color: #E67E22;
 }
 
 .btn-primario:disabled,
@@ -616,6 +830,15 @@ onMounted(async () => {
   letter-spacing: 0.04em;
 }
 
+.col-usuario {
+  min-width: 185px;
+}
+
+.col-detalle {
+  min-width: 300px;
+  max-width: 540px;
+}
+
 .nowrap {
   white-space: nowrap;
 }
@@ -623,6 +846,7 @@ onMounted(async () => {
 .usuario-nombre {
   font-weight: 700;
   color: var(--text-primary);
+  line-height: 1.35;
 }
 
 .usuario-meta {
@@ -639,6 +863,7 @@ onMounted(async () => {
   border-radius: 6px;
   font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .pill {
@@ -672,12 +897,24 @@ onMounted(async () => {
   border-color: rgba(231, 76, 60, 0.35);
 }
 
+.detalle-celda {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .detalle-resumen {
   margin: 0;
-  max-width: 420px;
-  line-height: 1.45;
+  line-height: 1.4;
   font-size: 12px;
   color: var(--text-primary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .paginacion-bar {
@@ -685,5 +922,66 @@ onMounted(async () => {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 14px;
+}
+
+.au-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.65);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 1000;
+}
+
+.au-modal {
+  width: 100%;
+  max-width: 720px;
+  max-height: 85vh;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+}
+
+.au-modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.au-modal-header h3 {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.au-modal-sub {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.au-json-pre {
+  margin: 0;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--input-bg);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow: auto;
+  max-height: 60vh;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: Consolas, Monaco, 'Courier New', monospace;
 }
 </style>

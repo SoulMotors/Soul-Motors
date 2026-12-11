@@ -36,18 +36,77 @@ function normalizarLista(data) {
   return []
 }
 
+function obtenerPrimerElementoLista(raw) {
+  const listas = [raw?.motos, raw?.vehiculos, raw?.motocicletas, raw?.fichas]
+  for (const lista of listas) {
+    if (Array.isArray(lista) && lista.length > 0 && lista[0] && typeof lista[0] === 'object') {
+      return lista[0]
+    }
+  }
+  return null
+}
+
+function extraerMotoCliente(raw) {
+  if (!raw || typeof raw !== 'object') return ''
+  const primero = obtenerPrimerElementoLista(raw)
+  const candidato =
+    raw.moto ??
+    raw.vehiculo ??
+    raw.modeloMoto ??
+    raw.modeloVehiculo ??
+    raw.motocicleta ??
+    primero?.moto ??
+    primero?.modelo ??
+    primero?.nombre ??
+    primero?.marca ??
+    ''
+
+  if (typeof candidato === 'string') return candidato.trim()
+  if (candidato && typeof candidato === 'object') {
+    const marca = String(candidato.marca || '').trim()
+    const modelo = String(candidato.modelo || candidato.nombre || '').trim()
+    return [marca, modelo].filter(Boolean).join(' ').trim()
+  }
+  return ''
+}
+
+function extraerPlacaCliente(raw) {
+  if (!raw || typeof raw !== 'object') return ''
+  const primero = obtenerPrimerElementoLista(raw)
+  const candidato =
+    raw.placa ??
+    raw.placaMoto ??
+    raw.placaVehiculo ??
+    raw.patente ??
+    raw.vehiculo?.placa ??
+    raw.moto?.placa ??
+    primero?.placa ??
+    primero?.patente ??
+    ''
+
+  return String(candidato || '').trim().toUpperCase()
+}
+
 export function normalizarClienteVenta(raw, index = 0) {
+  const fuente = raw?.cliente && typeof raw.cliente === 'object' ? raw.cliente : raw
   const nombre = String(
-    raw?.nombre || raw?.name || raw?.nombreCompleto || `Cliente #${index + 1}`
+    fuente?.nombre || fuente?.name || fuente?.nombreCompleto || `Cliente #${index + 1}`
   ).trim()
+  const moto = extraerMotoCliente(fuente) || extraerMotoCliente(raw)
+  const placa = extraerPlacaCliente(fuente) || extraerPlacaCliente(raw)
+
   return {
-    id: raw?.id ?? index + 1,
+    id: fuente?.id ?? raw?.id ?? index + 1,
     name: nombre,
     nombre,
-    documento: String(raw?.documento || raw?.cedula || raw?.identificacion || ''),
-    phone: String(raw?.telefono || raw?.phone || raw?.celular || ''),
-    moto: String(raw?.moto || raw?.vehiculo || raw?.modeloMoto || ''),
-    placa: String(raw?.placa || raw?.patente || ''),
+    documento: String(
+      fuente?.documento || fuente?.cedula || fuente?.identificacion || raw?.documento || raw?.cedula || ''
+    ).trim(),
+    phone: String(
+      fuente?.telefono || fuente?.phone || fuente?.celular || raw?.telefono || raw?.phone || ''
+    ).trim(),
+    moto,
+    placa,
     raw
   }
 }
@@ -225,19 +284,27 @@ export async function listarClientes() {
 }
 
 export async function crearClienteVenta(cliente) {
+  const motoLimpia = String(cliente.moto || '').trim()
+  const placaLimpia = String(cliente.placa || '').trim().toUpperCase()
   const payload = {
     nombre: String(cliente.name || '').trim(),
     cedula: String(cliente.documento || '').trim(),
     documento: String(cliente.documento || '').trim(),
     telefono: String(cliente.phone || '').trim(),
-    moto: String(cliente.moto || '').trim(),
-    placa: String(cliente.placa || '').trim().toUpperCase()
+    moto: motoLimpia,
+    vehiculo: motoLimpia,
+    placa: placaLimpia
   }
 
   try {
     const { data } = await api.post('/clientes', payload)
-    const item = data?.data && typeof data.data === 'object' ? data.data : data
-    return normalizarClienteVenta(item || payload)
+    const rawResp = data?.data && typeof data.data === 'object' ? data.data : data
+    const normalizado = normalizarClienteVenta(rawResp && typeof rawResp === 'object' ? rawResp : payload)
+    return {
+      ...normalizado,
+      moto: normalizado.moto || motoLimpia,
+      placa: normalizado.placa || placaLimpia
+    }
   } catch (err) {
     throw new Error(extraerError(err, 'No se pudo registrar el cliente en el servidor.'))
   }

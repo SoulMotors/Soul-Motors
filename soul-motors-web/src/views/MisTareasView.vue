@@ -126,6 +126,7 @@
                   v-if="t.estado === 'PENDIENTE' || t.estado === 'EN_PROCESO'"
                   type="button"
                   class="btn-accion avanzar"
+                  :disabled="procesandoAccion"
                   @click="onAvanzar(t.id)"
                 >
                   {{ t.estado === 'PENDIENTE' ? 'Iniciar' : 'Completar' }}
@@ -134,6 +135,7 @@
                   v-if="esAdmin && (t.estado === 'PENDIENTE' || t.estado === 'EN_PROCESO')"
                   type="button"
                   class="btn-accion transferir"
+                  :disabled="procesandoAccion"
                   @click="onTransferirAuto(t.id)"
                 >
                   Auto-reasignar
@@ -142,6 +144,7 @@
                   v-if="esAdmin && t.estado !== 'COMPLETADA' && t.estado !== 'CANCELADA'"
                   type="button"
                   class="btn-accion cancelar"
+                  :disabled="procesandoAccion"
                   @click="onCancelar(t.id)"
                 >
                   Cancelar
@@ -153,7 +156,6 @@
       </div>
     </section>
 
-    <!-- Modal Reasignación por Inasistencia -->
     <div v-if="modalInasistenciaAbierto" class="modal-backdrop" @click.self="cerrarModales">
       <div class="modal-card">
         <div class="modal-head">
@@ -201,7 +203,6 @@
       </div>
     </div>
 
-    <!-- Modal Nueva Tarea -->
     <div v-if="modalNuevaTareaAbierto" class="modal-backdrop" @click.self="cerrarModales">
       <div class="modal-card">
         <div class="modal-head">
@@ -283,6 +284,7 @@ const filtroFecha = ref('');
 const conectadoApi = ref(false);
 const cargando = ref(false);
 const enviandoModal = ref(false);
+const procesandoAccion = ref(false);
 const mensajeFeedback = ref('');
 const errorMsg = ref('');
 
@@ -344,8 +346,12 @@ async function cargarBandeja() {
 }
 
 async function cargarCargas() {
-  const res = await obtenerCargaMecanicos({ fecha: formInasistencia.value.fecha || hoyIso });
-  cargasMecanicos.value = res.cargas || [];
+  try {
+    const res = await obtenerCargaMecanicos({ fecha: formInasistencia.value.fecha || hoyIso });
+    cargasMecanicos.value = res.cargas || [];
+  } catch (err) {
+    errorMsg.value = err?.message || 'No se pudo consultar la carga de mecánicos.';
+  }
 }
 
 async function abrirModalInasistencia() {
@@ -377,29 +383,53 @@ function cerrarModales() {
 }
 
 async function onAvanzar(id) {
+  if (procesandoAccion.value) return;
+  procesandoAccion.value = true;
   limpiarMensajes();
-  await avanzarTareaEstado(id);
-  mensajeFeedback.value = `Estado de la tarea #${id} actualizado.`;
-  await cargarBandeja();
+  try {
+    await avanzarTareaEstado(id);
+    mensajeFeedback.value = `Estado de la tarea #${id} actualizado.`;
+    await cargarBandeja();
+  } catch (err) {
+    errorMsg.value = err?.message || `No se pudo avanzar el estado de la tarea #${id}.`;
+  } finally {
+    procesandoAccion.value = false;
+  }
 }
 
 async function onTransferirAuto(id) {
+  if (procesandoAccion.value) return;
+  procesandoAccion.value = true;
   limpiarMensajes();
-  const res = await transferirTareaAutomatica(id);
-  const destino = res.tarea?.asignadoANombre || 'otro mecánico';
-  mensajeFeedback.value = `Tarea #${id} reasignada automáticamente a ${destino}.`;
-  await cargarBandeja();
+  try {
+    const res = await transferirTareaAutomatica(id);
+    const destino = res.tarea?.asignadoANombre || 'otro mecánico';
+    mensajeFeedback.value = `Tarea #${id} reasignada automáticamente a ${destino}.`;
+    await cargarBandeja();
+  } catch (err) {
+    errorMsg.value = err?.message || `No se pudo reasignar la tarea #${id}.`;
+  } finally {
+    procesandoAccion.value = false;
+  }
 }
 
 async function onCancelar(id) {
+  if (procesandoAccion.value) return;
+  procesandoAccion.value = true;
   limpiarMensajes();
-  await cancelarTarea(id);
-  mensajeFeedback.value = `Tarea #${id} cancelada.`;
-  await cargarBandeja();
+  try {
+    await cancelarTarea(id);
+    mensajeFeedback.value = `Tarea #${id} cancelada.`;
+    await cargarBandeja();
+  } catch (err) {
+    errorMsg.value = err?.message || `No se pudo cancelar la tarea #${id}.`;
+  } finally {
+    procesandoAccion.value = false;
+  }
 }
 
 async function confirmarInasistencia() {
-  if (!formInasistencia.value.empleadoAusenteId) return;
+  if (!formInasistencia.value.empleadoAusenteId || enviandoModal.value) return;
   enviandoModal.value = true;
   limpiarMensajes();
   try {
@@ -420,7 +450,7 @@ async function confirmarInasistencia() {
 }
 
 async function confirmarNuevaTarea() {
-  if (!formTarea.value.titulo) return;
+  if (!formTarea.value.titulo || enviandoModal.value) return;
   enviandoModal.value = true;
   limpiarMensajes();
   try {
@@ -728,6 +758,11 @@ onMounted(() => {
   font-size: 11px;
   font-weight: 700;
   cursor: pointer;
+}
+
+.btn-accion:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .btn-accion.avanzar {

@@ -10,7 +10,13 @@
             v-for="item in resolvedNavItems"
             :key="item.key"
             type="button"
-            :class="['nav-item', { active: item.key === activeKey }]"
+            :class="[
+              'nav-item',
+              {
+                active: item.key === activeKey,
+                'finanzas-alt': item.key === 'finanzas' && finanzasAlterno
+              }
+            ]"
             :title="item.label"
             @click="onNavClick(item.key)"
           >
@@ -84,9 +90,10 @@ const props = defineProps({
   navItems: { type: Array, default: () => [] },
   activeKey: { type: String, default: '' },
   title: { type: String, default: '' },
-  subtitle: { type: String, default: '' }
+  subtitle: { type: String, default: '' },
+  finanzasAlterno: { type: Boolean, default: false }
 })
-const emit = defineEmits(['navigate', 'toggle-theme', 'logout'])
+const emit = defineEmits(['navigate', 'toggle-theme', 'logout', 'toggle-finanzas'])
 
 const router = useRouter()
 
@@ -112,6 +119,7 @@ const resolvedNavItems = computed(() => {
   }
   return baseItems
 })
+
 const routesByKey = {
   ordenes: '/ordenes',
   finanzas: '/gerente',
@@ -128,9 +136,18 @@ const routesByKey = {
 }
 
 const onNavClick = (key) => {
+  const rol = normalizarRol(obtenerRolActual())
+  if (key === 'finanzas' && rol === 'ADMINISTRADOR') {
+    emit('navigate', key)
+    emit('toggle-finanzas')
+    if (router && router.currentRoute.value.path !== '/admin') {
+      router.push({ path: '/admin', query: { seccion: 'finanzas' } }).catch(() => {})
+    }
+    return
+  }
   emit('navigate', key)
   const target = routesByKey[key]
-  if (target && router && router.currentRoute.value.path !== target) {
+  if (target && router && router.currentRoute.value.fullPath !== target) {
     router.push(target).catch(() => {})
   }
 }
@@ -231,8 +248,16 @@ onUnmounted(() => clearInterval(timer))
 
 .nav-item:hover,
 .nav-item.active {
-  background-color: rgba(230, 126, 34, 0.15);
+  background-color: rgba(230, 126, 34, 0.16);
   color: #E67E22;
+  border-color: rgba(230, 126, 34, 0.45);
+}
+
+.nav-item.finanzas-alt,
+.nav-item.finanzas-alt.active {
+  background-color: rgba(46, 204, 113, 0.18);
+  color: #2ECC71;
+  border-color: rgba(46, 204, 113, 0.5);
 }
 
 .nav-item svg {

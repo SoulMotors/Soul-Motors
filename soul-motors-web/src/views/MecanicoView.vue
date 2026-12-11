@@ -14,7 +14,6 @@
     </template>
 
     <section class="card main-card">
-      <!-- Encabezado común a las 3 secciones -->
       <div class="main-header">
         <div class="header-left">
           <MetricsMenu :items="menuItems">
@@ -24,10 +23,10 @@
                   <label>Filtrar órdenes</label>
                   <select v-model="orderFilter" class="mm-select">
                     <option value="all">Todas mis órdenes</option>
-                    <option value="DIAGNÓSTICO">En diagnóstico</option>
+                    <option value="DIAGNOSTICO">En diagnóstico</option>
                     <option value="PENDIENTE">Pendientes</option>
                     <option value="EN_PROCESO">En proceso</option>
-                    <option value="FINALIZADA">Terminadas </option>
+                    <option value="FINALIZADA">Terminadas</option>
                     <option value="ENTREGADA">Entregadas</option>
                   </select>
                 </div>
@@ -121,7 +120,6 @@
         </div>
       </div>
 
-      <!-- 1. MIS ÓRDENES -->
       <template v-if="activeTab === 'ordenes'">
         <p v-if="!filteredOrders.length" class="empty">{{ openOrders.length ? 'No hay órdenes que coincidan con la búsqueda.' : 'No tienes órdenes activas. Usa "Añadir reparación" para registrar una.' }}</p>
         <div class="orders-grid">
@@ -155,14 +153,12 @@
         </div>
       </template>
 
-      <!-- 2. REPUESTOS (sin precios) -->
       <template v-else-if="activeTab === 'repuestos'">
         <p v-if="!filteredParts.length" class="empty">No hay repuestos que coincidan con la búsqueda.</p>
         <ProductCollection :items="filteredParts" :view="views.repuestos" :showPrice="false" actionLabel="Solicitar" :actionIcon="PackagePlus" @open="selectedProduct = $event" @action="openRequestModal(null, $event.code)" />
         <p v-if="!requestableOrders.length" class="hint-text">Para solicitar repuestos necesitas una orden activa. Crea una con "Añadir reparación".</p>
       </template>
 
-      <!-- 3. HISTORIAL POR PLACA -->
       <template v-else-if="activeTab === 'historial'">
         <p v-if="!filteredHistory.length" class="empty">{{ historyOrders.length ? 'No hay trabajos con esa placa.' : 'Aún no tienes trabajos finalizados.' }}</p>
         <div v-if="views.historial === 'list'" class="big-list">
@@ -185,14 +181,12 @@
       </template>
     </section>
 
-    <!-- DETALLE DE REPUESTO (conserva Solicitar) -->
     <ProductDetailModal v-if="selectedProduct" :product="selectedProduct" :showPrice="false" @close="selectedProduct = null">
       <template #actions>
         <button class="btn-primary big" :disabled="selectedProduct.stock === 0 || !requestableOrders.length" @click="requestFromDetail(selectedProduct.code)"><PackagePlus :size="16" /><span>{{ selectedProduct.stock === 0 ? 'Sin stock' : 'Solicitar' }}</span></button>
       </template>
     </ProductDetailModal>
 
-    <!-- DETALLE DE ORDEN (grande) -->
     <BigModal v-if="detailOrder" :title="detailOrder.code + ' · ' + detailOrder.moto" :subtitle="'Placa ' + detailOrder.placa + ' · ' + detailOrder.servicio" wide @close="detailOrderId = null">
       <div class="status-row">
         <span :class="['estado-badge', estadoClass(detailOrder.estado)]">{{ estadoLabel(detailOrder.estado) }}</span>
@@ -229,7 +223,6 @@
       </template>
     </BigModal>
 
-    <!-- GESTIONAR ORDEN -->
     <BigModal v-if="manageOrder" :title="manageOrder.code + ' · ' + manageOrder.moto" :subtitle="'Placa ' + manageOrder.placa + ' · ' + formatKm(manageOrder.km)" wide @close="manageOrderId = null">
       <div class="status-row">
         <span :class="['estado-badge', estadoClass(manageOrder.estado)]">{{ estadoLabel(manageOrder.estado) }}</span>
@@ -251,8 +244,13 @@
 
       <div class="section-box">
         <div class="section-title"><ShieldCheck :size="14" /> Checklist técnico de calidad ({{ checklistDoneCount(manageOrder) }}/{{ checklistItems.length }})</div>
-        <label v-for="item in checklistItems" :key="item.key" :class="['check-item', { done: manageOrder.checklist[item.key] }]">
-          <input v-model="manageOrder.checklist[item.key]" type="checkbox" :disabled="isClosed(manageOrder)" />
+        <label v-for="item in checklistItems" :key="item.key" :class="['check-item', { done: Boolean(manageOrder.checklist[item.key]) }]">
+          <input
+            type="checkbox"
+            :checked="Boolean(manageOrder.checklist[item.key])"
+            :disabled="isClosed(manageOrder)"
+            @change="toggleChecklistItem(manageOrder, item.key, $event)"
+          />
           <span>{{ item.label }}</span>
         </label>
       </div>
@@ -280,7 +278,6 @@
       </template>
     </BigModal>
 
-    <!-- AÑADIR REPARACIÓN -->
     <div v-if="showRepairModal" class="modal-overlay" @click.self="cerrarModalReparacion">
       <div class="modal-card">
         <div class="modal-header">
@@ -380,7 +377,6 @@
       </div>
     </div>
 
-    <!-- SOLICITAR REPUESTO -->
     <div v-if="showRequestModal" class="modal-overlay modal-top" @click.self="showRequestModal = false">
       <div class="modal-card">
         <div class="modal-header"><h3>Solicitar repuesto</h3><button class="close-btn" aria-label="Cerrar" @click="showRequestModal = false"><X :size="18" /></button></div>
@@ -429,7 +425,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
 import {
   ClipboardList, Package, History, Wrench, Timer, PackageSearch, PackagePlus, Search, List, LayoutGrid,
   PlusCircle, Plus, X, Play, Pause, CheckSquare, ShieldCheck, Check, Clock
@@ -459,37 +455,43 @@ const tabInfo = computed(() => tabs[activeTab.value])
 const search = reactive({ ordenes: '', repuestos: '', historial: '' })
 const views = reactive({ repuestos: 'cards', historial: 'cards' })
 
-/* ---------- Aviso y reloj de trabajo ---------- */
 const toastMessage = ref('')
 let toastTimer = null
-const showToast = (msg) => { toastMessage.value = msg; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastMessage.value = '' }, 2800) }
+const showToast = (msg) => {
+  toastMessage.value = msg
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => { toastMessage.value = '' }, 2800)
+}
 const now = ref(Date.now())
 let timer = null
 onMounted(() => { timer = setInterval(() => { now.value = Date.now() }, 1000) })
 onUnmounted(() => { clearInterval(timer); clearTimeout(toastTimer) })
 
-/* ---------- Mecánico en sesión (simulado por correo) ---------- */
 const mechanics = [
   { id: 1, name: 'Carlos Mendoza', keys: ['carlos', 'mendoza'] },
   { id: 2, name: 'Andrés Parra', keys: ['andres', 'parra'] },
   { id: 3, name: 'Mateo Rojas', keys: ['mateo', 'rojas'] }
 ]
-const normalize = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+const normalize = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
 const currentMechanic = computed(() => {
   const local = normalize((props.userEmail || '').split('@')[0])
   return mechanics.find(m => m.keys.some(k => local.includes(k))) || mechanics[0]
 })
 
-/* ---------- Repuestos (sin precios) ---------- */
 const partsCatalog = ref(getProducts())
 const selectedProduct = ref(null)
 const filteredParts = computed(() => {
   const q = search.repuestos.trim().toLowerCase()
-  const list = q ? partsCatalog.value.filter(p => p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q) || p.category.toLowerCase().includes(q)) : partsCatalog.value
-  return [...list].sort((a, b) => a.name.localeCompare(b.name))
+  const list = q
+    ? partsCatalog.value.filter(p =>
+        String(p.name || '').toLowerCase().includes(q) ||
+        String(p.code || '').toLowerCase().includes(q) ||
+        String(p.category || '').toLowerCase().includes(q)
+      )
+    : partsCatalog.value
+  return [...list].sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')))
 })
 
-/* ---------- Órdenes ---------- */
 const checklistItems = [
   { key: 'torque', label: 'Torque y tornillería crítica' },
   { key: 'frenos', label: 'Frenos y transmisión (tensión y holgura)' },
@@ -500,43 +502,137 @@ const checklistItems = [
 const emptyChecklist = () => ({ torque: false, frenos: false, electrico: false, estanqueidad: false, ruta: false })
 const allChecked = () => ({ torque: true, frenos: true, electrico: true, estanqueidad: true, ruta: true })
 
+const toggleChecklistItem = (order, key, event) => {
+  if (!order || isClosed(order)) return
+  if (!order.checklist || typeof order.checklist !== 'object') {
+    order.checklist = emptyChecklist()
+  }
+  order.checklist[key] = Boolean(event?.target?.checked)
+  orderError.value = ''
+}
+
+const normalizarEstadoInterno = (e) => {
+  const s = String(e || '').toUpperCase().trim()
+  if (s === 'DIAGNÓSTICO' || s === 'DIAGNOSTICO') return 'DIAGNOSTICO'
+  return s || 'PENDIENTE'
+}
+
 const orders = ref([
-  { id: 1, code: '#OT-104', mechanicId: 1, moto: 'Yamaha FZ 25', placa: 'FZ2-250', cliente: 'Carlos Mendoza', servicio: 'Cambio de bujía y ajuste de motor', prioridad: 'Alta', km: 12450, estado: 'EN_PROCESO', realSec: 2400, startedAt: null, checklist: { torque: true, frenos: false, electrico: true, estanqueidad: false, ruta: false }, notas: '', fecha: 'Hoy',
-    piezas: [{ id: 1, code: '#REP-104', name: 'Bujía Iridium CR9EIX', qty: 1, estado: 'Aprobada', urgencia: 'Media' }, { id: 2, code: '#REP-101', name: 'Aceite Sintético 10W40 4T (1L)', qty: 1, estado: 'Solicitada', urgencia: 'Baja' }, { id: 3, code: '#REP-105', name: 'Filtro de Aceite Yamaha FZ 25', qty: 1, estado: 'Solicitada', urgencia: 'Media' }] },
-  { id: 5, code: '#OT-110', mechanicId: 1, moto: 'Pulsar NS 200', placa: 'NS2-200', cliente: 'Andrea Gómez', servicio: 'Revisión de ruido metálico en el motor', prioridad: 'Media', km: 21300, estado: 'DIAGNÓSTICO', realSec: 0, startedAt: null, checklist: emptyChecklist(), notas: '', fecha: 'Hoy', piezas: [] },
-  { id: 2, code: '#OT-108', mechanicId: 2, moto: 'Bajaj Pulsar NS 200', placa: 'NS2-200', cliente: 'Andrea Gómez', servicio: 'Cambio de kit de arrastre', prioridad: 'Media', km: 18200, estado: 'PENDIENTE', realSec: 0, startedAt: null, checklist: emptyChecklist(), notas: '', fecha: 'Hoy',
-    piezas: [{ id: 1, code: '#REP-102', name: 'Kit de Arrastre Pulsar NS 200', qty: 1, estado: 'Solicitada', urgencia: 'Alta' }] },
-  { id: 3, code: '#OT-097', mechanicId: 1, moto: 'Yamaha FZ 25', placa: 'XYZ-123', cliente: 'Alejandro Morales', servicio: 'Cambio de aceite y sincronización', prioridad: 'Media', km: 9800, estado: 'ENTREGADA', realSec: 4800, startedAt: null, checklist: allChecked(), notas: 'Cuerpos de aceleración limpiados. Sin fugas.', fecha: 'Hace 2 semanas',
-    piezas: [{ id: 1, code: '#REP-101', name: 'Aceite Sintético 10W40 4T (1L)', qty: 1, estado: 'Aprobada', urgencia: 'Baja' }] },
-  { id: 4, code: '#OT-081', mechanicId: 2, moto: 'Pulsar NS 200', placa: 'ABC-789', cliente: 'Diana Marcela', servicio: 'Reemplazo de kit de arrastre', prioridad: 'Alta', km: 15600, estado: 'ENTREGADA', realSec: 7200, startedAt: null, checklist: allChecked(), notas: 'Tensión de cadena ajustada a especificación.', fecha: 'Hace 1 mes',
-    piezas: [{ id: 1, code: '#REP-102', name: 'Kit de Arrastre Pulsar NS 200', qty: 1, estado: 'Aprobada', urgencia: 'Alta' }] }
+  {
+    id: 1, code: '#OT-104', mechanicId: 1, moto: 'Yamaha FZ 25', placa: 'FZ2-250', cliente: 'Carlos Mendoza',
+    servicio: 'Cambio de bujía y ajuste de motor', prioridad: 'Alta', km: 12450, estado: 'EN_PROCESO',
+    realSec: 2400, startedAt: null, checklist: { torque: true, frenos: false, electrico: true, estanqueidad: false, ruta: false },
+    notas: '', fecha: 'Hoy',
+    piezas: [
+      { id: 1, code: '#REP-104', name: 'Bujía Iridium CR9EIX', qty: 1, estado: 'Aprobada', urgencia: 'Media' },
+      { id: 2, code: '#REP-101', name: 'Aceite Sintético 10W40 4T (1L)', qty: 1, estado: 'Solicitada', urgencia: 'Baja' },
+      { id: 3, code: '#REP-105', name: 'Filtro de Aceite Yamaha FZ 25', qty: 1, estado: 'Solicitada', urgencia: 'Media' }
+    ]
+  },
+  {
+    id: 5, code: '#OT-110', mechanicId: 1, moto: 'Pulsar NS 200', placa: 'NS2-200', cliente: 'Andrea Gómez',
+    servicio: 'Revisión de ruido metálico en el motor', prioridad: 'Media', km: 21300, estado: 'DIAGNOSTICO',
+    realSec: 0, startedAt: null, checklist: emptyChecklist(), notas: '', fecha: 'Hoy', piezas: []
+  },
+  {
+    id: 2, code: '#OT-108', mechanicId: 2, moto: 'Bajaj Pulsar NS 200', placa: 'NS2-200', cliente: 'Andrea Gómez',
+    servicio: 'Cambio de kit de arrastre', prioridad: 'Media', km: 18200, estado: 'PENDIENTE',
+    realSec: 0, startedAt: null, checklist: emptyChecklist(), notas: '', fecha: 'Hoy',
+    piezas: [{ id: 1, code: '#REP-102', name: 'Kit de Arrastre Pulsar NS 200', qty: 1, estado: 'Solicitada', urgencia: 'Alta' }]
+  },
+  {
+    id: 3, code: '#OT-097', mechanicId: 1, moto: 'Yamaha FZ 25', placa: 'XYZ-123', cliente: 'Alejandro Morales',
+    servicio: 'Cambio de aceite y sincronización', prioridad: 'Media', km: 9800, estado: 'ENTREGADA',
+    realSec: 4800, startedAt: null, checklist: allChecked(), notas: 'Cuerpos de aceleración limpiados. Sin fugas.', fecha: 'Hace 2 semanas',
+    piezas: [{ id: 1, code: '#REP-101', name: 'Aceite Sintético 10W40 4T (1L)', qty: 1, estado: 'Aprobada', urgencia: 'Baja' }]
+  },
+  {
+    id: 4, code: '#OT-081', mechanicId: 2, moto: 'Pulsar NS 200', placa: 'ABC-789', cliente: 'Diana Marcela',
+    servicio: 'Reemplazo de kit de arrastre', prioridad: 'Alta', km: 15600, estado: 'ENTREGADA',
+    realSec: 7200, startedAt: null, checklist: allChecked(), notas: 'Tensión de cadena ajustada a especificación.', fecha: 'Hace 1 mes',
+    piezas: [{ id: 1, code: '#REP-102', name: 'Kit de Arrastre Pulsar NS 200', qty: 1, estado: 'Aprobada', urgencia: 'Alta' }]
+  }
 ])
 
 const myOrders = computed(() => orders.value.filter(o => o.mechanicId === currentMechanic.value.id))
-const isClosed = (o) => o.estado === 'FINALIZADA' || o.estado === 'ENTREGADA'
+const isClosed = (o) => {
+  const st = normalizarEstadoInterno(o.estado)
+  return st === 'FINALIZADA' || st === 'ENTREGADA' || st === 'CANCELADA'
+}
 const PRIORITY_WEIGHT = { Alta: 0, Media: 1, Baja: 2 }
-const openOrders = computed(() => myOrders.value.filter(o => o.estado !== 'ENTREGADA').sort((a, b) => (a.estado === 'FINALIZADA') - (b.estado === 'FINALIZADA') || PRIORITY_WEIGHT[a.prioridad] - PRIORITY_WEIGHT[b.prioridad] || a.code.localeCompare(b.code)))
+const openOrders = computed(() =>
+  myOrders.value
+    .filter(o => !['ENTREGADA', 'CANCELADA'].includes(normalizarEstadoInterno(o.estado)))
+    .sort((a, b) =>
+      (normalizarEstadoInterno(a.estado) === 'FINALIZADA') - (normalizarEstadoInterno(b.estado) === 'FINALIZADA') ||
+      PRIORITY_WEIGHT[a.prioridad] - PRIORITY_WEIGHT[b.prioridad] ||
+      String(a.code || '').localeCompare(String(b.code || ''))
+    )
+)
 const filteredOrders = computed(() => {
   const q = search.ordenes.trim().toLowerCase()
-  return q ? openOrders.value.filter(o => o.placa.toLowerCase().includes(q) || o.moto.toLowerCase().includes(q) || o.servicio.toLowerCase().includes(q)) : openOrders.value
+  return q
+    ? openOrders.value.filter(o =>
+        String(o.placa || '').toLowerCase().includes(q) ||
+        String(o.moto || '').toLowerCase().includes(q) ||
+        String(o.servicio || '').toLowerCase().includes(q)
+      )
+    : openOrders.value
 })
 
-const ESTADO_FLOW = ['DIAGNÓSTICO', 'PENDIENTE', 'EN_PROCESO', 'FINALIZADA']
-const estadoLabel = (e) => ({ 'DIAGNÓSTICO': 'Diagnóstico', PENDIENTE: 'Pendiente', EN_PROCESO: 'En proceso', FINALIZADA: 'Finalizada', ENTREGADA: 'Entregada' }[e] || e)
-const estadoClass = (e) => ({ 'DIAGNÓSTICO': 'st-diag', PENDIENTE: 'st-pend', EN_PROCESO: 'st-proc', FINALIZADA: 'st-fin', ENTREGADA: 'st-ent' }[e] || '')
+const ESTADO_FLOW = ['DIAGNOSTICO', 'PENDIENTE', 'EN_PROCESO', 'FINALIZADA']
+const estadoLabel = (e) => ({
+  DIAGNOSTICO: 'Diagnóstico',
+  PENDIENTE: 'Pendiente',
+  EN_PROCESO: 'En proceso',
+  FINALIZADA: 'Finalizada',
+  ENTREGADA: 'Entregada',
+  CANCELADA: 'Cancelada'
+}[normalizarEstadoInterno(e)] || e)
+
+const estadoClass = (e) => ({
+  DIAGNOSTICO: 'st-diag',
+  PENDIENTE: 'st-pend',
+  EN_PROCESO: 'st-proc',
+  FINALIZADA: 'st-fin',
+  ENTREGADA: 'st-ent',
+  CANCELADA: 'st-canc'
+}[normalizarEstadoInterno(e)] || '')
+
 const priorityClass = (p) => (p === 'Alta' ? 'prio-high' : p === 'Media' ? 'prio-mid' : 'prio-low')
-const nextEstado = (o) => { const i = ESTADO_FLOW.indexOf(o.estado); return i >= 0 && i < ESTADO_FLOW.length - 1 ? ESTADO_FLOW[i + 1] : null }
-const advanceLabel = (o) => { const n = nextEstado(o); return !n ? (o.estado === 'FINALIZADA' ? 'Esperando entrega' : 'Orden cerrada') : n === 'FINALIZADA' ? 'Marcar como finalizada' : `Pasar a ${estadoLabel(n)}` }
-const checklistDoneCount = (o) => Object.values(o.checklist).filter(Boolean).length
+const nextEstado = (o) => {
+  const st = normalizarEstadoInterno(o.estado)
+  const i = ESTADO_FLOW.indexOf(st)
+  return i >= 0 && i < ESTADO_FLOW.length - 1 ? ESTADO_FLOW[i + 1] : null
+}
+const advanceLabel = (o) => {
+  const n = nextEstado(o)
+  if (!n) return normalizarEstadoInterno(o.estado) === 'FINALIZADA' ? 'Esperando entrega' : 'Orden cerrada'
+  return n === 'FINALIZADA' ? 'Marcar como finalizada' : `Pasar a ${estadoLabel(n)}`
+}
+const checklistDoneCount = (o) => {
+  if (!o?.checklist || typeof o.checklist !== 'object') return 0
+  return checklistItems.reduce((acc, item) => acc + (o.checklist[item.key] ? 1 : 0), 0)
+}
 const formatKm = (km) => (km || km === 0 ? `${Number(km).toLocaleString('es-CO')} km` : 'Km sin registrar')
 
-/* ---------- Tiempo real (cronómetro) ---------- */
 const SHIFT_SEC = 8 * 3600
 const elapsedSec = (o) => o.realSec + (o.startedAt ? Math.max(0, (now.value - o.startedAt) / 1000) : 0)
-const formatDuration = (sec) => { const m = Math.floor(sec / 60); const h = Math.floor(m / 60); return h > 0 ? `${h} h ${String(m % 60).padStart(2, '0')} min` : `${m} min` }
+const formatDuration = (sec) => {
+  const m = Math.floor(sec / 60)
+  const h = Math.floor(m / 60)
+  return h > 0 ? `${h} h ${String(m % 60).padStart(2, '0')} min` : `${m} min`
+}
 const timePercent = (o) => Math.min(100, (elapsedSec(o) / SHIFT_SEC) * 100)
-const timeColor = (o) => { const p = timePercent(o); return p < 50 ? '#2ECC71' : p < 85 ? '#F1C40F' : '#E74C3C' }
-const pauseTimer = (o) => { if (!o.startedAt) return; o.realSec += Math.max(0, (Date.now() - o.startedAt) / 1000); o.startedAt = null }
+const timeColor = (o) => {
+  const p = timePercent(o)
+  return p < 50 ? '#2ECC71' : p < 85 ? '#F1C40F' : '#E74C3C'
+}
+const pauseTimer = (o) => {
+  if (!o.startedAt) return
+  o.realSec += Math.max(0, (Date.now() - o.startedAt) / 1000)
+  o.startedAt = null
+}
 const toggleTimer = (o) => {
   if (isClosed(o)) return
   if (o.startedAt) { pauseTimer(o); return }
@@ -544,17 +640,21 @@ const toggleTimer = (o) => {
   o.startedAt = Date.now()
 }
 
-/* ---------- Menú de indicadores ---------- */
-const countByEstado = (e) => myOrders.value.filter(o => o.estado === e).length
+const countByEstado = (e) => myOrders.value.filter(o => normalizarEstadoInterno(o.estado) === normalizarEstadoInterno(e)).length
 const activeOrdersCount = computed(() => myOrders.value.filter(o => !isClosed(o)).length)
 const orderFilter = ref('all')
-const panelOrders = computed(() => myOrders.value.filter(o => orderFilter.value === 'all' || o.estado === orderFilter.value))
+const panelOrders = computed(() =>
+  myOrders.value.filter(o => orderFilter.value === 'all' || normalizarEstadoInterno(o.estado) === normalizarEstadoInterno(orderFilter.value))
+)
 
 const totalWorkedSec = computed(() => myOrders.value.reduce((a, o) => a + elapsedSec(o), 0))
 const finishedOrders = computed(() => myOrders.value.filter(isClosed))
 const avgFinishedSec = computed(() => (finishedOrders.value.length ? finishedOrders.value.reduce((a, o) => a + o.realSec, 0) / finishedOrders.value.length : 0))
 const timeRanking = computed(() => [...myOrders.value].sort((a, b) => elapsedSec(b) - elapsedSec(a)))
-const rankPct = (o) => { const max = Math.max(1, ...myOrders.value.map(elapsedSec)); return Math.round((elapsedSec(o) / max) * 100) }
+const rankPct = (o) => {
+  const max = Math.max(1, ...myOrders.value.map(elapsedSec))
+  return Math.round((elapsedSec(o) / max) * 100)
+}
 
 const urgFilter = ref('all')
 const partStateFilter = ref('Solicitada')
@@ -563,9 +663,11 @@ const urgLabel = (u) => (u === 'Alta' ? 'Urgente' : u === 'Media' ? 'Media' : 'B
 const urgTone = (u) => (u === 'Alta' ? 'danger' : u === 'Media' ? 'warning' : 'info')
 const partTone = (s) => (s === 'Aprobada' ? 'success' : s === 'Rechazada' ? 'danger' : 'warning')
 const allParts = computed(() => myOrders.value.flatMap(o => o.piezas.map(p => ({ ...p, order: o }))))
-const panelParts = computed(() => allParts.value
-  .filter(r => (urgFilter.value === 'all' || r.urgencia === urgFilter.value) && (partStateFilter.value === 'all' || r.estado === partStateFilter.value))
-  .sort((a, b) => URG_WEIGHT[a.urgencia] - URG_WEIGHT[b.urgencia]))
+const panelParts = computed(() =>
+  allParts.value
+    .filter(r => (urgFilter.value === 'all' || r.urgencia === urgFilter.value) && (partStateFilter.value === 'all' || r.estado === partStateFilter.value))
+    .sort((a, b) => URG_WEIGHT[a.urgencia] - URG_WEIGHT[b.urgencia])
+)
 const pendingPartsCount = computed(() => allParts.value.filter(r => r.estado === 'Solicitada').length)
 const urgentPendingCount = computed(() => allParts.value.filter(r => r.estado === 'Solicitada' && r.urgencia === 'Alta').length)
 
@@ -575,7 +677,6 @@ const menuItems = computed(() => [
   { key: 'repuestos', label: 'Repuestos por aprobar', value: `${pendingPartsCount.value} ${pendingPartsCount.value === 1 ? 'solicitud' : 'solicitudes'}`, icon: PackageSearch, tone: 'yellow' }
 ])
 
-/* ---------- Detalle y gestión ---------- */
 const detailOrderId = ref(null)
 const manageOrderId = ref(null)
 const orderError = ref('')
@@ -587,14 +688,16 @@ const openManage = (id) => { detailOrderId.value = null; manageOrderId.value = i
 const advanceOrder = (o) => {
   const next = nextEstado(o)
   if (!next) return
-  if (next === 'FINALIZADA' && checklistDoneCount(o) < checklistItems.length) { orderError.value = 'Completa todo el checklist técnico (incluida la prueba de ruta) antes de finalizar.'; return }
+  if (next === 'FINALIZADA' && checklistDoneCount(o) < checklistItems.length) {
+    orderError.value = 'Completa todo el checklist técnico (incluida la prueba de ruta) antes de finalizar.'
+    return
+  }
   orderError.value = ''
   if (next === 'FINALIZADA') pauseTimer(o)
   o.estado = next
   showToast(`${o.code} pasó a ${estadoLabel(next)}.`)
 }
 
-/* ---------- Añadir reparación ---------- */
 const showRepairModal = ref(false)
 const repairError = ref('')
 const defaultRepair = () => ({ placa: '', moto: '', cliente: '', servicio: '', prioridad: 'Media', km: '', startTimer: false })
@@ -611,7 +714,6 @@ const sanitizarPlacaReparacion = () => {
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, '')
     .slice(0, 6)
-
   if (limpio.length > 3) {
     limpio = `${limpio.slice(0, 3)}-${limpio.slice(3)}`
   }
@@ -632,7 +734,6 @@ const sanitizarKmReparacion = () => {
 
 const validarFormularioReparacion = () => {
   repairError.value = ''
-
   const placa = (repairForm.value.placa || '').trim().toUpperCase()
   const moto = (repairForm.value.moto || '').trim()
   const cliente = (repairForm.value.cliente || '').trim()
@@ -640,30 +741,23 @@ const validarFormularioReparacion = () => {
   const kmRaw = String(repairForm.value.km ?? '').trim()
   const kmNum = Number(kmRaw)
 
-  if (!placa) {
-    repairError.value = 'La placa es obligatoria.'
-    return false
-  }
+  if (!placa) { repairError.value = 'La placa es obligatoria.'; return false }
   if (!/^[A-Z]{3}-(\d{3}|\d{2}[A-Z])$/.test(placa)) {
     repairError.value = 'Ingresa una placa válida (ej: ABC-123 o ABC-12D).'
     return false
   }
-
   if (!moto || moto.length < 3) {
     repairError.value = 'Ingresa la marca y modelo de la moto (mínimo 3 caracteres).'
     return false
   }
-
   if (cliente && !/^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]{3,60}$/.test(cliente)) {
     repairError.value = 'El nombre del cliente solo debe contener letras (mínimo 3 caracteres).'
     return false
   }
-
   if (!servicio || servicio.length < 6) {
     repairError.value = 'Describe el servicio o falla reportada (mínimo 6 caracteres).'
     return false
   }
-
   if (!kmRaw || !/^\d+$/.test(kmRaw)) {
     repairError.value = 'El kilometraje es obligatorio y debe ser un número válido.'
     return false
@@ -683,9 +777,8 @@ const validarFormularioReparacion = () => {
 
 const saveRepair = () => {
   if (!validarFormularioReparacion()) return
-
   const f = repairForm.value
-  const maxNum = orders.value.reduce((a, o) => Math.max(a, parseInt(o.code.replace(/\D/g, ''), 10) || 0), 0)
+  const maxNum = orders.value.reduce((a, o) => Math.max(a, parseInt(String(o.code || '').replace(/\D/g, ''), 10) || 0), 0)
   const order = {
     id: Date.now(),
     code: `#OT-${maxNum + 1}`,
@@ -696,7 +789,7 @@ const saveRepair = () => {
     servicio: f.servicio.trim(),
     prioridad: f.prioridad,
     km: Number(f.km),
-    estado: 'DIAGNÓSTICO',
+    estado: 'DIAGNOSTICO',
     realSec: 0,
     startedAt: null,
     checklist: emptyChecklist(),
@@ -712,44 +805,53 @@ const saveRepair = () => {
   showToast('Reparación registrada a tu nombre.')
 }
 
-/* ---------- Solicitar repuestos ---------- */
-const selectedPartObj = computed(() =>
-  partsCatalog.value.find(p => p.code === requestForm.value.partCode) || null
-)
-
-const exceedsStock = computed(() => {
-  if (!selectedPartObj.value) return false
-  return Number(requestForm.value.qty) > Number(selectedPartObj.value.stock)
-})
 const requestableOrders = computed(() => myOrders.value.filter(o => !isClosed(o)))
 const showRequestModal = ref(false)
 const requestError = ref('')
 const requestForm = ref({ orderId: '', partCode: '', qty: 1, urgencia: 'Media' })
+const selectedPartObj = computed(() =>
+  partsCatalog.value.find(p => p.code === requestForm.value.partCode) || null
+)
+const exceedsStock = computed(() => {
+  if (!selectedPartObj.value) return false
+  return Number(requestForm.value.qty) > Number(selectedPartObj.value.stock)
+})
+watch(() => requestForm.value.partCode, () => {
+  requestError.value = ''
+  if (selectedPartObj.value && selectedPartObj.value.stock > 0 && Number(requestForm.value.qty) > selectedPartObj.value.stock) {
+    requestForm.value.qty = 1
+  }
+})
 const openRequestModal = (orderId = null, partCode = null) => {
-  requestForm.value = { orderId: orderId || (requestableOrders.value.length === 1 ? requestableOrders.value[0].id : ''), partCode: partCode || '', qty: 1, urgencia: 'Media' }
+  requestForm.value = {
+    orderId: orderId || (requestableOrders.value.length === 1 ? requestableOrders.value[0].id : ''),
+    partCode: partCode || '',
+    qty: 1,
+    urgencia: 'Media'
+  }
   requestError.value = ''
   showRequestModal.value = true
 }
 const requestFromDetail = (code) => { selectedProduct.value = null; openRequestModal(null, code) }
 const sendRequest = () => {
+  requestError.value = ''
   const f = requestForm.value
   const order = myOrders.value.find(o => o.id === f.orderId)
   const part = partsCatalog.value.find(p => p.code === f.partCode)
   const qty = Number(f.qty)
   if (!order) { requestError.value = 'Selecciona la orden para la que necesitas el repuesto.'; return }
   if (!part) { requestError.value = 'Selecciona un repuesto.'; return }
-  if (!qty || qty < 1) { requestError.value = 'La cantidad debe ser al menos 1.'; return }
+  if (!Number.isInteger(qty) || qty < 1) { requestError.value = 'La cantidad debe ser un entero mayor o igual a 1.'; return }
   if (qty > part.stock) { requestError.value = `Solo hay ${part.stock} u. disponibles de "${part.name}".`; return }
   order.piezas.push({ id: Date.now(), code: part.code, name: part.name, qty, estado: 'Solicitada', urgencia: f.urgencia })
   showRequestModal.value = false
   showToast('Solicitud enviada al Administrador.')
 }
 
-/* ---------- Historial ---------- */
-const historyOrders = computed(() => myOrders.value.filter(isClosed))
+const historyOrders = computed(() => myOrders.value.filter(o => ['FINALIZADA', 'ENTREGADA'].includes(normalizarEstadoInterno(o.estado))))
 const filteredHistory = computed(() => {
   const q = search.historial.trim().toLowerCase()
-  return q ? historyOrders.value.filter(h => h.placa.toLowerCase().includes(q)) : historyOrders.value
+  return q ? historyOrders.value.filter(h => String(h.placa || '').toLowerCase().includes(q)) : historyOrders.value
 })
 </script>
 
@@ -808,6 +910,7 @@ const filteredHistory = computed(() => {
 .st-proc { background: rgba(38, 198, 218, 0.15); color: #26C6DA; }
 .st-fin { background: rgba(46, 204, 113, 0.15); color: #2ECC71; }
 .st-ent { background: #1E8449; color: #FFFFFF; }
+.st-canc { background: rgba(231, 76, 60, 0.15); color: #E74C3C; }
 .priority-pill { font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 6px; }
 .prio-high { background: rgba(231, 76, 60, 0.15); color: #E74C3C; }
 .prio-mid { background: rgba(241, 196, 15, 0.15); color: #F1C40F; }

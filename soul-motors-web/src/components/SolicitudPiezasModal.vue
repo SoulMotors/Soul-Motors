@@ -133,7 +133,7 @@
                   >
                     <X :size="14" />
                   </button>
-                  <span v-if="!esAdministrador" class="role-hint">Solo ADMININISTRADOR</span>
+                  <span v-if="!esAdministrador" class="role-hint">Solo ADMINISTRADOR</span>
                 </td>
               </tr>
               <tr v-if="!solicitudes.length">
@@ -155,6 +155,7 @@
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { X, Plus, Check } from 'lucide-vue-next'
 import { ordenesService, ESTADOS_ORDEN_BLOQUEADOS_PIEZAS } from '../services/ordenesService'
+import { obtenerRolActual } from '../utils/authRol'
 
 const props = defineProps({ orden: { type: Object, required: true } })
 const emit = defineEmits(['close', 'update-parts'])
@@ -171,11 +172,7 @@ const nuevo = reactive({
   cubiertoPorGarantia: false
 })
 
-import { obtenerRolActual } from '../utils/authRol'
-// ...
 const esAdministrador = computed(() => obtenerRolActual() === 'ADMINISTRADOR')
-
-
 
 watch(
   () => props.orden,

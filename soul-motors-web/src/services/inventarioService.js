@@ -4,14 +4,20 @@ const RUTAS_PIEZAS = ['/piezas']
 
 function extraerError(err, porDefecto) {
   const status = err?.response?.status
-  const msgBackend =
-    err?.response?.data?.mensaje ||
-    err?.response?.data?.message ||
-    err?.response?.data?.error ||
-    err?.message
+  const data = err?.response?.data
+  const detalleCampos =
+    data?.campos && typeof data.campos === 'object'
+      ? Object.entries(data.campos)
+          .map(([k, v]) => `${k}: ${v}`)
+          .join(' | ')
+      : ''
+  const msgBackend = data?.mensaje || data?.message || data?.error || err?.message
 
   if (status === 403) {
     return 'No tienes permisos para consultar o modificar el inventario.'
+  }
+  if (detalleCampos) {
+    return `${msgBackend || 'Datos inválidos'}: ${detalleCampos}`
   }
   if (status === 500) {
     return msgBackend
@@ -33,30 +39,59 @@ function normalizarLista(data) {
   return []
 }
 
+function leerNumeroOpcional(raw, claves, fallback) {
+  for (const clave of claves) {
+    const val = raw?.[clave]
+    if (val !== undefined && val !== null && String(val).trim() !== '') {
+      const num = Number(val)
+      if (Number.isFinite(num)) return num
+    }
+  }
+  return fallback
+}
+
 export function normalizarProductoInventario(raw, index = 0) {
-  const stockBruto = Number(
-    raw?.stock ?? raw?.stockActual ?? raw?.cantidad ?? raw?.existencias ?? raw?.disponible ?? 0
+  const fuente = raw?.pieza && typeof raw.pieza === 'object' ? raw.pieza : raw || {}
+  const stockBruto = leerNumeroOpcional(
+    fuente,
+    ['stock', 'stockActual', 'cantidad', 'existencias', 'disponible'],
+    0
   )
-  const stockMinBruto = Number(
-    raw?.stockMinimo ?? raw?.stock_minimo ?? raw?.minStock ?? raw?.minimo ?? 3
+  const stockMinBruto = leerNumeroOpcional(
+    fuente,
+    ['stockMinimo', 'stock_minimo', 'minStock', 'minimo'],
+    3
   )
-  const precioBruto = Number(
-    raw?.precio ?? raw?.precioUnitario ?? raw?.precioVenta ?? raw?.valor ?? raw?.costo ?? 0
+  const precioBruto = leerNumeroOpcional(
+    fuente,
+    ['precio', 'precioUnitario', 'precioVenta', 'valor', 'costo'],
+    0
+  )
+  const stockMaxBruto = leerNumeroOpcional(
+    fuente,
+    ['maxStock', 'stockMaximo', 'stock_maximo', 'capacidadMaxima', 'maximo'],
+    0
   )
 
-  const id = raw?.id ?? `pieza-${index + 1}`
+  const id = fuente?.id ?? raw?.id ?? `pieza-${index + 1}`
   const code = String(
-    raw?.codigo || raw?.sku || raw?.referencia || `PZA-${String(id).padStart(3, '0')}`
-  )
+    fuente?.codigo || fuente?.sku || fuente?.referencia || `PZA-${String(id).padStart(3, '0')}`
+  ).trim()
   const name = String(
-    raw?.nombre || raw?.name || raw?.titulo || raw?.descripcion || `Pieza #${index + 1}`
-  )
+    fuente?.nombre || fuente?.name || fuente?.titulo || fuente?.descripcion || `Pieza #${index + 1}`
+  ).trim()
   const category = String(
-    raw?.categoria || raw?.categoría || raw?.category || 'GENERAL'
-  ).toUpperCase()
-  const stock = Number.isFinite(stockBruto) ? Math.max(0, stockBruto) : 0
-  const stockMinimo = Number.isFinite(stockMinBruto) ? Math.max(1, stockMinBruto) : 3
-  const price = Number.isFinite(precioBruto) ? Math.max(0, precioBruto) : 0
+    fuente?.categoria || fuente?.categoría || fuente?.category || 'GENERAL'
+  )
+    .trim()
+    .toUpperCase()
+  const stock = Math.max(0, stockBruto)
+  const stockMinimo = Math.max(0, stockMinBruto)
+  const maxStock =
+    stockMaxBruto > 0
+      ? stockMaxBruto
+      : Math.max(stock, stockMinimo * 3, 10)
+  const price = Math.max(0, precioBruto)
 
   return {
     id,
@@ -65,14 +100,15 @@ export function normalizarProductoInventario(raw, index = 0) {
     category,
     stock,
     stockMinimo,
+    maxStock,
+    stockMaximo: maxStock,
     price,
-    // Alias en español por si otra vista los usa
     codigo: code,
     nombre: name,
     categoria: category,
     precio: price,
-    imagen: raw?.imagen || raw?.image || raw?.foto || raw?.urlImagen || '',
-    raw
+    imagen: fuente?.imagen || fuente?.image || fuente?.foto || fuente?.urlImagen || '',
+    raw: fuente
   }
 }
 
@@ -81,9 +117,9 @@ export async function listarInventario() {
 
   for (const ruta of RUTAS_PIEZAS) {
     try {
-      const { data } = await api.get(ruta)
+      const { data } = await api.get(ruta, { params: { size: 100 } })
       const base = data?.data && typeof data.data === 'object' ? data.data : data
-      return normalizarLista(base).map(normalizarProductoInventario)
+      return normalizarLista(base).map((item, idx) => normalizarProductoInventario(item, idx))
     } catch (err) {
       ultimoError = err
       if (err?.response?.status && err.response.status !== 404) {
@@ -95,4 +131,81 @@ export async function listarInventario() {
   throw new Error(
     extraerError(ultimoError, 'No se encontró el endpoint /piezas en el servidor.')
   )
+}
+
+export async function crearPiezaInventario(payload) {
+  const codigo = String(payload?.codigo || payload?.code || payload?.sku || '').trim()
+  const nombre = String(payload?.nombre || payload?.name || '').trim()
+  const categoria = String(payload?.categoria || payload?.category || 'GENERAL').trim().toUpperCase()
+  const stock = Math.max(0, Number(payload?.stock ?? payload?.stockActual ?? 0) || 0)
+  const stockMinimo = Math.max(0, Number(payload?.stockMinimo ?? payload?.minStock ?? 3) || 0)
+  const precio = Math.max(0, Number(payload?.precio ?? payload?.price ?? 0) || 0)
+
+  try {
+    const { data } = await api.post('/piezas', {
+      codigo,
+      sku: codigo,
+      nombre,
+      categoria,
+      stock,
+      stockActual: stock,
+      stockMinimo,
+      precio,
+      precioVenta: precio
+    })
+    const item = data?.data && typeof data.data === 'object' ? data.data : data
+    return normalizarProductoInventario(item && typeof item === 'object' ? item : {
+      codigo,
+      nombre,
+      categoria,
+      stock,
+      stockMinimo,
+      precio
+    })
+  } catch (err) {
+    throw new Error(extraerError(err, 'No se pudo crear la pieza en el servidor.'))
+  }
+}
+
+export async function actualizarPiezaInventario(id, payload) {
+  const codigo = String(payload?.codigo || payload?.code || payload?.sku || '').trim()
+  const nombre = String(payload?.nombre || payload?.name || '').trim()
+  const categoria = String(payload?.categoria || payload?.category || 'GENERAL').trim().toUpperCase()
+  const stock = Math.max(0, Number(payload?.stock ?? payload?.stockActual ?? 0) || 0)
+  const stockMinimo = Math.max(0, Number(payload?.stockMinimo ?? payload?.minStock ?? 3) || 0)
+  const precio = Math.max(0, Number(payload?.precio ?? payload?.price ?? 0) || 0)
+
+  try {
+    const { data } = await api.put(`/piezas/${id}`, {
+      codigo,
+      sku: codigo,
+      nombre,
+      categoria,
+      stock,
+      stockActual: stock,
+      stockMinimo,
+      precio,
+      precioVenta: precio
+    })
+    const item = data?.data && typeof data.data === 'object' ? data.data : data
+    return normalizarProductoInventario(item && typeof item === 'object' ? item : {
+      id,
+      codigo,
+      nombre,
+      categoria,
+      stock,
+      stockMinimo,
+      precio
+    })
+  } catch (err) {
+    throw new Error(extraerError(err, 'No se pudo actualizar la pieza en el servidor.'))
+  }
+}
+
+export async function eliminarPiezaInventario(id) {
+  try {
+    await api.delete(`/piezas/${id}`)
+  } catch (err) {
+    throw new Error(extraerError(err, 'No se pudo eliminar la pieza en el servidor.'))
+  }
 }

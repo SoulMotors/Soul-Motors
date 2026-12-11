@@ -22,7 +22,7 @@
             <MetricsMenu :items="menuItems">
               <template #ingresos>
                 <div class="mm-seg">
-                  <button v-for="t in timeframes" :key="t" :class="{ active: activeTimeframe === t }" @click="activeTimeframe = t">{{ t }}</button>
+                  <button v-for="t in timeframes" :key="t" type="button" :class="{ active: activeTimeframe === t }" @click="activeTimeframe = t">{{ t }}</button>
                 </div>
                 <div class="mm-stats">
                   <div class="mm-stat"><span>Ingresos</span><strong class="mm-green">$ {{ fmt(currentMetrics.ingresos) }}</strong></div>
@@ -46,11 +46,11 @@
 
               <template #egresos>
                 <div class="mm-seg">
-                  <button v-for="t in timeframes" :key="t" :class="{ active: activeTimeframe === t }" @click="activeTimeframe = t">{{ t }}</button>
+                  <button v-for="t in timeframes" :key="t" type="button" :class="{ active: activeTimeframe === t }" @click="activeTimeframe = t">{{ t }}</button>
                 </div>
                 <div class="mm-stats">
                   <div class="mm-stat"><span>Pérdidas</span><strong class="mm-red">$ {{ fmt(currentMetrics.egresos) }}</strong></div>
-                  <div class="mm-stat"><span>% de los ingresos</span><strong>{{ Math.round((currentMetrics.egresos / currentMetrics.ingresos) * 100) }}%</strong></div>
+                  <div class="mm-stat"><span>% de los ingresos</span><strong>{{ pctOfIncome(currentMetrics.egresos) }}%</strong></div>
                 </div>
                 <h4 class="mm-section-title">Pérdidas por origen</h4>
                 <div class="mm-list">
@@ -70,7 +70,7 @@
 
               <template #balance>
                 <div class="mm-seg">
-                  <button v-for="t in timeframes" :key="t" :class="{ active: activeTimeframe === t }" @click="activeTimeframe = t">{{ t }}</button>
+                  <button v-for="t in timeframes" :key="t" type="button" :class="{ active: activeTimeframe === t }" @click="activeTimeframe = t">{{ t }}</button>
                 </div>
                 <div class="mm-stats">
                   <div class="mm-stat"><span>Balance neto</span><strong class="mm-yellow">$ {{ fmt(currentMetrics.balance) }}</strong></div>
@@ -83,11 +83,11 @@
                     <div class="mm-row-end mm-green">$ {{ fmt(currentMetrics.ingresos) }}</div>
                   </div>
                   <div class="mm-row">
-                    <div class="mm-row-main"><strong>Pérdidas</strong><div class="mm-bar"><i :style="{ width: Math.round((currentMetrics.egresos / currentMetrics.ingresos) * 100) + '%', background: '#E74C3C' }"></i></div></div>
+                    <div class="mm-row-main"><strong>Pérdidas</strong><div class="mm-bar"><i :style="{ width: pctOfIncome(currentMetrics.egresos) + '%', background: '#E74C3C' }"></i></div></div>
                     <div class="mm-row-end mm-red">$ {{ fmt(currentMetrics.egresos) }}</div>
                   </div>
                   <div class="mm-row">
-                    <div class="mm-row-main"><strong>Balance</strong><div class="mm-bar"><i :style="{ width: margin + '%', background: '#F1C40F' }"></i></div></div>
+                    <div class="mm-row-main"><strong>Balance</strong><div class="mm-bar"><i :style="{ width: Math.max(0, margin) + '%', background: '#F1C40F' }"></i></div></div>
                     <div class="mm-row-end mm-yellow">$ {{ fmt(currentMetrics.balance) }}</div>
                   </div>
                 </div>
@@ -250,8 +250,8 @@
         </template>
         <template v-else>
           <div class="series-controls">
-            <span class="series-chip s-first"><i></i>Consumo </span>
-            <span class="series-chip s-second"><i></i>Vendidas </span>
+            <span class="series-chip s-first"><i></i>Consumo</span>
+            <span class="series-chip s-second"><i></i>Vendidas</span>
           </div>
         </template>
       </div>
@@ -304,7 +304,7 @@
       <div class="card-header-flex">
         <div class="header-titles-group">
           <h3>Flujo de Caja y Desglose Financiero</h3>
-          <p>Supervisión detallada de transacciones </p>
+          <p>Supervisión detallada de transacciones</p>
         </div>
 
         <div class="controls-right-group hide-on-print">
@@ -326,6 +326,9 @@
         </div>
       </div>
 
+      <p v-if="cargandoCaja" class="tx-date">Cargando flujo de caja...</p>
+      <p v-else-if="errorCaja" class="tx-date text-danger">{{ errorCaja }}</p>
+
       <div v-if="viewMode === 'list'" class="transactions-list">
         <div v-for="item in filteredTransactions" :key="item.id" class="transaction-row">
           <div class="tx-info-group">
@@ -335,7 +338,7 @@
           </div>
           <div class="tx-amount-group">
             <span :class="['tx-badge', item.type === 'income' ? 'badge-income' : 'badge-expense']">{{ item.type === 'income' ? 'Ganancia' : 'Pérdida / Gasto' }}</span>
-            <span :class="['tx-amount', item.type === 'income' ? 'text-success' : 'text-danger']">{{ item.type === 'income' ? '+ ' : '- ' }} $ {{ item.amount.toLocaleString() }}</span>
+            <span :class="['tx-amount', item.type === 'income' ? 'text-success' : 'text-danger']">{{ item.type === 'income' ? '+ ' : '- ' }} $ {{ fmt(item.amount) }}</span>
             <span class="tx-ref">Ref: {{ item.ref }}</span>
           </div>
         </div>
@@ -352,7 +355,7 @@
             <p class="tx-date">Fecha: {{ item.date }}</p>
           </div>
           <div class="tx-card-footer">
-            <span :class="['tx-amount', item.type === 'income' ? 'text-success' : 'text-danger']">{{ item.type === 'income' ? '+ ' : '- ' }} $ {{ item.amount.toLocaleString() }}</span>
+            <span :class="['tx-amount', item.type === 'income' ? 'text-success' : 'text-danger']">{{ item.type === 'income' ? '+ ' : '- ' }} $ {{ fmt(item.amount) }}</span>
             <span class="tx-ref">Ref: {{ item.ref }}</span>
           </div>
         </div>
@@ -364,7 +367,6 @@
 <script setup>
 import { obtenerEstadoCaja } from '../services/finanzasService'
 import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
-import { useRouter } from 'vue-router'
 import {
   Chart,
   LineController,
@@ -410,9 +412,7 @@ Chart.register(
 )
 
 defineProps({ isDarkMode: Boolean })
-defineEmits(['change-view', 'toggle-theme'])
-
-const router = useRouter()
+const emit = defineEmits(['change-view', 'toggle-theme'])
 
 const navItems = [
   { key: 'ordenes', label: 'Órdenes', icon: ClipboardList },
@@ -425,23 +425,7 @@ const navItems = [
 ]
 
 const handleNavigate = (key) => {
-  const routesMap = {
-    ordenes: '/ordenes',
-    finanzas: '/gerente',
-    auditoria: '/auditoria',
-    'dashboard-bi': '/dashboard-bi',
-    proveedores: '/proveedores'
-  }
-  const target = routesMap[key]
-  if (target) {
-    if (router.currentRoute.value.path !== target) {
-      router.push(target).catch(() => {})
-    }
-    return
-  }
-  if (key === 'inventario' || key === 'trabajadores') {
-    router.push({ path: '/admin', query: { seccion: key } }).catch(() => {})
-  }
+  emit('change-view', key)
 }
 
 const activeTab = ref('ventas')
@@ -479,7 +463,7 @@ const rotacionSeries = computed(() => {
 })
 
 const currentDateFormatted = computed(() => new Date().toLocaleDateString('es-CO', { year: 'numeric', month: 'long', day: 'numeric' }))
-const fmt = (n) => Number(n).toLocaleString('es-CO')
+const fmt = (n) => Number(n || 0).toLocaleString('es-CO')
 
 const periodData = {
   Semana: { ingresos: 12400000, egresos: 3100000, exp: '96%', servicios: '4,120', motos: '85,400', efectividad: '88', satisfaccion: '82' },
@@ -491,7 +475,8 @@ const currentMetrics = computed(() => {
   const p = periodData[activeTimeframe.value]
   return { ...p, balance: p.ingresos - p.egresos }
 })
-const margin = computed(() => Math.round((currentMetrics.value.balance / currentMetrics.value.ingresos) * 100))
+const pctOfIncome = (val) => (currentMetrics.value.ingresos > 0 ? Math.round((val / currentMetrics.value.ingresos) * 100) : 0)
+const margin = computed(() => pctOfIncome(currentMetrics.value.balance))
 
 const incomeSplit = [{ name: 'Servicios de taller', pct: 58 }, { name: 'Venta de repuestos', pct: 32 }, { name: 'Otros ingresos', pct: 10 }]
 const expenseSplit = [{ name: 'Nómina', pct: 38 }, { name: 'Compra de repuestos', pct: 34 }, { name: 'Gastos operativos', pct: 18 }, { name: 'Otros egresos', pct: 10 }]
@@ -536,6 +521,13 @@ const transactions = ref([])
 const cargandoCaja = ref(false)
 const errorCaja = ref('')
 
+const inferBucket = (dateStr) => {
+  if (!dateStr) return 'mes'
+  const hoy = new Date().toISOString().slice(0, 10)
+  if (dateStr === hoy) return 'dia'
+  return 'mes'
+}
+
 const cargarCajaGerente = async () => {
   cargandoCaja.value = true
   errorCaja.value = ''
@@ -545,7 +537,7 @@ const cargarCajaGerente = async () => {
     transactions.value = movs.map((m, idx) => ({
       ...m,
       ref: m.ref || `#${m.id ?? idx + 1}`,
-      filter: 'mes'
+      filter: m.filter || inferBucket(m.date)
     }))
   } catch (err) {
     transactions.value = []
@@ -554,15 +546,20 @@ const cargarCajaGerente = async () => {
     cargandoCaja.value = false
   }
 }
+
 const recentByType = (type) => transactions.value.filter(t => t.type === type).slice(0, 4)
 
 const filteredTransactions = computed(() => {
   let result = transactions.value
   if (timeFilter.value === 'dia') result = result.filter(i => i.filter === 'dia')
-  else if (timeFilter.value === 'semana') result = result.filter(i => i.filter === 'dia' || i.filter === 'semana')
+  else if (timeFilter.value === 'semana') result = result.filter(i => i.filter === 'dia' || i.filter === 'semana' || i.filter === 'mes')
   if (searchQuery.value) {
     const q = searchQuery.value.toLowerCase()
-    result = result.filter(i => i.title.toLowerCase().includes(q) || i.category.toLowerCase().includes(q) || i.ref.toLowerCase().includes(q))
+    result = result.filter(i =>
+      String(i.title || '').toLowerCase().includes(q) ||
+      String(i.category || '').toLowerCase().includes(q) ||
+      String(i.ref || '').toLowerCase().includes(q)
+    )
   }
   return result
 })
@@ -615,7 +612,6 @@ const pickMonth = (m) => { pMonth.value = m; pickStep.value = 'day' }
 const pickDay = (key, d) => { dates[key] = `${pYear.value}-${pad2(pMonth.value + 1)}-${pad2(d)}`; pickerOpen.value = null }
 
 const closeFilter = () => { filterOpen.value = false }
-
 const toggleFilter = () => { filterOpen.value = !filterOpen.value; if (filterOpen.value) { filterStep.value = 'menu'; filterError.value = '' } }
 const chooseMode = (mode) => { filterStep.value = mode; dates.a = ''; dates.b = ''; pickerOpen.value = null; filterError.value = '' }
 

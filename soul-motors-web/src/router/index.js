@@ -11,14 +11,23 @@ import MecanicoView from '../views/MecanicoView.vue'
 import TrabajadoresView from '../views/TrabajadoresView.vue'
 import VendedorView from '../views/VendedorView.vue'
 import OrdenesView from '../views/OrdenesView.vue'
-import { normalizarRol, obtenerRolActual } from '../utils/authRol'
+import { normalizarRol, obtenerRolActual, obtenerRutaPorRol } from '../utils/authRol'
 
 const routes = [
   { path: '/', redirect: '/login' },
   { path: '/login', component: LoginView, meta: { public: true } },
   { path: '/admin', component: AdminView, meta: { roles: ['ADMINISTRADOR', 'GERENTE'] } },
   { path: '/gerente', component: GerenteView, meta: { roles: ['GERENTE', 'ADMINISTRADOR'] } },
-  { path: '/finanzas', redirect: '/gerente', meta: { roles: ['ADMINISTRADOR', 'GERENTE'] } },
+  {
+    path: '/finanzas',
+    redirect: (to) => {
+      const rol = normalizarRol(obtenerRolActual())
+      return rol === 'ADMINISTRADOR'
+        ? { path: '/admin', query: { ...to.query, seccion: 'finanzas' } }
+        : { path: '/gerente', query: to.query }
+    },
+    meta: { roles: ['ADMINISTRADOR', 'GERENTE'] }
+  },
   { path: '/ordenes', component: OrdenesView, meta: { roles: ['ADMINISTRADOR', 'GERENTE'] } },
   { path: '/inventario', component: InventarioView, meta: { roles: ['ADMINISTRADOR', 'GERENTE'] } },
   { path: '/trabajadores', component: TrabajadoresView, meta: { roles: ['ADMINISTRADOR', 'GERENTE'] } },
@@ -36,13 +45,6 @@ const router = createRouter({
   routes
 })
 
-const rutaPorRol = {
-  ADMINISTRADOR: '/admin',
-  GERENTE: '/gerente',
-  VENDEDOR: '/vendedor',
-  MECANICO: '/mecanico'
-}
-
 router.beforeEach((to) => {
   if (to.meta?.public) return true
 
@@ -50,11 +52,13 @@ router.beforeEach((to) => {
   const rolesPermitidos = to.meta?.roles
 
   if (!rolesPermitidos || rolesPermitidos.length === 0) return true
-  if (!rolActual) return true
+  if (!rolActual) {
+    return to.path === '/login' ? true : '/login'
+  }
 
   if (!rolesPermitidos.includes(rolActual)) {
-    const destino = rutaPorRol[rolActual]
-    if (destino && destino !== to.path) return destino
+    const destino = obtenerRutaPorRol(rolActual) || '/login'
+    if (destino !== to.path) return destino
   }
 
   return true

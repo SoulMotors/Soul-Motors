@@ -10,51 +10,53 @@
     @logout="$emit('change-view', 'login')"
   >
     <section class="card display-section">
-      <!-- Encabezado y Barra de Herramientas alineados correctamente -->
+      <div class="card-header-flex">
         <div class="header-titles-group">
           <h3>Nómina y Equipo Activo</h3>
           <p>Listado de colaboradores registrados con opciones de consulta y modificación</p>
         </div>
-<div class="controls-right-group">
-  <button
-    v-if="!esGerenteTrabajadores"
-    type="button"
-    class="btn-hire-direct btn-green"
-    @click="openHireModal"
-  >
-    <UserPlus :size="16" />
-    <span>Contratar</span>
-  </button>
 
-  <button
-    v-if="!esGerenteTrabajadores"
-    type="button"
-    class="btn-hire-direct btn-red"
-    :disabled="!workersData.length"
-    @click="openFireModal()"
-  >
-    <UserMinus :size="16" />
-    <span>Despedir</span>
-  </button>
+        <div class="controls-right-group">
+          <button
+            v-if="esAdminTrabajadores"
+            type="button"
+            class="btn-hire-direct btn-green"
+            @click="openHireModal"
+          >
+            <UserPlus :size="16" />
+            <span>Contratar</span>
+          </button>
 
-  <div class="search-box-wrapper">
-    <Search :size="16" class="search-icon-input" />
-    <input v-model="searchQuery" type="text" placeholder="Buscar trabajador..." class="search-input" />
-  </div>
-</div>
-          
-      
+          <button
+            v-if="esAdminTrabajadores"
+            type="button"
+            class="btn-hire-direct btn-red"
+            :disabled="!workersData.length"
+            @click="openFireModal()"
+          >
+            <UserMinus :size="16" />
+            <span>Despedir</span>
+          </button>
 
-      <!-- Métricas secundarias opcionales si ya creaste el componente -->
+          <div class="search-box-wrapper">
+            <Search :size="16" class="search-icon-input" />
+            <input v-model="searchQuery" type="text" placeholder="Buscar trabajador..." class="search-input" />
+          </div>
+        </div>
+      </div>
+
+      <p v-if="feedbackTrabajadores" class="alerta-ok" role="status">{{ feedbackTrabajadores }}</p>
+      <p v-if="errorTrabajadores" class="alerta-error" role="alert">{{ errorTrabajadores }}</p>
+
       <div class="workers-metrics-wrap" v-if="hasWorkersMetrics">
         <WorkersMetrics :workers="workersData" @open-worker="openConsultModal" />
       </div>
 
-      <p v-if="!filteredWorkers.length" class="empty-state">No hay trabajadores que coincidan con la búsqueda.</p>
+      <p v-if="cargandoTrabajadores" class="empty-state">Cargando nómina desde el servidor...</p>
+      <p v-else-if="!filteredWorkers.length" class="empty-state">No hay trabajadores que coincidan con la búsqueda.</p>
 
-      <!-- Tarjetas de Trabajadores -->
       <div class="workers-grid">
-        <div v-for="worker in filteredWorkers" :key="worker.id" class="worker-card">
+        <div v-for="worker in filteredWorkers" :key="String(worker.id)" class="worker-card">
           <div class="worker-card-header">
             <div class="worker-avatar-box"><Users :size="20" /></div>
             <div class="worker-main-titles">
@@ -66,7 +68,7 @@
               <button class="gear-btn" aria-label="Opciones" @click.stop="toggleMenu(worker.id)"><Settings :size="18" /></button>
               <div v-if="activeMenuId === worker.id" class="dropdown-menu" @click.stop>
                 <button class="dropdown-item" @click="openConsultModal(worker)"><Eye :size="14" /><span>Consultar Trabajador</span></button>
-                <button class="dropdown-item" @click="openEditModal(worker)"><Edit3 :size="14" /><span>Modificar Trabajador</span></button>
+                <button v-if="esAdminTrabajadores" class="dropdown-item" @click="openEditModal(worker)"><Edit3 :size="14" /><span>Modificar Trabajador</span></button>
               </div>
             </div>
           </div>
@@ -80,7 +82,6 @@
       </div>
     </section>
 
-    <!-- MODAL DE CONSULTA -->
     <div v-if="showConsultModal" class="modal-overlay" @click.self="showConsultModal = false">
       <div class="modal-card">
         <div class="modal-header">
@@ -100,7 +101,6 @@
       </div>
     </div>
 
-    <!-- MODAL DE MODIFICACIÓN -->
     <div v-if="showEditModal" class="modal-overlay" @click.self="showEditModal = false">
       <div class="modal-card">
         <div class="modal-header">
@@ -130,7 +130,6 @@
       </div>
     </div>
 
-    <!-- MODAL DE CONTRATACIÓN -->
     <div v-if="showHireModal" class="modal-overlay" @click.self="showHireModal = false">
       <div class="modal-card">
         <div class="modal-header">
@@ -170,7 +169,6 @@
       </div>
     </div>
 
-    <!-- MODAL DE DESPIDO -->
     <div v-if="showFireModal" class="modal-overlay" @click.self="showFireModal = false">
       <div class="modal-card">
         <div class="modal-header">
@@ -208,7 +206,8 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { useRoute } from 'vue-router'
 import {
   LayoutDashboard,
   Package,
@@ -230,19 +229,27 @@ import {
   actualizarTrabajador,
   desvincularTrabajador
 } from '../services/trabajadoresService'
-import { obtenerRolActual } from '../utils/authRol'
+import { normalizarRol, obtenerRolActual } from '../utils/authRol'
 
 defineProps({ isDarkMode: Boolean })
 defineEmits(['change-view', 'toggle-theme'])
 
-const rolActualTrabajadores = ref(obtenerRolActual())
+const route = useRoute()
+const rolActualTrabajadores = ref(normalizarRol(obtenerRolActual()))
+const refrescarRol = () => {
+  rolActualTrabajadores.value = normalizarRol(obtenerRolActual())
+}
+watch(() => route.fullPath, refrescarRol, { immediate: true })
+
 const esAdminTrabajadores = computed(() => rolActualTrabajadores.value === 'ADMINISTRADOR')
 const esGerenteTrabajadores = computed(() => rolActualTrabajadores.value === 'GERENTE')
 
 const navItems = computed(() => {
   const base = [
     { key: 'ordenes', label: 'Órdenes', icon: ClipboardList },
-    { key: 'gerente', label: 'Gerencia', icon: LayoutDashboard },
+    esAdminTrabajadores.value
+      ? { key: 'admin', label: 'Finanzas', icon: LayoutDashboard }
+      : { key: 'gerente', label: 'Gerencia', icon: LayoutDashboard },
     { key: 'inventario', label: 'Inventario', icon: Package },
     { key: 'trabajadores', label: 'Trabajadores', icon: Users }
   ]
@@ -293,7 +300,7 @@ const cargarTrabajadores = async () => {
   errorTrabajadores.value = ''
   try {
     const lista = await listarTrabajadores()
-    workersData.value = lista.filter((w) => w.activo !== false)
+    workersData.value = Array.isArray(lista) ? lista.filter((w) => w.activo !== false) : []
   } catch (err) {
     workersData.value = []
     errorTrabajadores.value = err?.message || 'No se pudo consultar la nómina.'
@@ -326,18 +333,19 @@ const fmtDate = (iso) =>
 const todayISO = () => new Date().toISOString().slice(0, 10)
 
 const filteredWorkers = computed(() => {
-  if (!searchQuery.value) return workersData.value
-  const q = searchQuery.value.toLowerCase()
+  const q = String(searchQuery.value || '').trim().toLowerCase()
+  if (!q) return workersData.value
   return workersData.value.filter(
     (w) =>
-      String(w.name || '').toLowerCase().includes(q) ||
-      String(w.role || '').toLowerCase().includes(q) ||
-      String(w.cedula || '').includes(q)
+      String(w.name ?? '').toLowerCase().includes(q) ||
+      String(w.role ?? '').toLowerCase().includes(q) ||
+      String(w.cedula ?? '').toLowerCase().includes(q) ||
+      String(w.id ?? '').toLowerCase().includes(q)
   )
 })
 
 const fireWorker = computed(
-  () => workersData.value.find((w) => w.id === fireWorkerId.value) || null
+  () => workersData.value.find((w) => String(w.id) === String(fireWorkerId.value)) || null
 )
 
 const validarDatosTrabajador = ({ name, role, horas, telefono }) => {
@@ -375,6 +383,7 @@ const openConsultModal = (worker) => {
 }
 
 const openEditModal = (worker) => {
+  if (!esAdminTrabajadores.value) return
   editForm.value = { ...worker }
   editError.value = ''
   showEditModal.value = true
@@ -382,7 +391,7 @@ const openEditModal = (worker) => {
 }
 
 const saveChanges = async () => {
-  if (!editForm.value) return
+  if (!esAdminTrabajadores.value || !editForm.value) return
   const err = validarDatosTrabajador(editForm.value)
   if (err) {
     editError.value = err
@@ -398,7 +407,7 @@ const saveChanges = async () => {
       telefono: String(editForm.value.telefono || '').replace(/[\s-]/g, '').trim()
     })
 
-    const index = workersData.value.findIndex((w) => w.id === editForm.value.id)
+    const index = workersData.value.findIndex((w) => String(w.id) === String(editForm.value.id))
     if (index !== -1) {
       workersData.value[index] = {
         ...workersData.value[index],
@@ -413,6 +422,7 @@ const saveChanges = async () => {
 }
 
 const openHireModal = () => {
+  if (!esAdminTrabajadores.value) return
   hireForm.value = defaultHire()
   hireError.value = ''
   showHireModal.value = true
@@ -420,6 +430,7 @@ const openHireModal = () => {
 }
 
 const processHire = async () => {
+  if (!esAdminTrabajadores.value) return
   const f = hireForm.value
   const cedulaLimpia = String(f.cedula || '').trim()
   const err = validarDatosTrabajador(f)
@@ -455,7 +466,7 @@ const processHire = async () => {
 }
 
 const openFireModal = (worker = null) => {
-  if (!workersData.value.length) return
+  if (!esAdminTrabajadores.value || !workersData.value.length) return
   fireWorkerId.value = worker ? worker.id : workersData.value[0].id
   fireReason.value = ''
   fireError.value = ''
@@ -464,7 +475,7 @@ const openFireModal = (worker = null) => {
 }
 
 const processFire = async () => {
-  if (!fireWorker.value) {
+  if (!esAdminTrabajadores.value || !fireWorker.value) {
     fireError.value = 'Selecciona un trabajador para desvincular.'
     return
   }
@@ -481,7 +492,7 @@ const processFire = async () => {
   try {
     await desvincularTrabajador(fireWorker.value.id, motivo, fireWorker.value)
     const nombreDesvinculado = fireWorker.value.name
-    workersData.value = workersData.value.filter((w) => w.id !== fireWorkerId.value)
+    workersData.value = workersData.value.filter((w) => String(w.id) !== String(fireWorkerId.value))
     showFireModal.value = false
     fireReason.value = ''
     fireError.value = ''
@@ -505,6 +516,8 @@ const processFire = async () => {
 .search-icon-input { position: absolute; left: 12px; color: var(--text-secondary); }
 .search-input { background-color: var(--input-bg); border: 1px solid var(--border-color); border-radius: 10px; padding: 8px 14px 8px 36px; color: var(--text-primary); font-size: 13px; outline: none; width: 220px; height: 40px; box-sizing: border-box; }
 .search-input:focus { border-color: #E67E22; }
+.alerta-ok { margin: 0; background: rgba(46, 204, 113, 0.14); border: 1px solid rgba(46, 204, 113, 0.35); color: #2ECC71; padding: 10px 14px; border-radius: 10px; font-size: 13px; font-weight: 600; }
+.alerta-error { margin: 0; background: rgba(231, 76, 60, 0.12); border: 1px solid rgba(231, 76, 60, 0.4); color: #E74C3C; padding: 10px 14px; border-radius: 10px; font-size: 13px; font-weight: 600; }
 .empty-state { font-size: 13px; color: var(--text-secondary); margin: 0; }
 .workers-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
 .worker-card { background-color: var(--input-bg); border: 1px solid var(--border-color); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 12px; position: relative; }

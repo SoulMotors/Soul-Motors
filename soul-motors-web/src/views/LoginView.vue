@@ -65,8 +65,34 @@ const errorMsg = ref('')
 
 const toggleTheme = () => emit('toggle-theme')
 
+const resolverMensajeError = (err) => {
+  const status = err?.response?.status
+  const msgBackend = err?.response?.data?.message || err?.response?.data?.error
+
+  if (!err?.response) {
+    if (err?.code === 'ECONNABORTED') {
+      return 'La conexión tardó demasiado (el servidor puede estar iniciando). Intenta de nuevo en unos segundos.'
+    }
+    return 'No hubo respuesta del servidor. Revisa tu conexión e intenta de nuevo.'
+  }
+  if (status >= 500) {
+    return 'El servidor presentó un inconveniente temporal (error interno). Intenta de nuevo en unos segundos.'
+  }
+  if (status === 401) {
+    return typeof msgBackend === 'string' && msgBackend.trim()
+      ? msgBackend.trim()
+      : 'No fue posible iniciar sesión. Verifica tu correo/usuario y contraseña.'
+  }
+  if (typeof msgBackend === 'string' && msgBackend.trim()) {
+    return msgBackend.trim()
+  }
+  return 'No fue posible iniciar sesión. Verifica tus credenciales.'
+}
+
 const handleLogin = async () => {
+  if (cargando.value) return
   errorMsg.value = ''
+
   const identificador = email.value.trim()
   if (!identificador || !password.value) {
     errorMsg.value = 'Ingresa tu correo/usuario y contraseña.'
@@ -83,10 +109,9 @@ const handleLogin = async () => {
 
     const sesion = guardarSesionAuth(data, identificador)
     emit('login', sesion.correo || identificador)
-    router.push(obtenerRutaPorRol(sesion.rol))
+    await router.push(obtenerRutaPorRol(sesion.rol))
   } catch (err) {
-    const msgBackend = err?.response?.data?.message || err?.response?.data?.error
-    errorMsg.value = msgBackend || 'No fue posible iniciar sesión. Verifica tus credenciales.'
+    errorMsg.value = resolverMensajeError(err)
   } finally {
     cargando.value = false
   }

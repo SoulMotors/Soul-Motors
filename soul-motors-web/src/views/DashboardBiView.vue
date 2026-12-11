@@ -171,6 +171,7 @@ import { useRouter } from 'vue-router'
 import { ClipboardList, DollarSign, LayoutDashboard, Package, Users } from 'lucide-vue-next'
 import AppShell from '../components/AppShell.vue'
 import { obtenerResumenDashboardBi } from '../services/dashboardBiService'
+import { normalizarRol, obtenerRolActual } from '../utils/authRol'
 
 defineProps({ isDarkMode: Boolean })
 defineEmits(['change-view', 'toggle-theme'])
@@ -188,16 +189,17 @@ const navItems = [
 ]
 
 const handleNavigate = (key) => {
+  const rol = normalizarRol(obtenerRolActual())
   const routesMap = {
     ordenes: '/ordenes',
-    finanzas: '/gerente',
+    finanzas: rol === 'ADMINISTRADOR' ? '/admin?seccion=finanzas' : '/gerente',
     auditoria: '/auditoria',
     'dashboard-bi': '/dashboard-bi',
     proveedores: '/proveedores'
   }
   const target = routesMap[key]
   if (target) {
-    if (router.currentRoute.value.path !== target) {
+    if (router.currentRoute.value.path !== target.split('?')[0]) {
       router.push(target).catch(() => {})
     }
     return
@@ -241,7 +243,8 @@ const datos = ref(createEmptySummary('7d'))
 const margenPorcentaje = computed(() => {
   const ing = Number(datos.value.kpis?.ingresos || 0)
   if (!ing) return 0
-  return Math.round((Number(datos.value.kpis?.balanceNeto || 0) / ing) * 100)
+  const raw = Math.round((Number(datos.value.kpis?.balanceNeto || 0) / ing) * 100)
+  return Math.max(-100, Math.min(100, raw))
 })
 
 const maxMetrica = computed(() => {
@@ -550,14 +553,15 @@ onMounted(() => {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   min-height: 250px;
   padding-top: 14px;
+  overflow-x: auto;
 }
 
 .barra-columna {
   flex: 1;
-  min-width: 0;
+  min-width: 64px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -565,7 +569,7 @@ onMounted(() => {
 }
 
 .barra-valor {
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
   color: var(--text-primary);
   text-align: center;
