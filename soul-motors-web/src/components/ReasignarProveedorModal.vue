@@ -5,7 +5,6 @@
     role="dialog"
     aria-modal="true"
     aria-labelledby="titulo-modal-reasignar"
-    @click.self="cerrar"
   >
     <div class="modal-card">
       <div class="modal-header">

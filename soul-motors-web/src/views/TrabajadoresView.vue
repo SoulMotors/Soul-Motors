@@ -101,7 +101,7 @@
       </div>
     </div>
 
-    <div v-if="showEditModal" class="modal-overlay" @click.self="showEditModal = false">
+    <div v-if="showEditModal" class="modal-overlay">
       <div class="modal-card">
         <div class="modal-header">
           <h3>Modificar Datos del Trabajador</h3>
@@ -130,7 +130,7 @@
       </div>
     </div>
 
-    <div v-if="showHireModal" class="modal-overlay" @click.self="showHireModal = false">
+    <div v-if="showHireModal" class="modal-overlay">
       <div class="modal-card">
         <div class="modal-header">
           <h3>Contratar Nuevo Trabajador</h3>
@@ -169,7 +169,7 @@
       </div>
     </div>
 
-    <div v-if="showFireModal" class="modal-overlay" @click.self="showFireModal = false">
+    <div v-if="showFireModal" class="modal-overlay">
       <div class="modal-card">
         <div class="modal-header">
           <h3 class="text-danger">Desvincular Trabajador</h3>

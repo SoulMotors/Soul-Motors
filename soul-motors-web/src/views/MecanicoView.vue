@@ -154,9 +154,11 @@
       </template>
 
       <template v-else-if="activeTab === 'repuestos'">
-        <p v-if="!filteredParts.length" class="empty">No hay repuestos que coincidan con la búsqueda.</p>
-        <ProductCollection :items="filteredParts" :view="views.repuestos" :showPrice="false" actionLabel="Solicitar" :actionIcon="PackagePlus" @open="selectedProduct = $event" @action="openRequestModal(null, $event.code)" />
-        <p v-if="!requestableOrders.length" class="hint-text">Para solicitar repuestos necesitas una orden activa. Crea una con "Añadir reparación".</p>
+        <p v-if="cargandoRepuestos" class="empty">Cargando repuestos…</p>
+        <p v-else-if="errorRepuestos" class="empty">{{ errorRepuestos }}</p>
+        <p v-else-if="!filteredParts.length" class="empty">No hay repuestos que coincidan con la búsqueda.</p>
+        <ProductCollection v-else :items="filteredParts" :view="views.repuestos" :showPrice="false" actionLabel="Solicitar" :actionIcon="PackagePlus" @open="selectedProduct = $event" @action="openRequestModal(null, $event.code)" />
+        <p v-if="!cargandoRepuestos && !errorRepuestos && !requestableOrders.length" class="hint-text">Para solicitar repuestos necesitas una orden activa. Crea una con "Añadir reparación".</p>
       </template>
 
       <template v-else-if="activeTab === 'historial'">
@@ -278,7 +280,7 @@
       </template>
     </BigModal>
 
-    <div v-if="showRepairModal" class="modal-overlay" @click.self="cerrarModalReparacion">
+    <div v-if="showRepairModal" class="modal-overlay">
       <div class="modal-card">
         <div class="modal-header">
           <h3>Añadir reparación</h3>
@@ -377,7 +379,7 @@
       </div>
     </div>
 
-    <div v-if="showRequestModal" class="modal-overlay modal-top" @click.self="showRequestModal = false">
+    <div v-if="showRequestModal" class="modal-overlay modal-top">
       <div class="modal-card">
         <div class="modal-header"><h3>Solicitar repuesto</h3><button class="close-btn" aria-label="Cerrar" @click="showRequestModal = false"><X :size="18" /></button></div>
         <div class="modal-body">
@@ -435,7 +437,7 @@ import MetricsMenu from '../components/MetricsMenu.vue'
 import ProductCollection from '../components/ProductCollection.vue'
 import ProductDetailModal from '../components/ProductDetailModal.vue'
 import BigModal from '../components/BigModal.vue'
-import { getProducts } from '../data/productos'
+import { listarPiezasTaller } from '../services/inventarioService'
 
 const props = defineProps({ isDarkMode: Boolean, userEmail: { type: String, default: '' } })
 defineEmits(['change-view', 'toggle-theme'])
@@ -478,7 +480,22 @@ const currentMechanic = computed(() => {
   return mechanics.find(m => m.keys.some(k => local.includes(k))) || mechanics[0]
 })
 
-const partsCatalog = ref(getProducts())
+const partsCatalog = ref([])
+const cargandoRepuestos = ref(false)
+const errorRepuestos = ref('')
+const cargarRepuestos = async () => {
+  cargandoRepuestos.value = true
+  errorRepuestos.value = ''
+  try {
+    partsCatalog.value = await listarPiezasTaller()
+  } catch (err) {
+    errorRepuestos.value = err?.message || 'No se pudo cargar el inventario.'
+    partsCatalog.value = []
+  } finally {
+    cargandoRepuestos.value = false
+  }
+}
+onMounted(cargarRepuestos)
 const selectedProduct = ref(null)
 const filteredParts = computed(() => {
   const q = search.repuestos.trim().toLowerCase()

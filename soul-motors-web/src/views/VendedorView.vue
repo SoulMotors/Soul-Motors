@@ -188,6 +188,21 @@
           <div><span>Placa</span><strong>{{ selectedClient.placa || '—' }}</strong></div>
         </div>
       </div>
+      <h4 class="mm-section-title">Motocicletas registradas</h4>
+      <div class="mm-list">
+        <div v-for="m in motosCliente" :key="m.id" class="mm-row">
+          <div class="mm-row-main"><strong>{{ m.label }}</strong><small>Placa: {{ m.placa }}</small></div>
+        </div>
+        <p v-if="cargandoMotos" class="mm-empty">Cargando motos…</p>
+        <p v-else-if="!motosCliente.length" class="mm-empty">Sin motocicletas registradas.</p>
+      </div>
+      <div class="moto-add">
+        <input v-model="motoForm.marca" type="text" maxlength="50" placeholder="Marca (ej: Yamaha)" class="form-input" />
+        <input v-model="motoForm.modelo" type="text" maxlength="50" placeholder="Modelo (ej: FZ 25)" class="form-input" />
+        <input v-model="motoForm.placa" type="text" maxlength="10" placeholder="Placa (ej: ABC12D)" class="form-input" />
+        <button type="button" class="btn-save" :disabled="guardandoMoto" @click="agregarMotoACliente">Agregar</button>
+      </div>
+      <p v-if="motoError" class="form-error">{{ motoError }}</p>
       <div class="mm-stats">
         <div class="mm-stat"><span>Compras</span><strong>{{ clientSales.length }}</strong></div>
         <div class="mm-stat"><span>Total comprado</span><strong class="mm-green">$ {{ formatCOP(sumSales(clientSales)) }}</strong></div>
@@ -219,7 +234,7 @@
       </div>
     </BigModal>
 
-    <div v-if="showSaleModal" class="modal-overlay" @click.self="showSaleModal = false">
+    <div v-if="showSaleModal" class="modal-overlay">
       <div class="modal-card modal-wide">
         <div class="modal-header"><h3>Añadir nueva venta</h3><button class="close-btn" aria-label="Cerrar" @click="showSaleModal = false"><X :size="18" /></button></div>
         <div class="modal-body">
@@ -271,12 +286,15 @@
           </div>
 
           <div class="cart-total-row"><span>Total a cobrar</span><strong>$ {{ formatCOP(cartTotal) }}</strong></div>
-          <button type="button" class="btn-save" :disabled="!cartLines.length" @click="confirmSale">Registrar venta</button>
+          <div class="modal-actions">
+            <button type="button" class="btn-cancel" @click="showSaleModal = false">Cancelar</button>
+            <button type="button" class="btn-save" :disabled="!cartLines.length" @click="confirmSale">Registrar venta</button>
+          </div>
         </div>
       </div>
     </div>
 
-    <div v-if="showClientModal" class="modal-overlay" @click.self="cerrarModalCliente">
+    <div v-if="showClientModal" class="modal-overlay">
       <div class="modal-card">
         <div class="modal-header">
           <h3>Nuevo cliente</h3>
@@ -323,36 +341,40 @@
             />
           </div>
 
-          <div class="form-group">
-            <label>Moto (opcional)</label>
-            <input
-              v-model="clientForm.moto"
-              type="text"
-              maxlength="45"
-              placeholder="Ej: Yamaha FZ 25"
-              class="form-input"
-            />
+          <p class="form-hint">Moto (opcional). Si registras una, completa marca, modelo y placa.</p>
+          <div class="form-row">
+            <div class="form-group grow">
+              <label>Marca</label>
+              <input v-model="clientForm.marca" type="text" maxlength="50" placeholder="Ej: Yamaha" class="form-input" />
+            </div>
+            <div class="form-group grow">
+              <label>Modelo</label>
+              <input v-model="clientForm.modelo" type="text" maxlength="50" placeholder="Ej: FZ 25" class="form-input" />
+            </div>
           </div>
 
           <div class="form-group">
-            <label>Placa (opcional)</label>
+            <label>Placa</label>
             <input
               v-model="clientForm.placa"
               type="text"
-              maxlength="7"
-              placeholder="Ej: ABC-123 o ABC-12D"
+              maxlength="10"
+              placeholder="Ej: ABC12D"
               class="form-input"
               @input="sanitizarPlacaCliente"
             />
           </div>
 
           <p v-if="clientError" class="form-error" role="alert">{{ clientError }}</p>
-          <button type="button" class="btn-save" @click="saveClient">Guardar cliente</button>
+          <div class="modal-actions">
+            <button type="button" class="btn-cancel" @click="cerrarModalCliente">Cancelar</button>
+            <button type="button" class="btn-save" @click="saveClient">Guardar cliente</button>
+          </div>
         </div>
       </div>
     </div>
 
-    <div v-if="showCitaModal" class="modal-overlay" @click.self="showCitaModal = false">
+    <div v-if="showCitaModal" class="modal-overlay">
       <div class="modal-card">
         <div class="modal-header"><h3>Agendar cita</h3><button class="close-btn" aria-label="Cerrar" @click="showCitaModal = false"><X :size="18" /></button></div>
         <div class="modal-body">
@@ -371,10 +393,20 @@
             <label>Hora *</label>
             <input v-model="citaForm.time24" type="time" class="form-input" />
           </div>
-          <div class="form-group"><label>Moto</label><input v-model="citaForm.moto" type="text" placeholder="Ej: Pulsar NS 200" class="form-input" /></div>
-          <div class="form-group"><label>Placa</label><input v-model="citaForm.placa" type="text" placeholder="Ej: XYZ-123" class="form-input" /></div>
+          <div v-if="motosClienteCita.length" class="form-group">
+            <label>Moto registrada</label>
+            <select v-model="citaMotoSel" class="form-input" @change="aplicarMotoSeleccionada">
+              <option value="">Otra / escribir manualmente</option>
+              <option v-for="m in motosClienteCita" :key="m.id" :value="m.id">{{ m.label }} · {{ m.placa }}</option>
+            </select>
+          </div>
+          <div class="form-group"><label>Moto</label><input v-model="citaForm.moto" type="text" maxlength="60" placeholder="Ej: Pulsar NS 200" class="form-input" /></div>
+          <div class="form-group"><label>Placa</label><input v-model="citaForm.placa" type="text" maxlength="10" placeholder="Ej: ABC12D" class="form-input" /></div>
           <p v-if="citaError" class="form-error">{{ citaError }}</p>
-          <button class="btn-save" :disabled="guardandoCita" @click="saveCita">Agendar cita</button>
+          <div class="modal-actions">
+            <button type="button" class="btn-cancel" @click="showCitaModal = false">Cancelar</button>
+            <button class="btn-save" :disabled="guardandoCita" @click="saveCita">Agendar cita</button>
+          </div>
         </div>
       </div>
     </div>
@@ -407,6 +439,7 @@ import {
   crearCita,
   guardarCitasLocales
 } from '../services/citasService'
+import { listarMotosCliente, agregarMotoCliente, placaValida } from '../services/clienteService'
 
 defineProps({ isDarkMode: Boolean })
 defineEmits(['change-view', 'toggle-theme'])
@@ -527,12 +560,52 @@ const clientSales = computed(() =>
     : []
 )
 const selectedClient = ref(null)
+const motosCliente = ref([])
+const cargandoMotos = ref(false)
+const motoForm = ref({ marca: '', modelo: '', placa: '' })
+const motoError = ref('')
+const guardandoMoto = ref(false)
+const cargarMotosCliente = async (id) => {
+  motosCliente.value = []
+  motoForm.value = { marca: '', modelo: '', placa: '' }
+  motoError.value = ''
+  if (id === null || id === undefined) return
+  cargandoMotos.value = true
+  try {
+    motosCliente.value = await listarMotosCliente(id)
+  } finally {
+    cargandoMotos.value = false
+  }
+}
+const agregarMotoACliente = async () => {
+  if (guardandoMoto.value || !selectedClient.value) return
+  const marca = (motoForm.value.marca || '').trim()
+  const modelo = (motoForm.value.modelo || '').trim()
+  const placa = (motoForm.value.placa || '').trim()
+  if (!marca || !modelo || !placa) { motoError.value = 'Completa marca, modelo y placa.'; return }
+  if (!placaValida(placa)) { motoError.value = 'Placa inválida (ej: ABC12D o ABC123).'; return }
+  guardandoMoto.value = true
+  motoError.value = ''
+  try {
+    const nueva = await agregarMotoCliente(selectedClient.value.id, { marca, modelo, placa })
+    motosCliente.value.push(nueva)
+    motoForm.value = { marca: '', modelo: '', placa: '' }
+    selectedClient.value.moto = nueva.label
+    selectedClient.value.placa = nueva.placa
+    showToast('Moto registrada.')
+  } catch (err) {
+    motoError.value = err?.message || 'No se pudo registrar la moto.'
+  } finally {
+    guardandoMoto.value = false
+  }
+}
+watch(selectedClient, (c) => { cargarMotosCliente(c?.id ?? null) })
 
 const showClientModal = ref(false)
 const clientError = ref('')
-const clientForm = ref({ name: '', documento: '', phone: '', moto: '', placa: '' })
+const clientForm = ref({ name: '', documento: '', phone: '', marca: '', modelo: '', placa: '' })
 const openClientModal = () => {
-  clientForm.value = { name: '', documento: '', phone: '', moto: '', placa: '' }
+  clientForm.value = { name: '', documento: '', phone: '', marca: '', modelo: '', placa: '' }
   clientError.value = ''
   showClientModal.value = true
 }
@@ -572,7 +645,8 @@ const validarFormularioCliente = () => {
   const nombre = (clientForm.value.name || '').trim()
   const documento = (clientForm.value.documento || '').trim()
   const telefono = (clientForm.value.phone || '').trim()
-  const moto = (clientForm.value.moto || '').trim()
+  const marca = (clientForm.value.marca || '').trim()
+  const modelo = (clientForm.value.modelo || '').trim()
   const placa = (clientForm.value.placa || '').trim()
 
   if (!nombre) {
@@ -602,20 +676,27 @@ const validarFormularioCliente = () => {
     return false
   }
 
-  if (moto && moto.length < 2) {
-    clientError.value = 'Si ingresas una moto, debe tener al menos 2 caracteres.'
-    return false
-  }
-
-  if (placa && !/^[A-Z]{3}-(\d{3}|\d{2}[A-Z])$/.test(placa)) {
-    clientError.value = 'La placa debe tener formato válido (ej: ABC-123 o ABC-12D).'
-    return false
+  const algunaMoto = marca || modelo || placa
+  if (algunaMoto) {
+    if (!marca || !modelo || !placa) {
+      clientError.value = 'Para registrar la moto completa marca, modelo y placa (o déjalos vacíos).'
+      return false
+    }
+    if (marca.length < 2 || modelo.length < 2) {
+      clientError.value = 'Marca y modelo deben tener al menos 2 caracteres.'
+      return false
+    }
+    if (!placaValida(placa)) {
+      clientError.value = 'Placa inválida (ej: ABC12D o ABC123).'
+      return false
+    }
   }
 
   clientForm.value.name = nombre
   clientForm.value.documento = documento
   clientForm.value.phone = telefono
-  clientForm.value.moto = moto
+  clientForm.value.marca = marca
+  clientForm.value.modelo = modelo
   clientForm.value.placa = placa
   return true
 }
@@ -635,6 +716,18 @@ const saveClient = async () => {
   clientError.value = ''
   try {
     const creado = await crearClienteVenta(f)
+    const marca = (f.marca || '').trim()
+    const modelo = (f.modelo || '').trim()
+    const placa = (f.placa || '').trim()
+    if (marca && modelo && placa && creado?.id != null) {
+      try {
+        const moto = await agregarMotoCliente(creado.id, { marca, modelo, placa })
+        creado.moto = moto.label
+        creado.placa = moto.placa
+      } catch (motoErr) {
+        showToast('Cliente creado, pero la moto no se registró: ' + (motoErr?.message || 'error'))
+      }
+    }
     clients.value.unshift(creado)
     showClientModal.value = false
     showToast('Cliente registrado.')
@@ -867,16 +960,34 @@ const citaClientPhone = (c) => (clients.value.find(x => (x.name || x.nombre) ===
 const showCitaModal = ref(false)
 const citaError = ref('')
 const citaForm = ref({ clientId: '', date: todayISO(), time24: '09:00', moto: '', placa: '' })
+const motosClienteCita = ref([])
+const citaMotoSel = ref('')
 const openCitaModal = () => {
   citaForm.value = { clientId: '', date: todayISO(), time24: '09:00', moto: '', placa: '' }
+  motosClienteCita.value = []
+  citaMotoSel.value = ''
   citaError.value = ''
   showCitaModal.value = true
 }
-const fillCitaFromClient = () => {
+const aplicarMotoSeleccionada = () => {
+  const m = motosClienteCita.value.find(x => String(x.id) === String(citaMotoSel.value))
+  if (m) {
+    citaForm.value.moto = m.label
+    citaForm.value.placa = m.placa
+  }
+}
+const fillCitaFromClient = async () => {
+  citaMotoSel.value = ''
+  motosClienteCita.value = []
   const c = clients.value.find(x => String(x.id) === String(citaForm.value.clientId))
-  if (c) {
-    citaForm.value.moto = c.moto || ''
-    citaForm.value.placa = c.placa || ''
+  if (!c) return
+  citaForm.value.moto = c.moto || ''
+  citaForm.value.placa = c.placa || ''
+  const motos = await listarMotosCliente(c.id)
+  motosClienteCita.value = motos
+  if (motos.length) {
+    citaMotoSel.value = motos[0].id
+    aplicarMotoSeleccionada()
   }
 }
 const saveCita = async () => {
@@ -887,6 +998,7 @@ const saveCita = async () => {
   if (!f.date) { citaError.value = 'Indica la fecha de la cita.'; return }
   if (!f.time24) { citaError.value = 'Indica la hora de la cita.'; return }
   if (!f.moto.trim() || !f.placa.trim()) { citaError.value = 'Ingresa la moto y la placa.'; return }
+  if (!placaValida(f.placa)) { citaError.value = 'Placa inválida (ej: ABC12D o ABC123).'; return }
 
   guardandoCita.value = true
   citaError.value = ''
@@ -1294,6 +1406,50 @@ const saveCita = async () => {
   z-index: 100;
   padding: 16px;
 }
+
+.modal-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.modal-actions .btn-save {
+  flex: 1;
+  margin: 0;
+}
+
+.btn-cancel {
+  padding: 11px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--border-color);
+  background: transparent;
+  color: var(--text-secondary);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-cancel:hover {
+  color: var(--text-primary);
+  background: var(--input-bg);
+}
+
+.big-card h4,
+.big-card .big-sub,
+.big-card .big-chip,
+.big-card .plate,
+.big-main,
+.big-main h4,
+.big-main .big-sub,
+.big-row .plate {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  min-width: 0;
+}
+
+.form-row { display: flex; gap: 10px; }
+.form-hint { font-size: 12px; color: var(--text-secondary); margin: 2px 0 0; }
+.moto-add { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 8px; align-items: center; margin-top: 8px; }
+.moto-add .btn-save { margin: 0; white-space: nowrap; }
 
 .modal-card {
   background: var(--bg-card);

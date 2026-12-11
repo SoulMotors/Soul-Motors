@@ -1,5 +1,5 @@
 <template>
-  <div class="modal-backdrop" @click.self="$emit('close')">
+  <div class="modal-backdrop">
     <div class="modal-box">
       <div class="modal-head">
         <div>

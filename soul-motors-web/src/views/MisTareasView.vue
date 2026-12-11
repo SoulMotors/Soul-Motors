@@ -156,7 +156,7 @@
       </div>
     </section>
 
-    <div v-if="modalInasistenciaAbierto" class="modal-backdrop" @click.self="cerrarModales">
+    <div v-if="modalInasistenciaAbierto" class="modal-backdrop">
       <div class="modal-card">
         <div class="modal-head">
           <h2>Asignación / Reasignación por Inasistencia</h2>
@@ -203,7 +203,7 @@
       </div>
     </div>
 
-    <div v-if="modalNuevaTareaAbierto" class="modal-backdrop" @click.self="cerrarModales">
+    <div v-if="modalNuevaTareaAbierto" class="modal-backdrop">
       <div class="modal-card">
         <div class="modal-head">
           <h2>Asignar Nueva Tarea</h2>
