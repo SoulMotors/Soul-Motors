@@ -12,6 +12,8 @@ export const ESTADOS_ORDEN_VALIDOS = [
   'CANCELADA'
 ]
 
+export const ESTADOS_ORDEN_TERMINALES = ['ENTREGADA', 'CANCELADA']
+
 export const ESTADOS_ORDEN_BLOQUEADOS_PIEZAS = [
   'FINALIZADA',
   'ENTREGADA',
@@ -23,6 +25,7 @@ let catalogoDB = clonar(repuestosDisponiblesMock)
 
 const tieneSesionApi = () => Boolean(localStorage.getItem('sm_token'))
 const esIdNumerico = (id) => typeof id === 'number' || /^\d+$/.test(String(id || ''))
+const esEstadoTerminalOrden = (estado) => ESTADOS_ORDEN_TERMINALES.includes(String(estado || '').toUpperCase())
 
 const extraerLista = (data) => {
   if (Array.isArray(data)) return data
@@ -33,6 +36,13 @@ const extraerLista = (data) => {
   if (Array.isArray(data?.data)) return data.data
   return []
 }
+
+const extraerMensajeErrorApi = (err, fallback) =>
+  err?.response?.data?.mensaje ||
+  err?.response?.data?.message ||
+  err?.response?.data?.error ||
+  err?.message ||
+  fallback
 
 export const calcularTotalOrden = (orden) => {
   if (!orden) return 0
@@ -86,6 +96,12 @@ const formatearPlaca = (valor) => {
   return limpia || '—'
 }
 
+const normalizarEstadoOrden = (estadoRaw) => {
+  const s = String(estadoRaw || 'PENDIENTE').toUpperCase().trim()
+  if (s === 'DIAGNÓSTICO' || s === 'DIAGNOSTICO') return 'DIAGNOSTICO'
+  return s || 'PENDIENTE'
+}
+
 const normalizarOrden = (orden, idx = 0) => {
   const copia = clonar(orden || {})
   const clienteObj = copia.cliente && typeof copia.cliente === 'object' ? copia.cliente : null
@@ -132,7 +148,7 @@ const normalizarOrden = (orden, idx = 0) => {
     'Servicio de taller'
   )
 
-  copia.estado = String(copia.estado || copia.estadoOrden || 'PENDIENTE').toUpperCase()
+  copia.estado = normalizarEstadoOrden(copia.estado || copia.estadoOrden)
   copia.mecanicoId = copia.mecanicoId ?? copia.mecanico?.id ?? copia.empleadoId ?? null
 
   const fechaCruda = String(
@@ -176,7 +192,7 @@ const normalizarOrden = (orden, idx = 0) => {
 
   const totalBackend = Number(copia.totalOrden ?? copia.total ?? copia.montoTotal)
   copia.totalOrden =
-    Number.isFinite(totalBackend) && totalBackend > 0
+    Number.isFinite(totalBackend) && totalBackend >= 0 && copia.solicitudesPiezas.length === 0 && copia.costoManoObra === 0 && totalBackend > 0
       ? totalBackend
       : calcularTotalOrden(copia)
 
@@ -194,9 +210,7 @@ export const ordenesService = {
       if (Array.isArray(lista)) {
         ordenesDB = lista.map((item, i) => normalizarOrden(item, i))
       }
-    } catch {
-      // Mantiene ordenesDB si el endpoint no responde o no está disponible
-    }
+    } catch {}
     return ordenesDB.map((o, i) => normalizarOrden(o, i))
   },
 
@@ -212,13 +226,11 @@ export const ordenesService = {
             id: t?.id ?? idx + 1,
             nombre: t?.nombre || t?.name || `Trabajador #${idx + 1}`,
             especialidad: t?.cargo || t?.rol || t?.especialidad || 'Mecánico',
-            ordenesActivas: Number(t?.ordenesActivas ?? 0),
-            capacidadMaxima: Number(t?.capacidadMaxima ?? 5)
+            ordenesActivas: Math.max(0, Number(t?.ordenesActivas ?? 0)),
+            capacidadMaxima: Math.max(1, Number(t?.capacidadMaxima ?? 5))
           }))
       }
-    } catch {
-      // Respaldo local si /trabajadores no está disponible
-    }
+    } catch {}
     return clonar(mecanicosMock)
   },
 
@@ -232,13 +244,11 @@ export const ordenesService = {
           id: p.id,
           sku: p.sku || p.codigo || `REP-${p.id}`,
           nombre: p.nombre || p.name,
-          stock: Number(p.stockActual ?? p.stock ?? 0),
-          precioVenta: Number(p.precioVenta ?? p.precio ?? 0)
+          stock: Math.max(0, Number(p.stockActual ?? p.stock ?? 0)),
+          precioVenta: Math.max(0, Number(p.precioVenta ?? p.precio ?? 0))
         }))
       }
-    } catch {
-      // Mantiene el catálogo local si el endpoint aún no está disponible o sin sesión activa
-    }
+    } catch {}
     return clonar(catalogoDB)
   },
 
@@ -250,11 +260,12 @@ export const ordenesService = {
           api.get(`/ordenes/${ordenId}/detalles`),
           api.get(`/ordenes/${ordenId}/costos`)
         ])
-        const mapeados = Array.isArray(detallesData) ? detallesData.map(mapearDetalleDto) : []
+        const listaDetalles = extraerLista(detallesData)
+        const mapeados = listaDetalles.map(mapearDetalleDto)
         if (orden) {
           orden.solicitudesPiezas = mapeados
           if (costosData?.costoManoObra != null) {
-            orden.costoManoObra = Number(costosData.costoManoObra) || 0
+            orden.costoManoObra = Math.max(0, Number(costosData.costoManoObra) || 0)
           }
           orden.totalOrden =
             costosData?.totalOrden != null
@@ -265,9 +276,7 @@ export const ordenesService = {
           solicitudesPiezas: clonar(mapeados),
           totalOrden: orden ? orden.totalOrden : Number(costosData?.totalOrden ?? 0)
         }
-      } catch {
-        // Respaldo local si el backend no responde
-      }
+      } catch {}
     }
     return {
       solicitudesPiezas: clonar(orden?.solicitudesPiezas || []),
@@ -276,6 +285,45 @@ export const ordenesService = {
   },
 
   async crearOrden(payload) {
+    const estadoNormalizado = normalizarEstadoOrden(payload.estado)
+    const estadoFinal = ESTADOS_ORDEN_VALIDOS.includes(estadoNormalizado) ? estadoNormalizado : 'PENDIENTE'
+    const fechaIngresoFinal = payload.fechaIngreso ?? new Date().toISOString().slice(0, 10)
+    const manoObraFinal = Math.max(0, Number(payload.costoManoObra ?? 0) || 0)
+
+    if (tieneSesionApi()) {
+      try {
+        const { data } = await api.post('/ordenes', {
+          cliente: payload.cliente,
+          clienteNombre: typeof payload.cliente === 'string' ? payload.cliente : payload.cliente?.nombre || payload.cliente?.name || '',
+          vehiculo: payload.vehiculo,
+          moto: payload.vehiculo,
+          placa: formatearPlaca(payload.placa),
+          servicio: payload.servicio,
+          mecanicoId: payload.mecanicoId ?? null,
+          ordenPadreGarantiaId: payload.ordenPadreGarantiaId ?? null,
+          estado: estadoFinal,
+          fechaIngreso: fechaIngresoFinal,
+          costoManoObra: manoObraFinal
+        })
+        const rawOrden = data?.data && typeof data.data === 'object' ? data.data : data
+        const creadaApi = normalizarOrden({
+          ...rawOrden,
+          cliente: rawOrden?.cliente ?? payload.cliente,
+          vehiculo: rawOrden?.vehiculo ?? payload.vehiculo,
+          placa: rawOrden?.placa ?? payload.placa,
+          servicio: rawOrden?.servicio ?? payload.servicio,
+          mecanicoId: rawOrden?.mecanicoId ?? payload.mecanicoId ?? null,
+          estado: rawOrden?.estado ?? estadoFinal,
+          fechaIngreso: rawOrden?.fechaIngreso ?? fechaIngresoFinal,
+          costoManoObra: rawOrden?.costoManoObra ?? manoObraFinal
+        })
+        ordenesDB.unshift(creadaApi)
+        return normalizarOrden(creadaApi)
+      } catch (err) {
+        throw new Error(extraerMensajeErrorApi(err, 'No se pudo registrar la orden en el servidor.'))
+      }
+    }
+
     const nuevaOrden = normalizarOrden({
       id: payload.id ?? `ORD-${String(ordenesDB.length + 1).padStart(3, '0')}`,
       cliente: payload.cliente,
@@ -284,10 +332,10 @@ export const ordenesService = {
       servicio: payload.servicio,
       mecanicoId: payload.mecanicoId ?? null,
       ordenPadreGarantiaId: payload.ordenPadreGarantiaId ?? null,
-      estado: ESTADOS_ORDEN_VALIDOS.includes(payload.estado) ? payload.estado : 'PENDIENTE',
+      estado: estadoFinal,
       motivoCancelacion: null,
-      fechaIngreso: payload.fechaIngreso ?? new Date().toISOString().slice(0, 10),
-      costoManoObra: payload.costoManoObra ?? 0,
+      fechaIngreso: fechaIngresoFinal,
+      costoManoObra: manoObraFinal,
       garantia: payload.garantia ?? {
         estadoGarantia: 'PENDIENTE',
         checklist: {
@@ -311,9 +359,10 @@ export const ordenesService = {
     return normalizarOrden(nuevaOrden)
   },
 
-  async actualizarEstadoOrden(ordenId, nuevoEstado, motivoCancelacion = null) {
+  async actualizarEstadoOrden(ordenId, nuevoEstadoRaw, motivoCancelacion = null) {
+    const nuevoEstado = normalizarEstadoOrden(nuevoEstadoRaw)
     if (!ESTADOS_ORDEN_VALIDOS.includes(nuevoEstado)) {
-      throw new Error(`Estado de orden no válido: ${nuevoEstado}`)
+      throw new Error(`Estado de orden no válido: ${nuevoEstadoRaw}`)
     }
 
     const orden = ordenesDB.find((o) => String(o.id) === String(ordenId))
@@ -321,7 +370,7 @@ export const ordenesService = {
       throw new Error(`No se encontró la orden ${ordenId}.`)
     }
 
-    if (orden.estado === 'ENTREGADA' || orden.estado === 'CANCELADA') {
+    if (esEstadoTerminalOrden(orden.estado)) {
       throw new Error(`La orden está en estado terminal ${orden.estado} y no puede cambiar de estado.`)
     }
 
@@ -336,9 +385,7 @@ export const ordenesService = {
           motivoCancelacion: nuevoEstado === 'CANCELADA' ? String(motivoCancelacion).trim() : null
         })
       } catch (err) {
-        if (err?.response?.data?.message) {
-          throw new Error(err.response.data.message)
-        }
+        throw new Error(extraerMensajeErrorApi(err, 'No se pudo actualizar el estado de la orden.'))
       }
     }
 
@@ -412,9 +459,7 @@ export const ordenesService = {
           totalOrden: sincronizado.totalOrden
         }
       } catch (err) {
-        if (err?.response?.data?.message) {
-          throw new Error(err.response.data.message)
-        }
+        throw new Error(extraerMensajeErrorApi(err, 'No se pudo solicitar la pieza.'))
       }
     }
 
@@ -482,9 +527,7 @@ export const ordenesService = {
           totalOrden: sincronizado.totalOrden
         }
       } catch (err) {
-        if (err?.response?.data?.message) {
-          throw new Error(err.response.data.message)
-        }
+        throw new Error(extraerMensajeErrorApi(err, 'No se pudo actualizar la solicitud de pieza.'))
       }
     }
 
@@ -528,13 +571,13 @@ export const ordenesService = {
       throw new Error(`No se encontró la orden ${ordenId}.`)
     }
 
-    if (orden.estado === 'ENTREGADA' || orden.estado === 'CANCELADA') {
-      throw new Error(`La orden está en estado ${orden.estado}; no se puede modificar la mano de obra.`)
+    if (esEstadoTerminalOrden(orden.estado)) {
+      throw new Error(`La orden está en estado terminal ${orden.estado}; no se puede modificar la mano de obra.`)
     }
 
     const valorManoObra = Number(costoManoObra)
-    if (Number.isNaN(valorManoObra) || valorManoObra < 0) {
-      throw new Error('El costo de mano de obra no puede ser negativo.')
+    if (!Number.isFinite(valorManoObra) || valorManoObra < 0) {
+      throw new Error('El costo de mano de obra debe ser un número válido mayor o igual a cero.')
     }
 
     if (tieneSesionApi() && esIdNumerico(ordenId)) {
@@ -551,9 +594,7 @@ export const ordenesService = {
           totalOrden: orden.totalOrden
         }
       } catch (err) {
-        if (err?.response?.data?.message) {
-          throw new Error(err.response.data.message)
-        }
+        throw new Error(extraerMensajeErrorApi(err, 'No se pudo actualizar la mano de obra.'))
       }
     }
 
@@ -575,11 +616,11 @@ export const ordenesService = {
 
     const totalCalculado = calcularTotalOrden(orden)
     const montoCobrado = Number(monto ?? totalCalculado)
-    if (Number.isNaN(montoCobrado) || montoCobrado < 0) {
+    if (!Number.isFinite(montoCobrado) || montoCobrado < 0) {
       throw new Error('El monto del pago no es válido.')
     }
 
-    const metodoNormalizado = String(metodoPago || 'EFECTIVO').toUpperCase()
+    const metodoNormalizado = String(metodoPago || 'EFECTIVO').trim().toUpperCase() || 'EFECTIVO'
     const registroPago = {
       id: `PAG-${Date.now()}`,
       metodoPago: metodoNormalizado,
@@ -598,12 +639,12 @@ export const ordenesService = {
         orden.pago = data?.pago || registroPago
         orden.estadoPago = data?.estadoPago || 'PAGADO'
         if (data?.estado || marcarEntregada) {
-          orden.estado = data?.estado || 'ENTREGADA'
+          orden.estado = normalizarEstadoOrden(data?.estado || 'ENTREGADA')
         }
         orden.totalOrden = typeof data?.totalOrden === 'number' ? data.totalOrden : totalCalculado
-        return clonar(orden)
-      } catch {
-        // Fallback local limpio si el endpoint aún no está montado en el backend activo
+        return normalizarOrden(orden)
+      } catch (err) {
+        throw new Error(extraerMensajeErrorApi(err, 'No se pudo registrar el pago de la orden.'))
       }
     }
 
@@ -613,6 +654,6 @@ export const ordenesService = {
       orden.estado = 'ENTREGADA'
     }
     orden.totalOrden = totalCalculado
-    return clonar(orden)
+    return normalizarOrden(orden)
   }
 }

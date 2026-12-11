@@ -22,14 +22,14 @@
           </div>
 
           <select v-model="filtroEstado" class="filter-select">
-  <option value="">Todos los estados</option>
-  <option value="Diagnostico">Diagnostico</option>
-  <option value="Pendiente">Pendiente</option>
-  <option value="En proceso">En proceso</option>
-  <option value="Finalizada">Finalizada</option>
-  <option value="Entregada">Entregada</option>
-  <option value="Cancelada">Cancelada</option>
-</select>
+            <option value="">Todos los estados</option>
+            <option value="Diagnostico">Diagnostico</option>
+            <option value="Pendiente">Pendiente</option>
+            <option value="En proceso">En proceso</option>
+            <option value="Finalizada">Finalizada</option>
+            <option value="Entregada">Entregada</option>
+            <option value="Cancelada">Cancelada</option>
+          </select>
         </div>
       </div>
 
@@ -44,15 +44,15 @@
               <th>N° Orden</th>
               <th>Cliente y Vehículo</th>
               <th>Servicio, Garantía y Total</th>
-              <th>Mecánico Asignado </th>
+              <th>Mecánico Asignado</th>
               <th>Estado</th>
               <th style="text-align: right;">Gestión Técnica</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="orden in ordenesFiltradas" :key="orden.id">
+            <tr v-for="orden in ordenesFiltradas" :key="String(orden.id)">
               <td>
-                <strong class="order-id">{{ orden.id }}</strong>
+                <strong class="order-id">{{ orden.codigoDisplay || orden.id }}</strong>
                 <small class="sub-text">{{ orden.fechaIngreso }}</small>
                 <small v-if="orden.ordenPadreGarantiaId" class="warranty-ref">
                   Reingreso Gar.: {{ orden.ordenPadreGarantiaId }}
@@ -80,7 +80,7 @@
                 </div>
               </td>
 
-              <td class="mech-cell">
+              <td class="mech-cell" @click.stop>
                 <div class="mech-dropdown">
                   <button
                     type="button"
@@ -110,10 +110,10 @@
                     <div class="mech-menu-header">Seleccionar mecánico según carga</div>
                     <button
                       v-for="mec in mecanicos"
-                      :key="mec.id"
+                      :key="String(mec.id)"
                       type="button"
                       class="mech-option"
-                      :class="{ selected: mec.id === orden.mecanicoId }"
+                      :class="{ selected: String(mec.id) === String(orden.mecanicoId) }"
                       @click="asignarMecanico(orden, mec.id)"
                     >
                       <div class="opt-top">
@@ -168,6 +168,11 @@
                 </button>
               </td>
             </tr>
+            <tr v-if="ordenesFiltradas.length === 0">
+              <td colspan="6" class="empty-row">
+                No se encontraron órdenes que coincidan con el filtro aplicado.
+              </td>
+            </tr>
           </tbody>
         </table>
       </div>
@@ -177,7 +182,7 @@
       <div class="liq-header">
         <div>
           <span class="section-tag">Liquidación de Orden</span>
-          <h3>{{ ordenLiquidacionActiva.estado === 'EN_PROCESO' ? 'Resumen de Costos y Garantía' : 'Mano de Obra, Cobertura de Garantía y Total' }} — {{ ordenLiquidacionActiva.id }}</h3>
+          <h3>{{ ordenLiquidacionActiva.estado === 'EN_PROCESO' ? 'Resumen de Costos y Garantía' : 'Mano de Obra, Cobertura de Garantía y Total' }} — {{ ordenLiquidacionActiva.codigoDisplay || ordenLiquidacionActiva.id }}</h3>
           <small class="sub-text">
             {{ ordenLiquidacionActiva.cliente }} · {{ ordenLiquidacionActiva.vehiculo }} ({{ ordenLiquidacionActiva.placa }}) · Estado: <strong>{{ ordenLiquidacionActiva.estado }}</strong>
           </small>
@@ -331,8 +336,8 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import {
   DollarSign,
   LayoutDashboard,
@@ -357,7 +362,6 @@ defineProps({ isDarkMode: Boolean })
 const emit = defineEmits(['change-view', 'toggle-theme'])
 
 const route = useRoute()
-const router = useRouter()
 const rolActual = ref(obtenerRolActual())
 const refrescarRol = () => {
   rolActual.value = obtenerRolActual()
@@ -378,31 +382,11 @@ const navItems = [
 
 const handleNavigate = (key) => {
   dropdownAbierto.value = null
-
-  const routesMap = {
-    ordenes: '/ordenes',
-    finanzas: '/gerente',
-    inventario: '/inventario',
-    trabajadores: '/trabajadores',
-    auditoria: '/auditoria',
-    'dashboard-bi': '/dashboard-bi',
-    proveedores: '/proveedores'
-  }
-
-  const target = routesMap[key]
-  if (target && router.currentRoute.value.path !== target) {
-    router.push(target).catch(() => {})
-    return
-  }
-
   emit('change-view', key)
 }
 
 const handleLogout = () => {
   dropdownAbierto.value = null
-  if (router.currentRoute.value.path !== '/login') {
-    router.push('/login').catch(() => {})
-  }
   emit('change-view', 'login')
 }
 
@@ -422,22 +406,26 @@ const metodoPagoOrden = ref('EFECTIVO')
 const registrandoPago = ref(false)
 const pagoExitosoMsg = ref('')
 
+const slugEstado = (estado) => String(estado || '').toLowerCase().replace(/[\s_]+/g, '-')
+
 const registrarPago = async () => {
   const orden = ordenLiquidacionActiva.value
-  if (!orden) return
+  if (!orden || registrandoPago.value) return
   registrandoPago.value = true
   pagoExitosoMsg.value = ''
   try {
+    const montoActual = calcularTotalOrden(orden)
     const actualizada = await ordenesService.registrarPagoOrden(orden.id, {
       metodoPago: metodoPagoOrden.value,
-      monto: calcularTotalOrden(orden),
+      monto: montoActual,
       marcarEntregada: true
     })
     const idx = ordenes.value.findIndex((o) => String(o.id) === String(orden.id))
     if (idx !== -1) {
       ordenes.value[idx] = { ...ordenes.value[idx], ...actualizada }
     }
-    pagoExitosoMsg.value = `Pago registrado (${metodoPagoOrden.value}) por ${formatCOP(calcularTotalOrden(orden))}.`
+    tipoFeedback.value = 'ok'
+    pagoExitosoMsg.value = `Pago registrado (${metodoPagoOrden.value}) por ${formatCOP(montoActual)}.`
   } catch (err) {
     tipoFeedback.value = 'error'
     mensajeFeedback.value = err?.message || 'No se pudo registrar el pago de la orden.'
@@ -446,18 +434,31 @@ const registrarPago = async () => {
   }
 }
 
+const cerrarDropdown = () => {
+  dropdownAbierto.value = null
+}
+
 onMounted(async () => {
+  document.addEventListener('click', cerrarDropdown)
   refrescarRol()
-  ordenes.value = await ordenesService.obtenerOrdenes()
-  mecanicos.value = await ordenesService.obtenerMecanicos()
+  const [listaOrdenes, listaMecanicos] = await Promise.all([
+    ordenesService.obtenerOrdenes(),
+    ordenesService.obtenerMecanicos()
+  ])
+  ordenes.value = Array.isArray(listaOrdenes) ? listaOrdenes : []
+  mecanicos.value = Array.isArray(listaMecanicos) ? listaMecanicos : []
   if (ordenes.value.length > 0) {
     ordenSeleccionadaId.value = ordenes.value[0].id
     borradorManoObra.value = Number(ordenes.value[0].costoManoObra) || 0
   }
 })
 
+onUnmounted(() => {
+  document.removeEventListener('click', cerrarDropdown)
+})
+
 const ordenSeleccionada = computed(() =>
-  ordenes.value.find((o) => o.id === ordenSeleccionadaId.value) || null
+  ordenes.value.find((o) => String(o.id) === String(ordenSeleccionadaId.value)) || null
 )
 
 const ordenLiquidacionActiva = computed(() => ordenSeleccionada.value)
@@ -474,22 +475,44 @@ watch(
 )
 
 const ordenesFiltradas = computed(() => {
-  const q = busqueda.value.trim().toLowerCase()
-  return ordenes.value.filter(o => {
-    const matchEstado = !filtroEstado.value || o.estado === filtroEstado.value
-    const matchTexto = !q ||
-      o.id.toLowerCase().includes(q) ||
-      o.cliente.toLowerCase().includes(q) ||
-      o.placa.toLowerCase().includes(q) ||
-      o.vehiculo.toLowerCase().includes(q)
-    return matchEstado && matchTexto
+  const q = String(busqueda.value || '').trim().toLowerCase()
+  const estadoFiltroSlug = filtroEstado.value ? slugEstado(filtroEstado.value) : ''
+
+  return (ordenes.value || []).filter((o) => {
+    if (!o || typeof o !== 'object') return false
+    const matchEstado = !estadoFiltroSlug || slugEstado(o.estado) === estadoFiltroSlug
+    if (!matchEstado) return false
+    if (!q) return true
+
+    const camposBusqueda = [
+      o.id,
+      o.numeroOrden,
+      o.codigoDisplay,
+      o.cliente,
+      o.clienteNombre,
+      o.placa,
+      o.vehiculoPlaca,
+      o.vehiculo,
+      o.modelo,
+      o.servicio
+    ]
+
+    return camposBusqueda.some((campo) =>
+      String(campo ?? '').toLowerCase().includes(q)
+    )
   })
 })
 
-const esEstadoTerminal = (estado) => estado === 'ENTREGADA' || estado === 'CANCELADA'
+const esEstadoTerminal = (estado) => {
+  const s = slugEstado(estado)
+  return s === 'entregada' || s === 'cancelada'
+}
 
-const getMecanico = (id) => mecanicos.value.find(m => m.id === id)
-const getPorcentajeCarga = (mec) => mec ? Math.round((mec.ordenesActivas / mec.capacidadMaxima) * 100) : 0
+const getMecanico = (id) => mecanicos.value.find((m) => String(m.id) === String(id))
+const getPorcentajeCarga = (mec) => {
+  if (!mec || !mec.capacidadMaxima) return 0
+  return Math.round((Number(mec.ordenesActivas || 0) / Number(mec.capacidadMaxima)) * 100)
+}
 const getColorCarga = (mec) => {
   const pct = getPorcentajeCarga(mec)
   if (pct >= 80) return '#E74C3C'
@@ -498,19 +521,26 @@ const getColorCarga = (mec) => {
 }
 
 const toggleDropdown = (ordenId) => {
-  const orden = ordenes.value.find((o) => o.id === ordenId)
+  const orden = ordenes.value.find((o) => String(o.id) === String(ordenId))
   if (orden && esEstadoTerminal(orden.estado)) return
-  dropdownAbierto.value = dropdownAbierto.value === ordenId ? null : ordenId
+  dropdownAbierto.value = String(dropdownAbierto.value) === String(ordenId) ? null : ordenId
 }
 
 const asignarMecanico = (orden, nuevoMecanicoId) => {
   if (esEstadoTerminal(orden.estado)) return
-  if (orden.mecanicoId !== nuevoMecanicoId) {
+  if (String(orden.mecanicoId) !== String(nuevoMecanicoId)) {
     const anterior = getMecanico(orden.mecanicoId)
     const nuevo = getMecanico(nuevoMecanicoId)
-    if (anterior && anterior.ordenesActivas > 0) anterior.ordenesActivas--
-    if (nuevo) nuevo.ordenesActivas++
+    if (nuevo && Number(nuevo.ordenesActivas || 0) >= Number(nuevo.capacidadMaxima || 0)) {
+      tipoFeedback.value = 'error'
+      mensajeFeedback.value = `${nuevo.nombre} alcanzó su capacidad máxima de órdenes.`
+      dropdownAbierto.value = null
+      return
+    }
+    if (anterior && Number(anterior.ordenesActivas || 0) > 0) anterior.ordenesActivas--
+    if (nuevo) nuevo.ordenesActivas = Number(nuevo.ordenesActivas || 0) + 1
     orden.mecanicoId = nuevoMecanicoId
+    mensajeFeedback.value = ''
   }
   dropdownAbierto.value = null
 }
@@ -537,7 +567,7 @@ const guardarManoObra = async () => {
       ordenLiquidacionActiva.value.id,
       borradorManoObra.value
     )
-    const target = ordenes.value.find((o) => o.id === ordenLiquidacionActiva.value.id)
+    const target = ordenes.value.find((o) => String(o.id) === String(ordenLiquidacionActiva.value.id))
     if (target) {
       target.costoManoObra = res.costoManoObra
       target.totalOrden = res.totalOrden
@@ -559,7 +589,7 @@ const actualizarGarantia = async ({ ordenId, garantia }) => {
       throw new Error('Excepción: La garantía debe estar certificada antes de guardarse.')
     }
     const resultado = await ordenesService.actualizarGarantiaOrden(ordenId, garantia, garantia.certificada)
-    const target = ordenes.value.find(o => o.id === ordenId)
+    const target = ordenes.value.find((o) => String(o.id) === String(ordenId))
     if (target) {
       target.garantia = resultado.garantia
       if (resultado.nuevoEstado) {
@@ -576,13 +606,16 @@ const actualizarGarantia = async ({ ordenId, garantia }) => {
     mensajeFeedback.value = err?.message || 'Excepción al guardar el certificado de garantía.'
   }
 }
+
 const actualizarPiezas = async ({ ordenId, solicitudes, totalOrden }) => {
-  const target = ordenes.value.find(o => o.id === ordenId)
+  const target = ordenes.value.find((o) => String(o.id) === String(ordenId))
   if (target) {
     target.solicitudesPiezas = solicitudes
     target.totalOrden = typeof totalOrden === 'number' ? totalOrden : calcularTotalOrden(target)
   }
-  mecanicos.value = await ordenesService.obtenerMecanicos()
+  try {
+    mecanicos.value = await ordenesService.obtenerMecanicos()
+  } catch {}
 }
 
 const ordenCubiertaCompleta = (orden) =>
@@ -631,8 +664,6 @@ const formatCOP = (valor) =>
     currency: 'COP',
     maximumFractionDigits: 0
   }).format(Number(valor) || 0)
-
-const slugEstado = (estado) => (estado || '').toLowerCase().replace(/[\s_]+/g, '-')
 </script>
 
 <style scoped>
@@ -659,6 +690,7 @@ const slugEstado = (estado) => (estado || '').toLowerCase().replace(/[\s_]+/g, '
 .orders-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .orders-table th { text-align: left; padding: 12px 14px; color: var(--text-secondary); font-size: 12px; font-weight: 600; border-bottom: 1px solid var(--border-color); }
 .orders-table td { padding: 14px; border-bottom: 1px solid var(--border-color); vertical-align: middle; }
+.empty-row { text-align: center; color: var(--text-secondary); padding: 24px 14px; }
 .order-id { color: #E67E22; font-size: 13px; display: block; }
 .sub-text { display: block; font-size: 11px; color: var(--text-secondary); margin-top: 2px; }
 .warranty-ref { display: inline-block; margin-top: 4px; font-size: 10px; font-weight: 600; color: #3498DB; }

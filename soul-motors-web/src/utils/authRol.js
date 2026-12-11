@@ -11,7 +11,7 @@ export const normalizarRol = (valorRol, correo = '') => {
   if (r === 'VENDEDOR' || r === 'ROLE_VENDEDOR') {
     return 'VENDEDOR'
   }
-  if (r === 'MECANICO' || r === 'MECÁNICO' || r === 'MECÃNICO' || r === 'ROLE_MECANICO') {
+  if (r === 'MECANICO' || r === 'MECÁNICO' || r === 'ROLE_MECANICO') {
     return 'MECANICO'
   }
 
@@ -33,22 +33,31 @@ export const cerrarSesionLocal = () => {
 }
 
 export const guardarSesionAuth = (loginResponse = {}, fallbackCorreo = '') => {
-  const usuario = loginResponse?.usuario || {}
-  const correo = usuario.correo || usuario.username || fallbackCorreo || ''
-  const rol = normalizarRol(usuario.rol || usuario.role || loginResponse?.rol, correo)
+  const payload = loginResponse?.data && typeof loginResponse.data === 'object'
+    ? { ...loginResponse, ...loginResponse.data }
+    : loginResponse
+  const usuario = payload?.usuario || {}
+  const correo = usuario.correo || usuario.username || payload?.correo || payload?.username || fallbackCorreo || ''
+  const rol = normalizarRol(
+    usuario.rol || usuario.role || payload?.rol || payload?.role,
+    correo
+  )
   const userObj = {
-    id: usuario.id ?? null,
-    nombre: usuario.nombre || '',
+    id: usuario.id ?? payload?.id ?? null,
+    nombre: usuario.nombre || payload?.nombre || '',
     correo,
     username: usuario.username || correo,
     rol,
     cargo: usuario.cargo || '',
     especialidad: usuario.especialidad || '',
-    expiraEn: loginResponse?.expiraEn || null
+    expiraEn: payload?.expiraEn || null
   }
 
-  if (loginResponse?.token) {
-    localStorage.setItem('sm_token', loginResponse.token)
+  const token = payload?.token || payload?.accessToken || ''
+  if (token) {
+    localStorage.setItem('sm_token', token)
+  } else {
+    localStorage.removeItem('sm_token')
   }
   localStorage.setItem('sm_user', JSON.stringify(userObj))
   localStorage.setItem('sm_role', rol)
@@ -75,11 +84,13 @@ export const obtenerUsuarioActual = () => {
     const rawUser = localStorage.getItem('sm_user')
     if (rawUser) {
       const parsed = JSON.parse(rawUser)
-      const rol = normalizarRol(parsed?.rol || parsed?.role, parsed?.correo || parsed?.email)
-      return { ...parsed, rol }
+      if (parsed && typeof parsed === 'object') {
+        const rol = normalizarRol(parsed?.rol || parsed?.role, parsed?.correo || parsed?.email)
+        return { ...parsed, rol }
+      }
     }
   } catch {
-    // ignorar error de parseo
+    localStorage.removeItem('sm_user')
   }
   return null
 }

@@ -76,7 +76,7 @@
             </div>
             <h4 class="mm-section-title">Productos de mayor valor en bodega</h4>
             <div class="mm-list">
-              <button v-for="p in topByValue" :key="p.code" class="mm-row" @click="selected = p">
+              <button v-for="p in topByValue" :key="p.id ?? p.code" class="mm-row" @click="selected = p">
                 <div class="mm-row-main"><strong>{{ p.name }}</strong><small>{{ p.stock }} u. × $ {{ formatCOP(p.price) }}</small></div>
                 <div class="mm-row-end">$ {{ formatCOP(p.price * p.stock) }}</div>
               </button>
@@ -137,45 +137,59 @@ const sortOptions = [
   { value: 'price-asc', label: 'Menor precio' }
 ]
 const sorters = {
-  'stock-desc': (a, b) => b.stock - a.stock,
-  'stock-asc': (a, b) => a.stock - b.stock,
-  cat: (a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name),
-  name: (a, b) => a.name.localeCompare(b.name),
-  'price-desc': (a, b) => b.price - a.price,
-  'price-asc': (a, b) => a.price - b.price
+  'stock-desc': (a, b) => (Number(b.stock) || 0) - (Number(a.stock) || 0),
+  'stock-asc': (a, b) => (Number(a.stock) || 0) - (Number(b.stock) || 0),
+  cat: (a, b) => String(a.category || '').localeCompare(String(b.category || '')) || String(a.name || '').localeCompare(String(b.name || '')),
+  name: (a, b) => String(a.name || '').localeCompare(String(b.name || '')),
+  'price-desc': (a, b) => (Number(b.price) || 0) - (Number(a.price) || 0),
+  'price-asc': (a, b) => (Number(a.price) || 0) - (Number(b.price) || 0)
 }
 
-const categories = computed(() => [...new Set(props.products.map(p => p.category))].sort())
+const umbralCritico = (p) => Math.max(3, Number(p?.stockMinimo ?? 3) || 3)
+const esCritico = (p) => (Number(p?.stock) || 0) <= umbralCritico(p)
+const esMedio = (p) => {
+  const s = Number(p?.stock) || 0
+  return s > umbralCritico(p) && s <= 15
+}
+
+const categories = computed(() => [...new Set(props.products.map(p => String(p?.category || 'GENERAL').trim()).filter(Boolean))].sort())
 
 const sortedProducts = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
   const list = q
-    ? props.products.filter(p => p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q) || p.category.toLowerCase().includes(q))
+    ? props.products.filter(p =>
+        String(p?.name || '').toLowerCase().includes(q) ||
+        String(p?.code || '').toLowerCase().includes(q) ||
+        String(p?.category || '').toLowerCase().includes(q)
+      )
     : props.products
   return [...list].sort(sorters['stock-asc'])
 })
 
 const panelList = (kind) => {
   const c = ctl[kind]
-  let list = kind === 'critico' ? props.products.filter(p => p.stock <= 3) : props.products
-  if (c.cat) list = list.filter(p => p.category === c.cat)
+  let list = kind === 'critico' ? props.products.filter(esCritico) : props.products
+  if (c.cat) list = list.filter(p => String(p?.category || '') === c.cat)
   return [...list].sort(sorters[c.sort])
 }
 
-const totalUnits = computed(() => props.products.reduce((a, p) => a + p.stock, 0))
-const criticalCount = computed(() => props.products.filter(p => p.stock <= 3).length)
-const mediumCount = computed(() => props.products.filter(p => p.stock > 3 && p.stock <= 15).length)
-const inventoryValue = computed(() => props.products.reduce((a, p) => a + p.price * p.stock, 0))
+const totalUnits = computed(() => props.products.reduce((a, p) => a + (Number(p?.stock) || 0), 0))
+const criticalCount = computed(() => props.products.filter(esCritico).length)
+const mediumCount = computed(() => props.products.filter(esMedio).length)
+const inventoryValue = computed(() => props.products.reduce((a, p) => a + (Number(p?.price) || 0) * (Number(p?.stock) || 0), 0))
 
 const valueByCategory = computed(() => {
   const map = {}
-  props.products.forEach(p => { map[p.category] = (map[p.category] || 0) + p.price * p.stock })
+  props.products.forEach(p => {
+    const cat = String(p?.category || 'GENERAL')
+    map[cat] = (map[cat] || 0) + (Number(p?.price) || 0) * (Number(p?.stock) || 0)
+  })
   const total = inventoryValue.value || 1
   return Object.entries(map)
     .map(([name, value]) => ({ name, value, pct: Math.round((value / total) * 100) }))
     .sort((a, b) => b.value - a.value)
 })
-const topByValue = computed(() => [...props.products].sort((a, b) => b.price * b.stock - a.price * a.stock).slice(0, 3))
+const topByValue = computed(() => [...props.products].sort((a, b) => (Number(b?.price) || 0) * (Number(b?.stock) || 0) - (Number(a?.price) || 0) * (Number(a?.stock) || 0)).slice(0, 3))
 
 const menuItems = computed(() => [
   { key: 'total', label: 'Total de repuestos', value: `${props.products.length} referencias · ${totalUnits.value} u.`, icon: Package, tone: 'orange' },
