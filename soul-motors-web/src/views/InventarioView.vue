@@ -22,7 +22,7 @@ import { ClipboardList, LayoutDashboard, Package, Users } from 'lucide-vue-next'
 import AppShell from '../components/AppShell.vue'
 import InventoryPanel from '../components/InventoryPanel.vue'
 import { listarInventario } from '../services/inventarioService'
-import { obtenerRolActual } from '../utils/authRol'
+import { normalizarRol, obtenerRolActual } from '../utils/authRol'
 
 defineProps({ isDarkMode: Boolean })
 defineEmits(['change-view', 'toggle-theme'])
@@ -47,9 +47,9 @@ const cargarInventario = async () => {
 onMounted(cargarInventario)
 
 const route = useRoute()
-const rolActual = ref(obtenerRolActual())
+const rolActual = ref(normalizarRol(obtenerRolActual()))
 const refrescarRol = () => {
-  rolActual.value = obtenerRolActual()
+  rolActual.value = normalizarRol(obtenerRolActual())
 }
 watch(() => route.fullPath, refrescarRol, { immediate: true })
 const esAdmin = computed(() => rolActual.value === 'ADMINISTRADOR')
@@ -59,7 +59,7 @@ const navItems = computed(() => {
   const base = [
     { key: 'ordenes', label: 'Órdenes', icon: ClipboardList },
     esAdmin.value
-      ? { key: 'admin', label: 'Finanzas', icon: LayoutDashboard }
+      ? { key: 'finanzas', label: 'Finanzas', icon: LayoutDashboard }
       : { key: 'gerente', label: 'Gerencia', icon: LayoutDashboard },
     { key: 'inventario', label: 'Inventario', icon: Package },
     { key: 'trabajadores', label: 'Trabajadores', icon: Users }

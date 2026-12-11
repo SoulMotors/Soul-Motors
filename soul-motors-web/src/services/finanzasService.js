@@ -43,13 +43,24 @@ function formatearFechaMovimiento(rawFecha, rawHora) {
 
   if (rawFecha) {
     const str = String(rawFecha).trim()
-    const matchIso = str.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{2}:\d{2}))?/)
-    if (matchIso) {
-      const anio = Number(matchIso[1])
-      const mesIdx = Number(matchIso[2]) - 1
-      const dia = Number(matchIso[3])
-      const horaIso = horaLimpia || matchIso[4] || ''
-      const mesTexto = MESES_CORTOS[mesIdx] || matchIso[2]
+    const matchSoloFecha = str.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+    if (matchSoloFecha) {
+      const anio = Number(matchSoloFecha[1])
+      const mesIdx = Number(matchSoloFecha[2]) - 1
+      const dia = Number(matchSoloFecha[3])
+      const mesTexto = MESES_CORTOS[mesIdx] || matchSoloFecha[2]
+      return horaLimpia
+        ? `${dia} ${mesTexto} ${anio} · ${horaLimpia}`
+        : `${dia} ${mesTexto} ${anio}`
+    }
+
+    const matchIsoConHora = str.match(/^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}:\d{2})/)
+    if (matchIsoConHora) {
+      const anio = Number(matchIsoConHora[1])
+      const mesIdx = Number(matchIsoConHora[2]) - 1
+      const dia = Number(matchIsoConHora[3])
+      const horaIso = horaLimpia || matchIsoConHora[4] || ''
+      const mesTexto = MESES_CORTOS[mesIdx] || matchIsoConHora[2]
       return horaIso
         ? `${dia} ${mesTexto} ${anio} · ${horaIso}`
         : `${dia} ${mesTexto} ${anio}`
@@ -75,7 +86,8 @@ function formatearFechaMovimiento(rawFecha, rawHora) {
 export function normalizarMovimiento(raw, index = 0) {
   const montoBruto =
     raw?.amount ?? raw?.monto ?? raw?.valor ?? raw?.total ?? raw?.importe ?? 0
-  const amount = Math.abs(Number(montoBruto) || 0)
+  const numMonto = Number(montoBruto)
+  const amount = Number.isFinite(numMonto) ? Math.abs(numMonto) : 0
 
   const tipoRaw = raw?.type ?? raw?.tipo ?? raw?.naturaleza ?? raw?.movimientoTipo
   const type = normalizarTipoMovimiento(tipoRaw)
@@ -121,7 +133,7 @@ export async function obtenerEstadoCaja() {
     const { data } = await api.get('/caja')
     const base = data?.data && typeof data.data === 'object' ? data.data : data
     const movimientosRaw = normalizarLista(base)
-    const movimientos = movimientosRaw.map(normalizarMovimiento)
+    const movimientos = movimientosRaw.map((m, i) => normalizarMovimiento(m, i))
 
     const saldoBruto = !Array.isArray(base)
       ? Number(
@@ -150,15 +162,25 @@ export async function obtenerEstadoCaja() {
 }
 
 export async function registrarMovimientoCaja({ title, category, type, amount }) {
+  const conceptoLimpio = String(title || '').trim()
+  if (!conceptoLimpio) {
+    throw new Error('El concepto del movimiento es obligatorio.')
+  }
+
+  const montoNum = Number(amount)
+  if (!Number.isFinite(montoNum) || montoNum <= 0) {
+    throw new Error('El monto del movimiento debe ser mayor a cero.')
+  }
+
   const esIngreso = type === 'income' || String(type).toUpperCase() === 'INGRESO'
   const now = new Date()
   const horaActual = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
 
   const payload = {
-    concepto: title.trim(),
-    categoria: (category || 'CAJA').trim().toUpperCase(),
+    concepto: conceptoLimpio,
+    categoria: String(category || 'CAJA').trim().toUpperCase() || 'CAJA',
     tipo: esIngreso ? 'INGRESO' : 'EGRESO',
-    monto: Number(amount),
+    monto: montoNum,
     hora: horaActual
   }
 

@@ -19,15 +19,13 @@ const router = useRouter()
 const isDarkMode = ref(true)
 const email = ref('')
 
-  const applyTheme = (dark) => {
+const applyTheme = (dark) => {
   document.documentElement.classList.toggle('dark', dark)
   document.documentElement.classList.toggle('light', !dark)
   document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
   document.body.classList.toggle('dark-mode', dark)
   document.body.classList.toggle('light-mode', !dark)
 }
-
-
 
 const toggleTheme = () => {
   isDarkMode.value = !isDarkMode.value
@@ -61,7 +59,6 @@ const onLogin = (mail) => {
 </script>
 
 <style>
-/* Eliminamos los duplicados y dejamos que tokens.css mande las variables globales */
 .app-wrapper {
   min-height: 100vh;
   background-color: var(--bg-canvas);

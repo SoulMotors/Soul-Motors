@@ -21,43 +21,23 @@
           <p class="hint">Verifica los 5 puntos críticos antes de certificar la garantía de entrega.</p>
 
           <div class="checklist-grid">
-            <label class="check-item" :class="{ checked: form.checklist.torque }">
-              <input type="checkbox" v-model="form.checklist.torque" />
+            <label
+              v-for="item in itemsChecklist"
+              :key="item.key"
+              class="check-item"
+              :class="{
+                checked: Boolean(form.checklist[item.key]),
+                'check-item-full': item.fullWidth
+              }"
+            >
+              <input
+                type="checkbox"
+                :checked="Boolean(form.checklist[item.key])"
+                @change="actualizarPunto(item.key, $event)"
+              />
               <div>
-                <strong>Torque y Ajuste Mecánico</strong>
-                <span>Verificación de par de apriete en tornillería crítica</span>
-              </div>
-            </label>
-
-            <label class="check-item" :class="{ checked: form.checklist.frenos }">
-              <input type="checkbox" v-model="form.checklist.frenos" />
-              <div>
-                <strong>Sistema de Frenos</strong>
-                <span>Pastillas, discos, nivel de líquido y purga</span>
-              </div>
-            </label>
-
-            <label class="check-item" :class="{ checked: form.checklist.sistemaElectrico }">
-              <input type="checkbox" v-model="form.checklist.sistemaElectrico" />
-              <div>
-                <strong>Sistema Eléctrico</strong>
-                <span>Carga de batería, luces, tablero y sensores</span>
-              </div>
-            </label>
-
-            <label class="check-item" :class="{ checked: form.checklist.pruebaRuta }">
-              <input type="checkbox" v-model="form.checklist.pruebaRuta" />
-              <div>
-                <strong>Prueba de Ruta</strong>
-                <span>Recorrido dinámico sin ruidos ni vibraciones</span>
-              </div>
-            </label>
-
-            <label class="check-item check-item-full" :class="{ checked: form.checklist.estanqueidadEmpaques }">
-              <input type="checkbox" v-model="form.checklist.estanqueidadEmpaques" />
-              <div>
-                <strong>Estanqueidad de Empaques</strong>
-                <span>Ausencia de fugas en zonas intervenidas</span>
+                <strong>{{ item.titulo }}</strong>
+                <span>{{ item.descripcion }}</span>
               </div>
             </label>
           </div>
@@ -150,6 +130,39 @@ import { X, ShieldCheck } from 'lucide-vue-next'
 const props = defineProps({ orden: { type: Object, required: true } })
 const emit = defineEmits(['close', 'save'])
 
+const itemsChecklist = [
+  {
+    key: 'torque',
+    titulo: 'Torque y Ajuste Mecánico',
+    descripcion: 'Verificación de par de apriete en tornillería crítica',
+    fullWidth: false
+  },
+  {
+    key: 'frenos',
+    titulo: 'Sistema de Frenos',
+    descripcion: 'Pastillas, discos, nivel de líquido y purga',
+    fullWidth: false
+  },
+  {
+    key: 'sistemaElectrico',
+    titulo: 'Sistema Eléctrico',
+    descripcion: 'Carga de batería, luces, tablero y sensores',
+    fullWidth: false
+  },
+  {
+    key: 'pruebaRuta',
+    titulo: 'Prueba de Ruta',
+    descripcion: 'Recorrido dinámico sin ruidos ni vibraciones',
+    fullWidth: false
+  },
+  {
+    key: 'estanqueidadEmpaques',
+    titulo: 'Estanqueidad de Empaques',
+    descripcion: 'Ausencia de fugas en zonas intervenidas',
+    fullWidth: true
+  }
+]
+
 const garantiaActual = props.orden?.garantia ?? {}
 const checklistActual = garantiaActual.checklist ?? {}
 
@@ -171,12 +184,15 @@ const form = reactive({
   observaciones: garantiaActual.observaciones ?? ''
 })
 
-const puntosMarcados = computed(() => {
-  const values = Object.values(form.checklist)
-  return values.filter(Boolean).length
-})
+const actualizarPunto = (key, event) => {
+  form.checklist[key] = Boolean(event?.target?.checked)
+  errorValidacion.value = ''
+}
 
-const totalPuntos = 5
+const totalPuntos = itemsChecklist.length
+const puntosMarcados = computed(() =>
+  itemsChecklist.reduce((acc, item) => acc + (form.checklist[item.key] ? 1 : 0), 0)
+)
 const todosMarcados = computed(() => puntosMarcados.value === totalPuntos)
 
 const mensajeChecklist = computed(() => {
@@ -316,7 +332,7 @@ const guardar = () => {
 .check-item { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border-radius: 10px; border: 1px solid var(--border-color); background: var(--input-bg); cursor: pointer; transition: 0.2s; }
 .check-item-full { grid-column: 1 / -1; }
 .check-item.checked { border-color: #2ECC71; background: rgba(46, 204, 113, 0.08); }
-.check-item input { accent-color: #2ECC71; width: 16px; height: 16px; margin-top: 2px; flex-shrink: 0; }
+.check-item input { accent-color: #2ECC71; width: 16px; height: 16px; margin-top: 2px; flex-shrink: 0; cursor: pointer; }
 .check-item strong { display: block; font-size: 13px; }
 .check-item span { font-size: 11px; color: var(--text-secondary); }
 .coverage-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 10px; }
@@ -335,3 +351,5 @@ textarea { width: 100%; box-sizing: border-box; background: var(--input-bg); bor
 .btn-primary { background: #E67E22; border: none; color: #fff; padding: 8px 16px; border-radius: 10px; font-size: 12px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: opacity 0.2s; }
 .btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }
 </style>
+```[cite: 8]
+

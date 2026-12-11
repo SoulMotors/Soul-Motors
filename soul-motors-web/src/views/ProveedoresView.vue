@@ -12,7 +12,6 @@
     <div class="proveedores-page">
       <header class="page-header">
         <div>
-          <p class="eyebrow"></p>
           <h2>Trazabilidad y Reasignación</h2>
           <p class="subtitle">
             Revisa estados de entrega, registra incumplimientos y reasigna proveedores alternativos
@@ -121,7 +120,7 @@
               <td>
                 <ul v-if="pedido.detalles && pedido.detalles.length" class="lista-detalles">
                   <li v-for="(det, i) in pedido.detalles" :key="i">
-                    {{ det.repuestoNombre || `Repuesto #${det.repuestoId}` }} × {{ det.cantidad }}
+                    {{ formatearDetalleRepuesto(det) }} × {{ det.cantidad ?? 1 }}
                   </li>
                 </ul>
                 <span v-else class="sub-dato">Sin detalle de ítems</span>
@@ -134,7 +133,7 @@
                 </span>
               </td>
               <td>
-                <div class="acciones-celda">
+                <div v-if="esAdmin" class="acciones-celda">
                   <button
                     v-if="pedido.estado === 'GENERADO'"
                     type="button"
@@ -175,13 +174,13 @@
                     Reasignar
                   </button>
                 </div>
+                <span v-else class="sub-dato">Solo lectura</span>
               </td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      <!-- Modal simple para registrar motivo de incumplimiento -->
       <div
         v-if="pedidoIncumplimiento"
         class="modal-backdrop"
@@ -216,7 +215,6 @@
         </div>
       </div>
 
-      <!-- Modal interactivo de reasignación de proveedor (S3-T06b) -->
       <ReasignarProveedorModal
         :visible="modalReasignarVisible"
         :pedido="pedidoReasignar"
@@ -236,6 +234,7 @@ import { useRouter } from 'vue-router'
 import { ClipboardList, DollarSign, LayoutDashboard, Package, Users } from 'lucide-vue-next'
 import AppShell from '../components/AppShell.vue'
 import ReasignarProveedorModal from '../components/ReasignarProveedorModal.vue'
+import { normalizarRol, obtenerRolActual } from '../utils/authRol'
 import {
   ESTADOS_PEDIDO_PROVEEDOR,
   enviarPedidoProveedor,
@@ -251,6 +250,8 @@ defineProps({ isDarkMode: Boolean })
 const emit = defineEmits(['change-view', 'toggle-theme'])
 
 const router = useRouter()
+const rolActual = ref(normalizarRol(obtenerRolActual()))
+const esAdmin = computed(() => rolActual.value === 'ADMINISTRADOR')
 
 const navItems = [
   { key: 'ordenes', label: 'Órdenes', icon: ClipboardList },
@@ -262,24 +263,23 @@ const navItems = [
   { key: 'proveedores', label: 'Proveedores', icon: Package }
 ]
 
-const routesMap = {
-  ordenes: '/ordenes',
-  finanzas: '/gerente',
-  inventario: '/inventario',
-  trabajadores: '/trabajadores',
-  auditoria: '/auditoria',
-  'dashboard-bi': '/dashboard-bi',
-  proveedores: '/proveedores'
-}
-
-const navegarSeguro = (targetPath) => {
-  if (!targetPath) return
-  if (router.currentRoute.value.path !== targetPath) {
-    router.push(targetPath).catch(() => {})
+const navegarSeguro = (target) => {
+  if (!target) return
+  if (router.currentRoute.value.path !== target.split('?')[0]) {
+    router.push(target).catch(() => {})
   }
 }
 
 const handleNavigate = (key) => {
+  const routesMap = {
+    ordenes: '/ordenes',
+    finanzas: esAdmin.value ? '/admin?seccion=finanzas' : '/gerente',
+    inventario: '/inventario',
+    trabajadores: '/trabajadores',
+    auditoria: '/auditoria',
+    'dashboard-bi': '/dashboard-bi',
+    proveedores: '/proveedores'
+  }
   const target = routesMap[key]
   if (target) {
     navegarSeguro(target)
@@ -306,13 +306,11 @@ const textoBusqueda = ref('')
 const mensajeFeedback = ref('')
 const errorFeedback = ref('')
 
-// Estado modal incumplimiento
 const pedidoIncumplimiento = ref(null)
 const motivoIncumplimiento = ref('')
 const errorIncumplimiento = ref('')
 const guardandoIncumplimiento = ref(false)
 
-// Estado modal reasignación
 const modalReasignarVisible = ref(false)
 const pedidoReasignar = ref(null)
 const alternativosDisponibles = ref([])
@@ -339,13 +337,23 @@ function formatearEstado(estado) {
   return limpio.charAt(0).toUpperCase() + limpio.slice(1)
 }
 
+function formatearDetalleRepuesto(det) {
+  const nombre = String(det?.repuestoNombre || det?.nombre || det?.piezaNombre || '').trim()
+  if (nombre) return nombre
+  const idItem = det?.repuestoId ?? det?.piezaId ?? det?.id
+  if (idItem !== undefined && idItem !== null && String(idItem).trim() !== '') {
+    return `Ítem #${idItem}`
+  }
+  return 'Repuesto registrado'
+}
+
 const pedidosFiltrados = computed(() => {
   const q = textoBusqueda.value.toLowerCase()
   return (pedidos.value || []).filter((p) => {
     if (filtroEstado.value && p.estado !== filtroEstado.value) return false
     if (!q) return true
     const enDetalles = (p.detalles || []).some((d) =>
-      (d.repuestoNombre || '').toLowerCase().includes(q)
+      formatearDetalleRepuesto(d).toLowerCase().includes(q)
     )
     return (
       String(p.id).toLowerCase().includes(q) ||
@@ -414,6 +422,7 @@ async function resetearDatosRespaldo() {
 }
 
 async function onEnviar(pedido) {
+  if (!esAdmin.value) return
   procesandoId.value = pedido.id
   limpiarAlertas()
   try {
@@ -428,6 +437,7 @@ async function onEnviar(pedido) {
 }
 
 async function onRecibir(pedido) {
+  if (!esAdmin.value) return
   procesandoId.value = pedido.id
   limpiarAlertas()
   try {
@@ -442,6 +452,7 @@ async function onRecibir(pedido) {
 }
 
 function abrirModalIncumplimiento(pedido) {
+  if (!esAdmin.value) return
   pedidoIncumplimiento.value = pedido
   motivoIncumplimiento.value = pedido.motivoIncumplimiento || ''
   errorIncumplimiento.value = ''
@@ -455,7 +466,7 @@ function cerrarModalIncumplimiento() {
 }
 
 async function confirmarIncumplimiento() {
-  if (!pedidoIncumplimiento.value) return
+  if (!esAdmin.value || !pedidoIncumplimiento.value) return
   if (!motivoIncumplimiento.value.trim()) {
     errorIncumplimiento.value = 'Ingresa un motivo de incumplimiento.'
     return
@@ -481,6 +492,7 @@ async function confirmarIncumplimiento() {
 }
 
 async function abrirModalReasignar(pedido) {
+  if (!esAdmin.value) return
   limpiarAlertas()
   pedidoReasignar.value = pedido
   alternativosDisponibles.value = []
@@ -505,6 +517,7 @@ function cerrarModalReasignar() {
 }
 
 async function onConfirmarReasignacion(payload) {
+  if (!esAdmin.value) return
   enviandoReasignacion.value = true
   limpiarAlertas()
   try {
@@ -541,6 +554,8 @@ onMounted(() => {
   flex-direction: column;
   gap: 18px;
   color: var(--text-primary);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
 .page-header {
@@ -551,19 +566,11 @@ onMounted(() => {
   gap: 16px;
 }
 
-.eyebrow {
-  margin: 0 0 6px;
-  font-size: 11px;
-  font-weight: 700;
-  color: #E67E22;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-
 .page-header h2 {
   margin: 0 0 4px;
   font-size: 20px;
-  font-weight: 700;
+  font-weight: 600;
+  letter-spacing: -0.015em;
   color: var(--text-primary);
 }
 
@@ -571,6 +578,7 @@ onMounted(() => {
   margin: 0;
   color: var(--text-secondary);
   font-size: 13px;
+  line-height: 1.45;
   max-width: 680px;
 }
 
@@ -583,8 +591,8 @@ onMounted(() => {
 
 .badge-fuente {
   font-size: 12px;
-  font-weight: 600;
-  padding: 7px 12px;
+  font-weight: 500;
+  padding: 6px 12px;
   border-radius: 999px;
   background: rgba(241, 196, 15, 0.14);
   color: #F1C40F;
@@ -606,9 +614,9 @@ onMounted(() => {
 .kpi-card {
   background: var(--bg-card);
   border: 1px solid var(--border-color);
-  border-left: 4px solid var(--text-secondary);
-  border-radius: 14px;
-  padding: 16px 18px;
+  border-left: 3px solid var(--text-secondary);
+  border-radius: 12px;
+  padding: 15px 18px;
   min-width: 0;
 }
 
@@ -627,14 +635,15 @@ onMounted(() => {
 .kpi-label {
   display: block;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text-secondary);
   margin-bottom: 6px;
 }
 
 .kpi-valor {
-  font-size: 22px;
-  font-weight: 700;
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
   color: var(--text-primary);
 }
 
@@ -644,7 +653,7 @@ onMounted(() => {
   gap: 14px;
   background: var(--bg-card);
   border: 1px solid var(--border-color);
-  border-radius: 16px;
+  border-radius: 12px;
   padding: 14px 18px;
 }
 
@@ -661,7 +670,7 @@ onMounted(() => {
 
 .filtro-grupo label {
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 500;
   color: var(--text-secondary);
   white-space: nowrap;
 }
@@ -669,7 +678,7 @@ onMounted(() => {
 .filtro-grupo select,
 .filtro-grupo input {
   border: 1px solid var(--border-color);
-  border-radius: 10px;
+  border-radius: 8px;
   padding: 8px 12px;
   font-size: 13px;
   background: var(--input-bg);
@@ -694,7 +703,7 @@ onMounted(() => {
   padding: 10px 14px;
   border-radius: 10px;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .alerta-error {
@@ -705,13 +714,13 @@ onMounted(() => {
   padding: 10px 14px;
   border-radius: 10px;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .estado-box {
   background: var(--bg-card);
   border: 1px dashed var(--border-color);
-  border-radius: 16px;
+  border-radius: 12px;
   padding: 32px 18px;
   text-align: center;
   color: var(--text-secondary);
@@ -722,7 +731,7 @@ onMounted(() => {
   overflow-x: auto;
   background: var(--bg-card);
   border: 1px solid var(--border-color);
-  border-radius: 16px;
+  border-radius: 12px;
 }
 
 .tabla-pedidos {
@@ -737,15 +746,15 @@ onMounted(() => {
   text-align: left;
   border-bottom: 1px solid var(--border-color);
   vertical-align: top;
+  line-height: 1.45;
 }
 
 .tabla-pedidos th {
   background: var(--input-bg);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
 }
 
 .tabla-pedidos tbody tr:hover {
@@ -765,13 +774,15 @@ onMounted(() => {
   display: block;
   font-size: 12px;
   color: var(--text-secondary);
+  margin-top: 2px;
 }
 
 .motivo-texto {
   display: block;
   font-size: 12px;
   color: #E74C3C;
-  margin-top: 3px;
+  margin-top: 4px;
+  line-height: 1.35;
 }
 
 .lista-detalles {
@@ -780,12 +791,16 @@ onMounted(() => {
   color: var(--text-primary);
 }
 
+.lista-detalles li {
+  margin-bottom: 2px;
+}
+
 .badge-estado {
   display: inline-block;
   padding: 4px 10px;
   border-radius: 999px;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .estado-generado {
@@ -830,7 +845,7 @@ onMounted(() => {
 .btn-ghost {
   border-radius: 8px;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
   transition: all 0.2s;
 }
@@ -929,21 +944,22 @@ onMounted(() => {
   background: var(--bg-card);
   color: var(--text-primary);
   border: 1px solid var(--border-color);
-  border-radius: 16px;
+  border-radius: 14px;
   padding: 20px;
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
 }
 
 .modal-mini h3 {
   margin: 0 0 4px;
-  font-size: 17px;
+  font-size: 16px;
+  font-weight: 600;
   color: var(--text-primary);
 }
 
 .label-campo {
   display: block;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 500;
   color: var(--text-secondary);
   margin: 12px 0 6px;
 }
@@ -952,7 +968,7 @@ onMounted(() => {
   width: 100%;
   box-sizing: border-box;
   border: 1px solid var(--border-color);
-  border-radius: 10px;
+  border-radius: 8px;
   padding: 9px 12px;
   font-family: inherit;
   font-size: 13px;
@@ -984,4 +1000,3 @@ onMounted(() => {
   }
 }
 </style>
-```[cite: 6]

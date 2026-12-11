@@ -9,7 +9,6 @@
     @logout="$emit('change-view', 'login')"
   >
     <section class="card main-card">
-      <!-- Encabezado común a las 4 secciones -->
       <div class="main-header">
         <div class="header-left">
           <MetricsMenu :items="menuItems">
@@ -38,7 +37,7 @@
                 <div class="mm-stat"><span>Total vendido</span><strong class="mm-orange">$ {{ formatCOP(sumSales(sales)) }}</strong></div>
                 <div class="mm-stat"><span>Ventas registradas</span><strong>{{ sales.length }}</strong></div>
               </div>
-              
+
               <div class="mm-list">
                 <div v-for="g in groupedTotals" :key="g.key" class="mm-row">
                   <div class="mm-row-main">
@@ -56,7 +55,7 @@
                   <label>Disponibilidad</label>
                   <select v-model="infoAvail" class="mm-select">
                     <option value="all">Todos los repuestos</option>
-                    <option value="danger"> Stock Bajo</option>
+                    <option value="danger">Stock Bajo</option>
                     <option value="warning">Stock Medio</option>
                     <option value="success">Stock Alto</option>
                   </select>
@@ -106,7 +105,6 @@
         </div>
       </div>
 
-      <!-- 1. VENTAS DEL DÍA -->
       <template v-if="activeTab === 'ventas'">
         <p v-if="!filteredSales.length" class="empty">{{ todaySales.length ? 'No hay ventas que coincidan con la búsqueda.' : 'Aún no registras ventas hoy. Usa "Añadir nueva venta" para empezar.' }}</p>
         <div class="big-list">
@@ -114,20 +112,18 @@
             <div class="big-main">
               <span class="big-code">{{ s.code }} · {{ s.time }}</span>
               <h4>{{ clientDisplay(s.client) }}</h4>
-             <span class="big-sub">{{ saleSummary(s) }}</span>
+              <span class="big-sub">{{ saleSummary(s) }}</span>
             </div>
             <div class="big-end"><span class="method-badge">{{ s.method }}</span><strong class="money">$ {{ formatCOP(s.total) }}</strong></div>
           </div>
         </div>
       </template>
 
-      <!-- 2. CATÁLOGO -->
       <template v-else-if="activeTab === 'catalogo'">
         <p v-if="!filteredCatalog.length" class="empty">No hay repuestos que coincidan con la búsqueda.</p>
         <ProductCollection :items="filteredCatalog" :view="views.catalogo" actionLabel="Vender" :actionIcon="ShoppingCart" @open="selectedProduct = $event" @action="openSaleModal($event.code)" />
       </template>
 
-      <!-- 3. CLIENTES -->
       <template v-else-if="activeTab === 'clientes'">
         <p v-if="!filteredClients.length" class="empty">No hay clientes que coincidan con la búsqueda.</p>
         <div v-if="views.clientes === 'list'" class="big-list">
@@ -137,7 +133,7 @@
               <h4>{{ c?.name || c?.nombre || 'Sin nombre' }}</h4>
               <span class="big-sub">CC {{ c?.documento || '—' }} · {{ c?.phone || '—' }}</span>
             </div>
-            <div class="big-end"><strong>{{ c.moto || 'Sin moto' }}</strong><span class="big-sub">{{ c?.placa || '—' }}</span></div>
+            <div class="big-end"><strong>{{ c?.moto || 'Sin moto' }}</strong><span class="big-sub">{{ c?.placa || '—' }}</span></div>
           </div>
         </div>
         <div v-else class="big-grid">
@@ -150,13 +146,16 @@
           </div>
         </div>
       </template>
-      <!-- 4. CITAS -->
+
       <template v-else-if="activeTab === 'citas'">
         <p v-if="!filteredCitas.length" class="empty">No hay citas que coincidan con la búsqueda.</p>
         <div v-if="views.citas === 'list'" class="big-list">
           <div v-for="c in filteredCitas" :key="c.id" class="big-row clickable" tabindex="0" @click="selectedCita = c" @keydown.enter="selectedCita = c">
-            <div class="big-time">{{ formatHour(c.time24) }}</div>
-            <div class="big-main"><h4>{{ c.cliente }}</h4><span class="big-sub">{{ c.moto }}</span></div>
+            <div class="big-time">
+              <span>{{ formatHour(c.time24) }}</span>
+              <small class="cita-date-sub">{{ fmtDate(c.date) }}</small>
+            </div>
+            <div class="big-main"><h4>{{ c.cliente }}</h4><span class="big-sub">{{ c.moto }} · {{ fmtDate(c.date) }}</span></div>
             <div class="big-end"><strong class="plate">{{ c.placa }}</strong><span class="status-pill">Agendado</span></div>
           </div>
         </div>
@@ -164,6 +163,7 @@
           <div v-for="c in filteredCitas" :key="c.id" class="big-card clickable" tabindex="0" @click="selectedCita = c" @keydown.enter="selectedCita = c">
             <span class="status-pill right">Agendado</span>
             <span class="big-time-lg">{{ formatHour(c.time24) }}</span>
+            <span class="big-chip">{{ fmtDate(c.date) }}</span>
             <h4>{{ c.cliente }}</h4>
             <span class="big-sub">Moto: {{ c.moto }}</span>
             <strong class="plate">Placa: {{ c.placa }}</strong>
@@ -172,21 +172,19 @@
       </template>
     </section>
 
-    <!-- DETALLE DE PRODUCTO (conserva el botón Vender) -->
     <ProductDetailModal v-if="selectedProduct" :product="selectedProduct" @close="selectedProduct = null">
       <template #actions>
         <button class="btn-primary big" :disabled="selectedProduct.stock === 0" @click="sellFromDetail(selectedProduct.code)"><ShoppingCart :size="16" /><span>{{ selectedProduct.stock === 0 ? 'Sin stock' : 'Vender' }}</span></button>
       </template>
     </ProductDetailModal>
 
-    <!-- DETALLE DE CLIENTE -->
-    <BigModal v-if="selectedClient" :title="selectedClient.name" :subtitle="'Cliente · CC ' + selectedClient.documento" wide @close="selectedClient = null">
+    <BigModal v-if="selectedClient" :title="selectedClient.name" :subtitle="'Cliente · CC ' + (selectedClient.documento || '—')" wide @close="selectedClient = null">
       <div class="detail-top">
         <div class="big-avatar xl">{{ initials(selectedClient.name) }}</div>
         <div class="detail-grid">
-          <div><span>Cédula</span><strong>{{ selectedClient.documento }}</strong></div>
-          <div><span>Teléfono</span><strong>{{ selectedClient.phone }}</strong></div>
-          <div><span>Moto</span><strong>{{ selectedClient.moto || '—' }}</strong></div>
+          <div><span>Cédula</span><strong>{{ selectedClient.documento || '—' }}</strong></div>
+          <div><span>Teléfono</span><strong>{{ selectedClient.phone || '—' }}</strong></div>
+          <div><span>Moto</span><strong>{{ selectedClient.moto || 'Sin moto' }}</strong></div>
           <div><span>Placa</span><strong>{{ selectedClient.placa || '—' }}</strong></div>
         </div>
       </div>
@@ -208,9 +206,9 @@
       </template>
     </BigModal>
 
-    <!-- DETALLE DE CITA -->
-    <BigModal v-if="selectedCita" :title="'Cita de ' + selectedCita.cliente" :subtitle="formatHour(selectedCita.time24) + ' · Recepción de motocicleta'" @close="selectedCita = null">
+    <BigModal v-if="selectedCita" :title="'Cita de ' + selectedCita.cliente" :subtitle="fmtDate(selectedCita.date) + ' · ' + formatHour(selectedCita.time24) + ' · Recepción de motocicleta'" @close="selectedCita = null">
       <div class="detail-grid single">
+        <div><span>Fecha</span><strong>{{ fmtDate(selectedCita.date) }}</strong></div>
         <div><span>Hora</span><strong>{{ formatHour(selectedCita.time24) }}</strong></div>
         <div><span>Cliente</span><strong>{{ selectedCita.cliente }}</strong></div>
         <div><span>Teléfono</span><strong>{{ citaClientPhone(selectedCita) }}</strong></div>
@@ -221,24 +219,23 @@
       </div>
     </BigModal>
 
-    <!-- MODAL: NUEVA VENTA (solo efectivo) -->
     <div v-if="showSaleModal" class="modal-overlay" @click.self="showSaleModal = false">
       <div class="modal-card modal-wide">
         <div class="modal-header"><h3>Añadir nueva venta</h3><button class="close-btn" aria-label="Cerrar" @click="showSaleModal = false"><X :size="18" /></button></div>
         <div class="modal-body">
-                    <div class="form-group">
+          <div class="form-group">
             <label>Cliente</label>
             <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
               <input id="reqFacturaCliente" v-model="requiereFacturaCliente" type="checkbox" />
               <label for="reqFacturaCliente" style="margin:0;cursor:pointer;">Factura a nombre de cliente registrado (por defecto: Consumidor Final)</label>
             </div>
             <template v-if="requiereFacturaCliente">
-            <input v-model="clientSearch" type="text" placeholder="Buscar cliente por nombre o cédula..." class="form-input" style="margin-bottom:6px;" />
-            <select v-model="saleForm.clientId" class="form-input">
-            <option value="" disabled>Selecciona un cliente registrado</option>
-            <option v-for="c in filteredSaleClients" :key="c.id" :value="c.id">{{ c.name }} - CC {{ c.documento }}</option>
-            </select>
-           </template>
+              <input v-model="clientSearch" type="text" placeholder="Buscar cliente por nombre o cédula..." class="form-input" style="margin-bottom:6px;" />
+              <select v-model="saleForm.clientId" class="form-input">
+                <option value="" disabled>Selecciona un cliente registrado</option>
+                <option v-for="c in filteredSaleClients" :key="c.id" :value="c.id">{{ c.name }} - CC {{ c.documento }}</option>
+              </select>
+            </template>
             <div v-else class="form-input" style="opacity:0.85;">Consumidor Final</div>
           </div>
           <div class="add-line-row">
@@ -279,7 +276,6 @@
       </div>
     </div>
 
-    <!-- MODAL: NUEVO CLIENTE -->
     <div v-if="showClientModal" class="modal-overlay" @click.self="cerrarModalCliente">
       <div class="modal-card">
         <div class="modal-header">
@@ -317,14 +313,14 @@
           <div class="form-group">
             <label>Teléfono *</label>
             <input
-               v-model="clientForm.phone"
-               type="text"
-               inputmode="numeric"
-               maxlength="10"
-               placeholder="Ej: 3001234567"
-               class="form-input"
-               @input="sanitizarSoloNumeros('phone', 10)"
-                 />
+              v-model="clientForm.phone"
+              type="text"
+              inputmode="numeric"
+              maxlength="10"
+              placeholder="Ej: 3001234567"
+              class="form-input"
+              @input="sanitizarSoloNumeros('phone', 10)"
+            />
           </div>
 
           <div class="form-group">
@@ -356,7 +352,6 @@
       </div>
     </div>
 
-    <!-- MODAL: NUEVA CITA -->
     <div v-if="showCitaModal" class="modal-overlay" @click.self="showCitaModal = false">
       <div class="modal-card">
         <div class="modal-header"><h3>Agendar cita</h3><button class="close-btn" aria-label="Cerrar" @click="showCitaModal = false"><X :size="18" /></button></div>
@@ -368,11 +363,18 @@
               <option v-for="c in clients" :key="c.id" :value="c.id">{{ c.name }}</option>
             </select>
           </div>
-          <div class="form-group"><label>Hora</label><input v-model="citaForm.time24" type="time" class="form-input" /></div>
+          <div class="form-group">
+            <label>Fecha *</label>
+            <input v-model="citaForm.date" type="date" class="form-input" />
+          </div>
+          <div class="form-group">
+            <label>Hora *</label>
+            <input v-model="citaForm.time24" type="time" class="form-input" />
+          </div>
           <div class="form-group"><label>Moto</label><input v-model="citaForm.moto" type="text" placeholder="Ej: Pulsar NS 200" class="form-input" /></div>
           <div class="form-group"><label>Placa</label><input v-model="citaForm.placa" type="text" placeholder="Ej: XYZ-123" class="form-input" /></div>
           <p v-if="citaError" class="form-error">{{ citaError }}</p>
-          <button class="btn-save" @click="saveCita">Agendar cita</button>
+          <button class="btn-save" :disabled="guardandoCita" @click="saveCita">Agendar cita</button>
         </div>
       </div>
     </div>
@@ -380,6 +382,7 @@
     <div v-if="toastMessage" class="toast" role="status">{{ toastMessage }}</div>
   </AppShell>
 </template>
+
 <script setup>
 import { stockLevel, stockLabel, stockColor, stockPct, formatCOP } from '../data/productos'
 import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
@@ -399,6 +402,11 @@ import {
   crearClienteVenta,
   listarPiezasVenta
 } from '../services/ventasService'
+import {
+  listarCitas,
+  crearCita,
+  guardarCitasLocales
+} from '../services/citasService'
 
 defineProps({ isDarkMode: Boolean })
 defineEmits(['change-view', 'toggle-theme'])
@@ -414,21 +422,18 @@ const tabs = {
   ventas: { title: 'Mis Ventas del Día', sub: 'Ventas de mostrador registradas por tu usuario', placeholder: 'Buscar venta o cliente...' },
   catalogo: { title: 'Catálogo de Repuestos', sub: 'Consulta precios y stock en tiempo real para venta inmediata', placeholder: 'Buscar repuesto...' },
   clientes: { title: 'Fichas de Clientes', sub: 'Consulta clientes y registra nuevos para la factura', placeholder: 'Buscar nombre, cédula o placa...' },
-  citas: { title: 'Agenda de Citas y Recepción', sub: 'Control de ingresos de motocicletas a mantenimiento preventivo', placeholder: 'Buscar cliente o placa...' }
+  citas: { title: 'Agenda de Citas y Recepción', sub: 'Control de ingresos de motocicletas a mantenimiento preventivo', placeholder: 'Buscar cliente, fecha o placa...' }
 }
 const tabInfo = computed(() => tabs[activeTab.value])
 const search = reactive({ ventas: '', catalogo: '', clientes: '', citas: '' })
 const views = reactive({ catalogo: 'cards', clientes: 'cards', citas: 'cards' })
 const initials = (n) => (n || '').split(' ').filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') || '?'
 
-/* ---------- Aviso ---------- */
 const toastMessage = ref('')
 let toastTimer = null
 const showToast = (msg) => { toastMessage.value = msg; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastMessage.value = '' }, 2800) }
 onUnmounted(() => clearTimeout(toastTimer))
 
-/* ---------- Fechas ---------- */
-const toISO = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const todayISO = () => {
   const ahora = new Date()
   const y = ahora.getFullYear()
@@ -436,37 +441,56 @@ const todayISO = () => {
   const d = String(ahora.getDate()).padStart(2, '0')
   return `${y}-${m}-${d}`
 }
-const fmtDate = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString('es-CO', { day: '2-digit', month: 'short', year: 'numeric' })
+const fmtDate = (iso) => {
+  if (!iso) return '—'
+  const parsed = new Date(`${String(iso).slice(0, 10)}T00:00:00`)
+  return Number.isNaN(parsed.getTime())
+    ? String(iso)
+    : parsed.toLocaleDateString('es-CO', { day: '2-digit', month: 'short', year: 'numeric' })
+}
 const formatHour = (t) => {
+  if (!t || !t.includes(':')) return '—'
   const [h, m] = t.split(':').map(Number)
   return `${String(h % 12 === 0 ? 12 : h % 12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`
 }
 
-/* ---------- Productos, Clientes y Ventas desde API ---------- */
 const products = ref([])
 const clients = ref([])
 const sales = ref([])
 const cargandoVentas = ref(false)
 const guardandoVenta = ref(false)
 const guardandoCliente = ref(false)
+const guardandoCita = ref(false)
+
+const citas = ref([])
 
 const cargarDatosMostrador = async () => {
   cargandoVentas.value = true
   try {
-    const [piezasRes, clientesRes, ventasRes] = await Promise.allSettled([
+    const [piezasRes, clientesRes, ventasRes, citasRes] = await Promise.allSettled([
       listarPiezasVenta(),
       listarClientes(),
-      listarVentas()
+      listarVentas(),
+      listarCitas()
     ])
     if (piezasRes.status === 'fulfilled') products.value = piezasRes.value
     if (clientesRes.status === 'fulfilled') clients.value = clientesRes.value
     if (ventasRes.status === 'fulfilled') sales.value = ventasRes.value
+    if (citasRes.status === 'fulfilled') citas.value = citasRes.value
   } finally {
     cargandoVentas.value = false
   }
 }
 
 onMounted(cargarDatosMostrador)
+
+watch(
+  citas,
+  (val) => {
+    guardarCitasLocales(val)
+  },
+  { deep: true }
+)
 
 const selectedProduct = ref(null)
 const filteredCatalog = computed(() => {
@@ -475,7 +499,6 @@ const filteredCatalog = computed(() => {
   return [...list].sort((a, b) => a.name.localeCompare(b.name))
 })
 
-/* ---------- Clientes ---------- */
 const clientDisplay = (client) => {
   if (!client) return 'Consumidor Final'
   if (typeof client === 'string') return client.trim() || 'Consumidor Final'
@@ -491,7 +514,8 @@ const filteredClients = computed(() => {
   return clients.value.filter(c =>
     (c?.name || c?.nombre || '').toLowerCase().includes(q) ||
     String(c?.documento || '').includes(q) ||
-    (c?.placa || '').toLowerCase().includes(q)
+    (c?.placa || '').toLowerCase().includes(q) ||
+    (c?.moto || '').toLowerCase().includes(q)
   )
 })
 
@@ -621,7 +645,6 @@ const saveClient = async () => {
   }
 }
 
-/* ---------- Ventas ---------- */
 const sumSales = (list) =>
   Array.isArray(list) ? list.reduce((a, s) => a + (Number(s?.total) || 0), 0) : 0
 
@@ -688,7 +711,6 @@ const menuItems = computed(() => [
   { key: 'info', label: 'Info repuestos', value: `${products.value.length} referencias`, icon: PackageSearch, tone: 'yellow' }
 ])
 
-/* ---------- Nueva venta ---------- */
 const requiereFacturaCliente = ref(false)
 const clientSearch = ref('')
 const filteredSaleClients = computed(() => {
@@ -824,38 +846,70 @@ const confirmSale = async () => {
     guardandoVenta.value = false
   }
 }
-/* ---------- Citas ---------- */
-const citas = ref([
-  { id: 1, time24: '09:00', cliente: 'Alejandro Morales', moto: 'Pulsar NS 200', placa: 'XYZ-123' },
-  { id: 2, time24: '11:30', cliente: 'Diana Marcela', moto: 'Yamaha FZ 25', placa: 'ABC-789' }
-])
+
 const filteredCitas = computed(() => {
   const q = search.citas.trim().toLowerCase()
-  const list = [...citas.value].sort((a, b) => a.time24.localeCompare(b.time24))
-  return q ? list.filter(c => c.cliente.toLowerCase().includes(q) || c.placa.toLowerCase().includes(q)) : list
+  const list = [...citas.value].sort((a, b) =>
+    `${a.date || ''} ${a.time24 || ''}`.localeCompare(`${b.date || ''} ${b.time24 || ''}`)
+  )
+  return q
+    ? list.filter(
+        c =>
+          String(c.cliente || '').toLowerCase().includes(q) ||
+          String(c.placa || '').toLowerCase().includes(q) ||
+          String(c.date || '').toLowerCase().includes(q)
+      )
+    : list
 })
 const selectedCita = ref(null)
-const citaClientPhone = (c) => (clients.value.find(x => x.name === c.cliente) || {}).phone || '—'
+const citaClientPhone = (c) => (clients.value.find(x => (x.name || x.nombre) === c.cliente) || {}).phone || '—'
 
 const showCitaModal = ref(false)
 const citaError = ref('')
-const citaForm = ref({ clientId: '', time24: '09:00', moto: '', placa: '' })
-const openCitaModal = () => { citaForm.value = { clientId: '', time24: '09:00', moto: '', placa: '' }; citaError.value = ''; showCitaModal.value = true }
-const fillCitaFromClient = () => {
-  const c = clients.value.find(x => x.id === citaForm.value.clientId)
-  if (c) { citaForm.value.moto = c.moto || ''; citaForm.value.placa = c.placa || '' }
+const citaForm = ref({ clientId: '', date: todayISO(), time24: '09:00', moto: '', placa: '' })
+const openCitaModal = () => {
+  citaForm.value = { clientId: '', date: todayISO(), time24: '09:00', moto: '', placa: '' }
+  citaError.value = ''
+  showCitaModal.value = true
 }
-const saveCita = () => {
+const fillCitaFromClient = () => {
+  const c = clients.value.find(x => String(x.id) === String(citaForm.value.clientId))
+  if (c) {
+    citaForm.value.moto = c.moto || ''
+    citaForm.value.placa = c.placa || ''
+  }
+}
+const saveCita = async () => {
+  if (guardandoCita.value) return
   const f = citaForm.value
-  const client = clients.value.find(c => c.id === f.clientId)
+  const client = clients.value.find(c => String(c.id) === String(f.clientId))
   if (!client) { citaError.value = 'Selecciona un cliente.'; return }
+  if (!f.date) { citaError.value = 'Indica la fecha de la cita.'; return }
   if (!f.time24) { citaError.value = 'Indica la hora de la cita.'; return }
   if (!f.moto.trim() || !f.placa.trim()) { citaError.value = 'Ingresa la moto y la placa.'; return }
-  citas.value.push({ id: Date.now(), time24: f.time24, cliente: client.name, moto: f.moto.trim(), placa: f.placa.trim().toUpperCase() })
-  showCitaModal.value = false
-  showToast('Cita agendada.')
+
+  guardandoCita.value = true
+  citaError.value = ''
+  try {
+    const creada = await crearCita({
+      clientId: client.id,
+      date: f.date,
+      time24: f.time24,
+      cliente: client.name || client.nombre,
+      moto: f.moto.trim(),
+      placa: f.placa.trim().toUpperCase()
+    })
+    citas.value.push(creada)
+    showCitaModal.value = false
+    showToast('Cita agendada.')
+  } catch (err) {
+    citaError.value = err?.message || 'No se pudo agendar la cita.'
+  } finally {
+    guardandoCita.value = false
+  }
 }
 </script>
+
 <style scoped>
 .card {
   background-color: var(--bg-card);
@@ -1126,10 +1180,19 @@ const saveCita = () => {
 }
 
 .big-time {
-  min-width: 100px;
+  min-width: 110px;
   font-size: 20px;
   font-weight: 800;
   color: #E67E22;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cita-date-sub {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
 }
 
 .big-time-lg {
