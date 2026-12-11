@@ -8,10 +8,13 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.web.ErrorResponse;
+import org.springframework.web.ErrorResponseException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -26,9 +29,11 @@ public class GlobalExceptionHandler {
     public record ApiError(Instant timestamp, int status, String error, String mensaje,
                            Map<String, String> campos) {
 
-        public static ResponseEntity<ApiError> of(HttpStatus status, String mensaje, Map<String, String> campos) {
-            return ResponseEntity.status(status)
-                    .body(new ApiError(Instant.now(), status.value(), status.getReasonPhrase(), mensaje, campos));
+        public static ResponseEntity<ApiError> of(HttpStatusCode statusCode, String mensaje, Map<String, String> campos) {
+            HttpStatus resolved = HttpStatus.resolve(statusCode.value());
+            String reason = resolved != null ? resolved.getReasonPhrase() : "Error";
+            return ResponseEntity.status(statusCode)
+                    .body(new ApiError(Instant.now(), statusCode.value(), reason, mensaje, campos));
         }
     }
 
@@ -97,8 +102,21 @@ public class GlobalExceptionHandler {
         return ApiError.of(HttpStatus.BAD_REQUEST, ex.getMessage(), null);
     }
 
+    /** Conserva el estado HTTP (400, 404, 405, 415, etc.) de las excepciones estándar de Spring MVC. */
+    @ExceptionHandler(ErrorResponseException.class)
+    ResponseEntity<ApiError> errorSpringMvc(ErrorResponseException ex) {
+        String detalle = ex.getBody().getDetail();
+        String mensaje = (detalle != null && !detalle.isBlank()) ? detalle : ex.getMessage();
+        return ApiError.of(ex.getStatusCode(), mensaje, null);
+    }
+
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApiError> errorInterno(Exception ex) {
+        if (ex instanceof ErrorResponse errorResponse) {
+            String detalle = errorResponse.getBody().getDetail();
+            String mensaje = (detalle != null && !detalle.isBlank()) ? detalle : ex.getMessage();
+            return ApiError.of(errorResponse.getStatusCode(), mensaje, null);
+        }
         log.error("Error inesperado no controlado en API", ex);
         return ApiError.of(HttpStatus.INTERNAL_SERVER_ERROR, "Error interno del servidor", null);
     }
