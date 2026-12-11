@@ -14,7 +14,6 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.web.ErrorResponse;
-import org.springframework.web.ErrorResponseException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -102,14 +101,7 @@ public class GlobalExceptionHandler {
         return ApiError.of(HttpStatus.BAD_REQUEST, ex.getMessage(), null);
     }
 
-    /** Conserva el estado HTTP (400, 404, 405, 415, etc.) de las excepciones estándar de Spring MVC. */
-    @ExceptionHandler(ErrorResponseException.class)
-    ResponseEntity<ApiError> errorSpringMvc(ErrorResponseException ex) {
-        String detalle = ex.getBody().getDetail();
-        String mensaje = (detalle != null && !detalle.isBlank()) ? detalle : ex.getMessage();
-        return ApiError.of(ex.getStatusCode(), mensaje, null);
-    }
-
+    /** Conserva el estado HTTP (400, 404, 405, etc.) de Spring MVC y ResponseStatusException; reserva 500 para fallos inesperados. */
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApiError> errorInterno(Exception ex) {
         if (ex instanceof ErrorResponse errorResponse) {
