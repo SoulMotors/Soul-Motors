@@ -186,7 +186,6 @@
         class="modal-backdrop"
         role="dialog"
         aria-modal="true"
-        @click.self="cerrarModalIncumplimiento"
       >
         <div class="modal-mini">
           <h3>Marcar incumplimiento — Pedido #{{ pedidoIncumplimiento.id }}</h3>

@@ -133,6 +133,20 @@ export async function listarInventario() {
   )
 }
 
+/**
+ * Inventario para el rol Mecánico: GET /piezas/consulta-taller.
+ * Mismo inventario que el resto, pero sin precios (limitación del rol).
+ */
+export async function listarPiezasTaller() {
+  try {
+    const { data } = await api.get('/piezas/consulta-taller')
+    const base = data?.data && typeof data.data === 'object' ? data.data : data
+    return normalizarLista(base).map((item, idx) => normalizarProductoInventario(item, idx))
+  } catch (err) {
+    throw new Error(extraerError(err, 'No se pudo cargar el inventario del taller.'))
+  }
+}
+
 export async function crearPiezaInventario(payload) {
   const codigo = String(payload?.codigo || payload?.code || payload?.sku || '').trim()
   const nombre = String(payload?.nombre || payload?.name || '').trim()

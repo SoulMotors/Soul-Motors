@@ -619,6 +619,8 @@
 
     <InventoryPanel v-else-if="activeSection === 'inventario'" :products="inventoryData" />
 
+    <ClientesPanel v-else-if="activeSection === 'clientes'" />
+
     <section v-else-if="activeSection === 'trabajadores'" class="card display-section">
       <div class="card-header-flex">
         <div class="analytics-left">
@@ -681,7 +683,7 @@
       </div>
     </div>
 
-    <div v-if="showEditModal" class="modal-overlay" @click.self="showEditModal = false">
+    <div v-if="showEditModal" class="modal-overlay">
       <div class="modal-card">
         <div class="modal-header"><h3>Modificar Trabajador</h3><button type="button" class="close-btn" aria-label="Cerrar" @click="showEditModal = false"><X :size="18" /></button></div>
         <div v-if="editForm" class="modal-body">
@@ -707,7 +709,7 @@
       </div>
     </div>
 
-    <div v-if="showHireModal" class="modal-overlay" @click.self="showHireModal = false">
+    <div v-if="showHireModal" class="modal-overlay">
       <div class="modal-card">
         <div class="modal-header"><h3>Contratar Nuevo Trabajador</h3><button type="button" class="close-btn" aria-label="Cerrar" @click="showHireModal = false"><X :size="18" /></button></div>
         <div class="modal-body">
@@ -726,7 +728,7 @@
       </div>
     </div>
 
-    <div v-if="showFireModal" class="modal-overlay" @click.self="showFireModal = false">
+    <div v-if="showFireModal" class="modal-overlay">
       <div class="modal-card">
         <div class="modal-header"><h3 class="text-danger">Desvincular Trabajador</h3><button type="button" class="close-btn" aria-label="Cerrar" @click="showFireModal = false"><X :size="18" /></button></div>
         <div class="modal-body">
@@ -745,7 +747,7 @@
       </div>
     </div>
 
-    <div v-if="showMovementModal" class="modal-overlay" @click.self="showMovementModal = false">
+    <div v-if="showMovementModal" class="modal-overlay">
       <div class="modal-card">
         <div class="modal-header"><h3>Registrar Nuevo Movimiento</h3><button type="button" class="close-btn" aria-label="Cerrar" @click="showMovementModal = false"><X :size="18" /></button></div>
         <div class="modal-body">
@@ -781,6 +783,7 @@ import {
 import AppShell from '../components/AppShell.vue'
 import MetricsMenu from '../components/MetricsMenu.vue'
 import InventoryPanel from '../components/InventoryPanel.vue'
+import ClientesPanel from '../components/ClientesPanel.vue'
 import WorkersMetrics from '../components/WorkersMetrics.vue'
 import { formatCOP } from '../data/productos'
 
@@ -794,6 +797,7 @@ const navItems = [
   { key: 'finanzas', label: 'Finanzas', icon: DollarSign },
   { key: 'inventario', label: 'Inventario', icon: Package },
   { key: 'trabajadores', label: 'Trabajadores', icon: Users },
+  { key: 'clientes', label: 'Clientes', icon: UserPlus },
   { key: 'auditoria', label: 'Auditoría', icon: LayoutDashboard },
   { key: 'dashboard-bi', label: 'Dashboard BI', icon: LayoutDashboard },
   { key: 'proveedores', label: 'Proveedores', icon: Package }
@@ -841,7 +845,7 @@ const handleNavigate = (key) => {
     activeSection.value = 'finanzas'
     return
   }
-  if (key === 'inventario' || key === 'trabajadores') {
+  if (key === 'inventario' || key === 'trabajadores' || key === 'clientes') {
     activeSection.value = key
     return
   }
@@ -853,7 +857,7 @@ watch(
   (sec) => {
     if (sec === 'finanzas') {
       activeSection.value = 'finanzas'
-    } else if (sec === 'inventario' || sec === 'trabajadores') {
+    } else if (sec === 'inventario' || sec === 'trabajadores' || sec === 'clientes') {
       activeSection.value = sec
     }
   },
