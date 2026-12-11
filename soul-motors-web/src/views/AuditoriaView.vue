@@ -1,4 +1,4 @@
-﻿<template>
+﻿<template>  //  "prueba"
   <AppShell
     :isDarkMode="isDarkMode"
     :navItems="navItems"
@@ -118,15 +118,22 @@
             </thead>
             <tbody>
               <tr v-for="reg in registros" :key="reg.id">
-                <td class="nowrap">#{{ reg.id }}</td>
-                <td class="nowrap">{{ formatearFechaHora(reg.creadoAt) }}</td>
+                <td class="nowrap col-id">#{{ reg.id }}</td>
+                <td class="nowrap col-fecha">
+                  <div class="fecha-principal">{{ separarFechaHora(reg.creadoAt).fecha }}</div>
+                  <div v-if="separarFechaHora(reg.creadoAt).hora" class="hora-secundaria">
+                    {{ separarFechaHora(reg.creadoAt).hora }}
+                  </div>
+                </td>
                 <td class="col-usuario">
                   <div class="usuario-nombre">{{ formatearUsuario(reg) }}</div>
                   <small v-if="reg.usuarioId" class="usuario-meta">
                     ID {{ reg.usuarioId }}<span v-if="reg.usuarioUsername"> · @{{ reg.usuarioUsername }}</span>
                   </small>
                 </td>
-                <td><span class="tabla-label">{{ formatearTabla(reg.tablaAfectada) }}</span></td>
+                <td class="col-tabla">
+                  <span class="tabla-label">{{ formatearTabla(reg.tablaAfectada) }}</span>
+                </td>
                 <td class="nowrap">
                   <span class="pill" :class="claseAccion(reg.accion)">
                     {{ traducirAccion(reg.accion) }}
@@ -505,10 +512,36 @@ function manejarTeclaEscape(e) {
   }
 }
 
+const fechaCortaFormatter = new Intl.DateTimeFormat('es-CO', {
+  dateStyle: 'short'
+})
+
+const horaCortaFormatter = new Intl.DateTimeFormat('es-CO', {
+  hour: 'numeric',
+  minute: '2-digit',
+  hour12: true
+})
+
 const fechaFormatter = new Intl.DateTimeFormat('es-CO', {
   dateStyle: 'short',
   timeStyle: 'medium'
 })
+
+function separarFechaHora(valor) {
+  if (!valor) return { fecha: '-', hora: '' }
+  const d = new Date(valor)
+  if (Number.isNaN(d.getTime())) {
+    const partes = String(valor).split(',')
+    return {
+      fecha: partes[0]?.trim() || String(valor),
+      hora: partes.slice(1).join(',').trim()
+    }
+  }
+  return {
+    fecha: fechaCortaFormatter.format(d),
+    hora: horaCortaFormatter.format(d)
+  }
+}
 
 function formatearFechaHora(valor) {
   if (!valor) return '-'
@@ -631,7 +664,7 @@ onUnmounted(() => {
 
 .au-subtitle {
   margin: 0;
-  color: var(--text-secondary);
+  color: #cbd5e1;
   font-size: 13px;
 }
 
@@ -644,18 +677,18 @@ onUnmounted(() => {
 
 .au-badge {
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
   padding: 7px 12px;
   border-radius: 999px;
-  background: rgba(231, 76, 60, 0.14);
-  color: #E74C3C;
-  border: 1px solid rgba(231, 76, 60, 0.35);
+  background: rgba(231, 76, 60, 0.16);
+  color: #f87171;
+  border: 1px solid rgba(248, 113, 113, 0.35);
 }
 
 .au-badge.online {
-  background: rgba(46, 204, 113, 0.14);
-  color: #2ECC71;
-  border-color: rgba(46, 204, 113, 0.35);
+  background: rgba(46, 204, 113, 0.16);
+  color: #4ade80;
+  border-color: rgba(74, 222, 128, 0.35);
 }
 
 .btn-primario,
@@ -664,7 +697,7 @@ onUnmounted(() => {
 .btn-ver-detalle {
   border-radius: 10px;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 700;
   padding: 9px 15px;
   border: 1px solid transparent;
   cursor: pointer;
@@ -684,28 +717,30 @@ onUnmounted(() => {
 
 .btn-limpiar {
   background: var(--input-bg);
-  color: var(--text-primary);
+  color: #f8fafc;
   border-color: var(--border-color);
 }
 
 .btn-limpiar:hover:not(:disabled) {
   border-color: #E67E22;
-  color: #E67E22;
+  color: #fb923c;
 }
 
 .btn-ver-detalle {
-  padding: 5px 11px;
+  padding: 6px 12px;
   font-size: 12px;
-  background: var(--input-bg);
-  color: #E67E22;
-  border-color: rgba(230, 126, 34, 0.45);
+  font-weight: 700;
+  background: rgba(230, 126, 34, 0.12);
+  color: #fb923c;
+  border-color: rgba(230, 126, 34, 0.5);
   white-space: nowrap;
   flex-shrink: 0;
 }
 
 .btn-ver-detalle:hover {
-  background: rgba(230, 126, 34, 0.14);
-  border-color: #E67E22;
+  background: rgba(230, 126, 34, 0.22);
+  border-color: #fb923c;
+  color: #fed7aa;
 }
 
 .btn-primario:disabled,
@@ -738,7 +773,7 @@ onUnmounted(() => {
 .filtro-campo label {
   font-size: 11px;
   font-weight: 700;
-  color: var(--text-secondary);
+  color: #e2e8f0;
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
@@ -749,7 +784,8 @@ onUnmounted(() => {
   border-radius: 10px;
   padding: 9px 12px;
   font-size: 13px;
-  color: var(--text-primary);
+  font-weight: 500;
+  color: #f8fafc;
   background: var(--input-bg);
   outline: none;
 }
@@ -766,9 +802,9 @@ onUnmounted(() => {
 
 .au-error {
   margin: 0;
-  background: rgba(231, 76, 60, 0.12);
-  border: 1px solid rgba(231, 76, 60, 0.4);
-  color: #E74C3C;
+  background: rgba(231, 76, 60, 0.14);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  color: #fca5a5;
   padding: 11px 14px;
   border-radius: 10px;
   font-size: 13px;
@@ -789,19 +825,22 @@ onUnmounted(() => {
   flex-wrap: wrap;
   gap: 8px;
   font-size: 12px;
-  color: var(--text-secondary);
+  font-weight: 600;
+  color: #cbd5e1;
   margin-bottom: 14px;
 }
 
 .au-meta strong {
-  color: var(--text-primary);
+  color: #ffffff;
+  font-weight: 700;
 }
 
 .au-vacio {
   padding: 32px 16px;
   text-align: center;
-  color: var(--text-secondary);
+  color: #cbd5e1;
   font-size: 13px;
+  font-weight: 500;
 }
 
 .tabla-wrapper {
@@ -816,18 +855,43 @@ onUnmounted(() => {
 
 .au-tabla th,
 .au-tabla td {
-  padding: 11px 12px;
-  border-bottom: 1px solid var(--border-color);
+  padding: 13px 12px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
   text-align: left;
-  vertical-align: top;
+  vertical-align: middle;
 }
 
 .au-tabla th {
   font-size: 11px;
-  color: var(--text-secondary);
+  color: #cbd5e1;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
+}
+
+.col-id {
+  color: #ef4444;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.col-fecha {
+  min-width: 115px;
+}
+
+.fecha-principal {
+  color: #f8fafc;
+  font-weight: 700;
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.hora-secundaria {
+  color: #cbd5e1;
+  font-weight: 600;
+  font-size: 12px;
+  line-height: 1.3;
+  margin-top: 2px;
 }
 
 .col-usuario {
@@ -835,8 +899,8 @@ onUnmounted(() => {
 }
 
 .col-detalle {
-  min-width: 300px;
-  max-width: 540px;
+  min-width: 320px;
+  max-width: 560px;
 }
 
 .nowrap {
@@ -845,56 +909,60 @@ onUnmounted(() => {
 
 .usuario-nombre {
   font-weight: 700;
-  color: var(--text-primary);
-  line-height: 1.35;
+  color: #f8fafc;
+  font-size: 13px;
+  line-height: 1.3;
 }
 
 .usuario-meta {
-  color: var(--text-secondary);
-  font-size: 11px;
+  display: inline-block;
+  color: #cbd5e1;
+  font-weight: 600;
+  font-size: 12px;
+  margin-top: 2px;
 }
 
-.tabla-label {
+.col-tabla .tabla-label {
   display: inline-block;
-  background: var(--input-bg);
-  border: 1px solid var(--border-color);
-  color: var(--text-primary);
-  padding: 3px 9px;
-  border-radius: 6px;
-  font-size: 12px;
-  font-weight: 600;
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: #f8fafc;
+  font-size: 13px;
+  font-weight: 700;
   white-space: nowrap;
 }
 
 .pill {
   display: inline-block;
-  padding: 3px 9px;
+  padding: 4px 10px;
   border-radius: 999px;
   font-size: 11px;
   font-weight: 700;
+  letter-spacing: 0.02em;
   background: var(--input-bg);
-  color: var(--text-secondary);
+  color: #e2e8f0;
   border: 1px solid var(--border-color);
 }
 
 .pill.insert {
-  background: rgba(46, 204, 113, 0.14);
-  color: #2ECC71;
-  border-color: rgba(46, 204, 113, 0.35);
+  background: rgba(34, 197, 94, 0.16);
+  color: #4ade80;
+  border-color: rgba(74, 222, 128, 0.35);
 }
 
 .pill.update,
 .pill.reasignar,
 .pill.transferir {
-  background: rgba(52, 152, 219, 0.14);
-  color: #3498DB;
-  border-color: rgba(52, 152, 219, 0.35);
+  background: rgba(59, 130, 246, 0.18);
+  color: #60a5fa;
+  border-color: rgba(96, 165, 250, 0.35);
 }
 
 .pill.delete {
-  background: rgba(231, 76, 60, 0.14);
-  color: #E74C3C;
-  border-color: rgba(231, 76, 60, 0.35);
+  background: rgba(239, 68, 68, 0.18);
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.38);
 }
 
 .detalle-celda {
@@ -906,9 +974,10 @@ onUnmounted(() => {
 
 .detalle-resumen {
   margin: 0;
-  line-height: 1.4;
-  font-size: 12px;
-  color: var(--text-primary);
+  line-height: 1.45;
+  font-size: 13px;
+  font-weight: 600;
+  color: #f1f5f9;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -960,13 +1029,14 @@ onUnmounted(() => {
   margin: 0 0 4px;
   font-size: 16px;
   font-weight: 700;
-  color: var(--text-primary);
+  color: #ffffff;
 }
 
 .au-modal-sub {
   margin: 0;
   font-size: 12px;
-  color: var(--text-secondary);
+  font-weight: 600;
+  color: #cbd5e1;
 }
 
 .au-json-pre {
@@ -975,7 +1045,7 @@ onUnmounted(() => {
   border-radius: 12px;
   background: var(--input-bg);
   border: 1px solid var(--border-color);
-  color: var(--text-primary);
+  color: #f8fafc;
   font-size: 12px;
   line-height: 1.5;
   overflow: auto;
