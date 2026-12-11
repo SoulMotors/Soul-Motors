@@ -11,9 +11,9 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.soulmotors.common.exception.BusinessException;
-import com.soulmotors.common.exception.ConflictException;
-import com.soulmotors.common.exception.NotFoundException;
+import com.soulmotors.api.common.BusinessException;
+import com.soulmotors.api.common.ConflictException;
+import com.soulmotors.api.common.NotFoundException;
 import com.soulmotors.api.inventario.dto.EntradaStockRequest;
 import com.soulmotors.api.inventario.dto.MovimientoResponse;
 import com.soulmotors.api.inventario.dto.PiezaRequest;

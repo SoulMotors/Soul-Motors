@@ -5,9 +5,9 @@ import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.soulmotors.common.exception.BusinessException;
-import com.soulmotors.common.exception.ConflictException;
-import com.soulmotors.common.exception.NotFoundException;
+import com.soulmotors.api.common.BusinessException;
+import com.soulmotors.api.common.ConflictException;
+import com.soulmotors.api.common.NotFoundException;
 import com.soulmotors.api.inventario.model.Pieza;
 import com.soulmotors.api.inventario.repository.PiezaRepository;
 import com.soulmotors.api.proveedores.dto.VinculoRequest;
