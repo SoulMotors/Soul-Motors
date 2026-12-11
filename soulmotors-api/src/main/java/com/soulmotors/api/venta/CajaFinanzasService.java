@@ -199,14 +199,24 @@ public class CajaFinanzasService {
             throw new ConflictoException("Solo se pueden cobrar órdenes en estado FINALIZADA");
         }
 
+        Boolean tieneGarantia = (Boolean) em.createNativeQuery(
+                "SELECT EXISTS(SELECT 1 FROM garantia_orden WHERE orden_id = :id)")
+                .setParameter("id", ordenId)
+                .getSingleResult();
+        if (!Boolean.TRUE.equals(tieneGarantia)) {
+            throw new ConflictoException("No se puede cobrar ni marcar como ENTREGADA la orden #" + ordenId + " sin garantía emitida.");
+        }
+
         BigDecimal totalOrden = (BigDecimal) em.createNativeQuery(
                 "SELECT COALESCE(total_orden, 0) FROM orden_trabajo WHERE id = :id")
                 .setParameter("id", ordenId)
                 .getSingleResult();
 
-        BigDecimal montoFinal = (montoPagado != null && montoPagado.compareTo(BigDecimal.ZERO) > 0)
-                ? montoPagado
-                : totalOrden;
+        if (montoPagado != null && montoPagado.compareTo(totalOrden) != 0) {
+            throw new ConflictoException("El monto pagado (" + montoPagado + ") debe coincidir exactamente con el total de la orden (" + totalOrden + ").");
+        }
+
+        BigDecimal montoFinal = totalOrden;
 
         LocalDateTime ahora = LocalDateTime.now();
 

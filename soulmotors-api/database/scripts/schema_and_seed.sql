@@ -815,12 +815,18 @@ BEGIN
         FROM detalle_pedido_proveedor
         WHERE pedido_id = p_pedido_id
     LOOP
-        SELECT COALESCE(pp.costo_pactado, r_item.costo_unitario_pactado)
+        SELECT pp.costo_pactado
         INTO v_costo_item
-        FROM (SELECT 1) AS dummy
-        LEFT JOIN pieza_proveedor pp
-            ON pp.pieza_id = r_item.pieza_id
-           AND pp.proveedor_id = p_nuevo_proveedor_id;
+        FROM pieza_proveedor pp
+        WHERE pp.pieza_id = r_item.pieza_id
+          AND pp.proveedor_id = p_nuevo_proveedor_id
+          AND pp.costo_pactado IS NOT NULL
+        ORDER BY pp.prioridad ASC
+        LIMIT 1;
+
+        IF v_costo_item IS NULL THEN
+            RAISE EXCEPTION 'El proveedor alternativo (id=%) no está asociado o no tiene costo pactado para la pieza_id=%.', p_nuevo_proveedor_id, r_item.pieza_id;
+        END IF;
 
         INSERT INTO detalle_pedido_proveedor (
             pedido_id,
