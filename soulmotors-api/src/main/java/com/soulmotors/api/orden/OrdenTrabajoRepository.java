@@ -21,4 +21,18 @@ public interface OrdenTrabajoRepository extends JpaRepository<OrdenTrabajo, Long
               AND p.stock_actual < d.cantidad
             """, nativeQuery = true)
     long contarPiezasSinStockSuficiente(@Param("ordenId") Long ordenId);
+
+    @Query(value = """
+            SELECT COUNT(*) FROM detalle_orden d
+            WHERE d.orden_id = :ordenId
+              AND d.estado_solicitud = 'SOLICITADA'
+            """, nativeQuery = true)
+    long contarPiezasPendientesAprobacion(@Param("ordenId") Long ordenId);
+
+    @Query(value = """
+            SELECT COUNT(*) FROM detalle_orden d
+            WHERE d.orden_id = :ordenId
+              AND d.estado_solicitud IN ('SOLICITADA', 'APROBADA')
+            """, nativeQuery = true)
+    int contarPiezasActivas(@Param("ordenId") Long ordenId);
 }

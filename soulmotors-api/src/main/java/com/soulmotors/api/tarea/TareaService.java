@@ -245,12 +245,12 @@ public class TareaService {
                 .orElseThrow(() -> new NoEncontradoException("No existe la tarea con id=" + id));
     }
 
-    private Usuario obtenerUsuarioAutenticado() {
+   private Usuario obtenerUsuarioAutenticado() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth == null || auth.getName() == null) {
             throw new AccessDeniedException("Usuario no autenticado.");
         }
-        return usuarioRepository.findByUsername(auth.getName())
+        return usuarioRepository.findByCorreoOrUsername(auth.getName())
                 .orElseThrow(() -> new NoEncontradoException("Usuario autenticado no encontrado: " + auth.getName()));
     }
 

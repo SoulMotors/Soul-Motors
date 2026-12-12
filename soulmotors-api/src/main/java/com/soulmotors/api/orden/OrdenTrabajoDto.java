@@ -1,4 +1,4 @@
-package com.soulmotors.api.orden;
+ package com.soulmotors.api.orden;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -22,15 +22,21 @@ public record OrdenTrabajoDto(
         Boolean viabilidadTecnica,
         BigDecimal costoManoObra,
         BigDecimal totalOrden,
+        Integer cantidadPiezas,
+        Integer checklistCompletados,
         String motivoCancelacion,
         LocalDateTime creadoAt,
         LocalDateTime actualizadoAt
 ) {
     public static OrdenTrabajoDto from(OrdenTrabajo o) {
-        return from(o, false);
+        return from(o, false, 0, 0);
     }
 
     public static OrdenTrabajoDto from(OrdenTrabajo o, boolean ocultarMontos) {
+        return from(o, ocultarMontos, 0, 0);
+    }
+
+    public static OrdenTrabajoDto from(OrdenTrabajo o, boolean ocultarMontos, int cantidadPiezas, int checklistCompletados) {
         String placa = o.getVehiculo() != null ? o.getVehiculo().getPlaca() : null;
         String descMoto = o.getVehiculo() != null
                 ? o.getVehiculo().getMarca() + " " + o.getVehiculo().getModelo()
@@ -57,6 +63,8 @@ public record OrdenTrabajoDto(
                 o.getViabilidadTecnica(),
                 ocultarMontos ? null : o.getCostoManoObra(),
                 ocultarMontos ? null : o.getTotalOrden(),
+                cantidadPiezas,
+                checklistCompletados,
                 o.getMotivoCancelacion(),
                 o.getCreadoAt(),
                 o.getActualizadoAt()

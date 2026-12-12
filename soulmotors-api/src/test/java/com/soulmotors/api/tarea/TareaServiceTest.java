@@ -1,4 +1,4 @@
-package com.soulmotors.api.tarea;
+ package com.soulmotors.api.tarea;
 
 import com.soulmotors.api.common.ConflictoException;
 import com.soulmotors.api.orden.OrdenTrabajoRepository;
@@ -60,7 +60,7 @@ class TareaServiceTest {
 
     @Test
     void crear_sinAsignadoExplicito_asignaAlMecanicoConMenorCarga() {
-        when(usuarioRepository.findByUsername("admin")).thenReturn(Optional.of(admin));
+        when(usuarioRepository.findByCorreoOrUsername("admin")).thenReturn(Optional.of(admin));
         List<Object[]> carga = List.<Object[]>of(
                 new Object[]{5L, "Mecánico Pedro", "MECANICO", 0L, 1L, 1L},
                 new Object[]{2L, "Mecánico Juan", "MECANICO", 2L, 2L, 4L}
@@ -89,7 +89,7 @@ class TareaServiceTest {
     @Test
     void crear_aUsuarioNoMecanicoOInactivo_lanzaConflicto() {
         Usuario gerente = crearUsuario(3L, "Gerente", "gerente1", Rol.GERENTE, true);
-        when(usuarioRepository.findByUsername("admin")).thenReturn(Optional.of(admin));
+        when(usuarioRepository.findByCorreoOrUsername("admin")).thenReturn(Optional.of(admin));
         when(usuarioRepository.findById(3L)).thenReturn(Optional.of(gerente));
 
         CrearTareaRequest req = new CrearTareaRequest(
@@ -126,7 +126,7 @@ class TareaServiceTest {
         media.setEstado(EstadoTarea.PENDIENTE);
         media.setFechaProgramada(hoy);
 
-        when(usuarioRepository.findByUsername("empleado1")).thenReturn(Optional.of(mecanico1));
+        when(usuarioRepository.findByCorreoOrUsername("empleado1")).thenReturn(Optional.of(mecanico1));
         when(tareaRepository.findByAsignadoAIdOrderByFechaProgramadaAscIdDesc(2L))
                 .thenReturn(List.of(baja, media, alta));
 
@@ -150,7 +150,7 @@ class TareaServiceTest {
         tarea.setEstado(EstadoTarea.PENDIENTE);
 
         when(tareaRepository.findById(20L)).thenReturn(Optional.of(tarea));
-        when(usuarioRepository.findByUsername("empleado1")).thenReturn(Optional.of(mecanico1));
+        when(usuarioRepository.findByCorreoOrUsername("empleado1")).thenReturn(Optional.of(mecanico1));
         when(tareaRepository.save(any(Tarea.class))).thenAnswer(inv -> inv.getArgument(0));
 
         TareaDto paso1 = tareaService.avanzarEstado(20L);
@@ -169,12 +169,13 @@ class TareaServiceTest {
         tarea.setEstado(EstadoTarea.PENDIENTE);
 
         when(tareaRepository.findById(21L)).thenReturn(Optional.of(tarea));
-        when(usuarioRepository.findByUsername("empleado2")).thenReturn(Optional.of(mecanico2));
+        when(usuarioRepository.findByCorreoOrUsername("empleado2")).thenReturn(Optional.of(mecanico2));
 
         assertThrows(AccessDeniedException.class, () -> tareaService.avanzarEstado(21L));
     }
 
-    @Test
+    
+   @Test
     void transferirPorInasistencia_trasladaTareasActivasYRegistraReasignadoDe() {
         LocalDate hoy = LocalDate.now();
         Tarea t1 = new Tarea();
@@ -185,7 +186,7 @@ class TareaServiceTest {
         t1.setEstado(EstadoTarea.PENDIENTE);
         t1.setFechaProgramada(hoy);
 
-        when(usuarioRepository.findByUsername("admin")).thenReturn(Optional.of(admin));
+        when(usuarioRepository.findByCorreoOrUsername("admin")).thenReturn(Optional.of(admin));
         when(usuarioRepository.findById(2L)).thenReturn(Optional.of(mecanico1));
         when(tareaRepository.findByAsignadoAIdAndFechaProgramadaAndEstadoIn(
                 eq(2L), eq(hoy), eq(List.of(EstadoTarea.PENDIENTE, EstadoTarea.EN_PROCESO))))

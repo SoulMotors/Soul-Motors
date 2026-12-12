@@ -43,13 +43,13 @@ public class OrdenTrabajoService {
         this.garantiaRepository = garantiaRepository;
     }
 
-   @Transactional(readOnly = true)
+    @Transactional(readOnly = true)
     public List<OrdenTrabajoDto> listar(EstadoOrden estado) {
         Usuario actual = obtenerUsuarioAutenticado();
         boolean esMecanico = actual != null && actual.getRol() == Rol.MECANICO;
         List<OrdenTrabajo> ordenes;
 
-        if (esMecanico) {
+        if (actual != null && actual.getRol() == Rol.MECANICO) {
             ordenes = ordenRepository.findByMecanicoAsignadoIdOrderByCreadoAtDesc(actual.getId());
             if (estado != null) {
                 ordenes = ordenes.stream().filter(o -> o.getEstado() == estado).toList();
@@ -59,9 +59,8 @@ public class OrdenTrabajoService {
         } else {
             ordenes = ordenRepository.findAllByOrderByCreadoAtDesc();
         }
-        return ordenes.stream().map(o -> OrdenTrabajoDto.from(o, esMecanico)).toList();
+        return ordenes.stream().map(o -> mapearDtoConConteos(o, esMecanico)).toList();
     }
-
     @Transactional(readOnly = true)
     public List<OrdenTecnicoDto> listarMisOrdenesTecnico(String q, Boolean soloActivas) {
         Usuario actual = obtenerUsuarioAutenticado();
@@ -88,13 +87,13 @@ public class OrdenTrabajoService {
                 .toList();
     }
 
-   @Transactional(readOnly = true)
+    @Transactional(readOnly = true)
     public OrdenTrabajoDto obtenerPorId(Long id) {
         OrdenTrabajo orden = buscarOrden(id);
         validarAccesoLecturaMecanico(orden);
         Usuario actual = obtenerUsuarioAutenticado();
         boolean esMecanico = actual != null && actual.getRol() == Rol.MECANICO;
-        return OrdenTrabajoDto.from(orden, esMecanico);
+        return mapearDtoConConteos(orden, esMecanico);
     }
 
     @Transactional(readOnly = true)
@@ -146,7 +145,7 @@ public class OrdenTrabajoService {
             orden.setOrdenPadreGarantia(ordenPadre);
         }
 
-        return OrdenTrabajoDto.from(ordenRepository.save(orden));
+        return mapearDtoConConteos(ordenRepository.saveAndFlush(orden), false);
     }
 
     @Transactional
@@ -186,7 +185,7 @@ public class OrdenTrabajoService {
             throw new ConflictoException("Acción de cronómetro inválida. Use INICIAR o PAUSAR.");
         }
 
-        return OrdenTecnicoDto.from(ordenRepository.save(orden));
+        return OrdenTecnicoDto.from(ordenRepository.saveAndFlush(orden));
     }
 
     @Transactional
@@ -210,7 +209,7 @@ public class OrdenTrabajoService {
         }
 
         orden.setMecanicoAsignado(nuevoMecanico);
-        return OrdenTrabajoDto.from(ordenRepository.save(orden));
+        return mapearDtoConConteos(ordenRepository.saveAndFlush(orden), false);
     }
 
     @Transactional(readOnly = true)
@@ -236,6 +235,9 @@ public class OrdenTrabajoService {
         if (actual != null && actual.getRol() != Rol.ADMINISTRADOR) {
             throw new AccessDeniedException("Solo un ADMINISTRADOR puede modificar el costo de mano de obra.");
         }
+        if (nuevaManoObra == null || nuevaManoObra.compareTo(BigDecimal.ZERO) < 0) {
+            throw new ConflictoException("El costo de mano de obra es obligatorio y debe ser mayor o igual a 0.");
+        }
         registrarActorEnSesionBd(actual);
 
         OrdenTrabajo orden = buscarOrden(id);
@@ -250,7 +252,7 @@ public class OrdenTrabajoService {
         orden.setCostoManoObra(nuevaManoObra);
         orden.setTotalOrden(totalPiezas.add(nuevaManoObra));
 
-        return OrdenTrabajoDto.from(ordenRepository.save(orden));
+        return mapearDtoConConteos(ordenRepository.saveAndFlush(orden), false);
     }
 
     @Transactional(readOnly = true)
@@ -271,6 +273,7 @@ public class OrdenTrabajoService {
     public OrdenTrabajoDto avanzarEstado(Long id, AvanzarEstadoRequest req) {
         OrdenTrabajo orden = buscarOrden(id);
         Usuario actual = obtenerUsuarioAutenticado();
+        boolean esMecanico = actual != null && actual.getRol() == Rol.MECANICO;
         registrarActorEnSesionBd(actual);
 
         if (orden.getEstado() == EstadoOrden.ENTREGADA || orden.getEstado() == EstadoOrden.CANCELADA) {
@@ -313,6 +316,12 @@ public class OrdenTrabajoService {
             }
             case PENDIENTE -> EstadoOrden.EN_PROCESO;
             case EN_PROCESO -> {
+                long piezasPendientes = ordenRepository.contarPiezasPendientesAprobacion(orden.getId());
+                if (piezasPendientes > 0) {
+                    throw new ConflictoException(
+                            "No se puede finalizar la orden porque existen " + piezasPendientes + " solicitud(es) de piezas pendientes de aprobación."
+                    );
+                }
                 if (!garantiaRepository.existsByOrdenId(orden.getId())) {
                     throw new ConflictoException("Debe registrar el Checklist Técnico de calidad antes de finalizar la orden.");
                 }
@@ -328,7 +337,7 @@ public class OrdenTrabajoService {
         };
 
         orden.setEstado(siguiente);
-        return OrdenTrabajoDto.from(ordenRepository.save(orden));
+        return mapearDtoConConteos(ordenRepository.saveAndFlush(orden), esMecanico);
     }
 
     @Transactional
@@ -350,7 +359,7 @@ public class OrdenTrabajoService {
         };
 
         orden.setEstado(anterior);
-        return OrdenTrabajoDto.from(ordenRepository.save(orden));
+        return mapearDtoConConteos(ordenRepository.saveAndFlush(orden), false);
     }
 
     @Transactional
@@ -376,7 +385,13 @@ public class OrdenTrabajoService {
         orden.setEstado(EstadoOrden.CANCELADA);
         orden.setMotivoCancelacion(req.motivoCancelacion().trim());
 
-        return OrdenTrabajoDto.from(ordenRepository.saveAndFlush(orden));
+        return mapearDtoConConteos(ordenRepository.saveAndFlush(orden), false);
+    }
+
+    private OrdenTrabajoDto mapearDtoConConteos(OrdenTrabajo o, boolean ocultarMontos) {
+        int piezas = (o.getId() != null) ? ordenRepository.contarPiezasActivas(o.getId()) : 0;
+        int checklist = (o.getId() != null && garantiaRepository.existsByOrdenId(o.getId())) ? 5 : 0;
+        return OrdenTrabajoDto.from(o, ocultarMontos, piezas, checklist);
     }
 
     private void registrarActorEnSesionBd(Usuario actual) {
