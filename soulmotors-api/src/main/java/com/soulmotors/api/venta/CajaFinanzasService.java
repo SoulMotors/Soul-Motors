@@ -160,6 +160,7 @@ public class CajaFinanzasService {
                 JOIN cliente c ON v.cliente_id = c.id
                 LEFT JOIN garantia_orden g ON g.orden_id = ot.id
                 WHERE ot.estado = 'FINALIZADA'
+                  AND NOT EXISTS (SELECT 1 FROM pago p WHERE p.orden_id = ot.id)
                   AND (:filtro IS NULL
                        OR LOWER(v.placa) LIKE :filtro
                        OR LOWER(c.nombre) LIKE :filtro
