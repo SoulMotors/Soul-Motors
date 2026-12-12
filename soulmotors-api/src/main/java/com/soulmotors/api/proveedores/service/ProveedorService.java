@@ -5,8 +5,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.soulmotors.common.exception.ConflictException;
-import com.soulmotors.common.exception.NotFoundException;
+import com.soulmotors.api.common.ConflictException;
+import com.soulmotors.api.common.NotFoundException;
 import com.soulmotors.api.proveedores.dto.ProveedorRequest;
 import com.soulmotors.api.proveedores.dto.ProveedorResponse;
 import com.soulmotors.api.proveedores.model.Proveedor;
