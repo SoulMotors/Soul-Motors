@@ -1,9 +1,10 @@
- package com.soulmotors.api.orden;
+package com.soulmotors.api.orden;
 
 import java.time.LocalDateTime;
 
 public record OrdenTecnicoDto(
         Long id,
+        String codigo,
         Long vehiculoId,
         String placa,
         String vehiculoDescripcion,
@@ -19,7 +20,8 @@ public record OrdenTecnicoDto(
         String descripcionIngreso,
         Boolean viabilidadTecnica,
         LocalDateTime creadoAt,
-        LocalDateTime actualizadoAt
+        LocalDateTime actualizadoAt,
+        Integer horasLaboralesSem
 ) {
     public static OrdenTecnicoDto from(OrdenTrabajo o) {
         String placa = o.getVehiculo() != null ? o.getVehiculo().getPlaca() : null;
@@ -29,8 +31,16 @@ public record OrdenTecnicoDto(
         Long mecId = o.getMecanicoAsignado() != null ? o.getMecanicoAsignado().getId() : null;
         String mecNombre = o.getMecanicoAsignado() != null ? o.getMecanicoAsignado().getNombre() : null;
 
+        Integer horasSem = null;
+        if (o.getMecanicoAsignado() != null) {
+            horasSem = o.getMecanicoAsignado().getHorasLaboralesSem() != null
+                    ? o.getMecanicoAsignado().getHorasLaboralesSem()
+                    : 48;
+        }
+
         return new OrdenTecnicoDto(
                 o.getId(),
+                o.getId() != null ? "#OT-" + o.getId() : null,
                 o.getVehiculo() != null ? o.getVehiculo().getId() : null,
                 placa,
                 descMoto,
@@ -46,7 +56,8 @@ public record OrdenTecnicoDto(
                 o.getDescripcionIngreso(),
                 o.getViabilidadTecnica(),
                 o.getCreadoAt(),
-                o.getActualizadoAt()
+                o.getActualizadoAt(),
+                horasSem
         );
     }
 }
