@@ -30,9 +30,13 @@ public record OrdenTecnicoDto(
                 : null;
         Long mecId = o.getMecanicoAsignado() != null ? o.getMecanicoAsignado().getId() : null;
         String mecNombre = o.getMecanicoAsignado() != null ? o.getMecanicoAsignado().getNombre() : null;
-        Integer horasSem = (o.getMecanicoAsignado() != null && o.getMecanicoAsignado().getHorasLaboralesSem() != null)
-                ? o.getMecanicoAsignado().getHorasLaboralesSem()
-                : 48;
+
+        Integer horasSem = null;
+        if (o.getMecanicoAsignado() != null) {
+            horasSem = o.getMecanicoAsignado().getHorasLaboralesSem() != null
+                    ? o.getMecanicoAsignado().getHorasLaboralesSem()
+                    : 48;
+        }
 
         return new OrdenTecnicoDto(
                 o.getId(),

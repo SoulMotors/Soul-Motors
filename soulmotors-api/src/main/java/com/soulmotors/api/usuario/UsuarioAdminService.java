@@ -1,11 +1,13 @@
- package com.soulmotors.api.usuario;
+package com.soulmotors.api.usuario;
 
 import java.util.List;
-import org.springframework.http.HttpStatus;
+
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
+
+import com.soulmotors.api.common.ConflictoException;
+import com.soulmotors.api.common.NoEncontradoException;
 
 @Service
 public class UsuarioAdminService {
@@ -33,23 +35,34 @@ public class UsuarioAdminService {
     @Transactional
     public UsuarioDto actualizarCredenciales(Long id, ActualizarCredencialesRequest req) {
         Usuario u = usuarios.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Usuario no encontrado"));
+                .orElseThrow(() -> new NoEncontradoException("Usuario no encontrado con id: " + id));
+
+        String nombreLimpio = req.nombre().trim();
+        String correoLimpio = req.correo().trim();
+        String telefonoLimpio = (req.telefono() == null || req.telefono().trim().isEmpty())
+                ? null
+                : req.telefono().trim();
 
         // Correo único (ignora al propio usuario)
-        if (usuarios.existsByCorreoIgnoreCaseAndIdNot(req.correo(), id)) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT, "El correo ya esta registrado");
+        if (usuarios.existsByCorreoIgnoreCaseAndIdNot(correoLimpio, id)) {
+            throw new ConflictoException("El correo ya está registrado por otro usuario");
         }
 
-        u.setNombre(req.nombre());
-        u.setCorreo(req.correo());
-        u.setTelefono(req.telefono());
-
-        // La clave SOLO se re-hashea si mandaron una nueva
-        if (req.password() != null && !req.password().isBlank()) {
-            u.setPassword(passwordEncoder.encode(req.password()));
+        // Validación de contraseña opcional:
+        // - null o "" -> conserva el hash actual
+        // - con contenido (incluyendo solo espacios) pero < 8 o > 64 -> 400 Bad Request
+        String nuevaPassword = req.password();
+        if (nuevaPassword != null && !nuevaPassword.isEmpty()) {
+            if (nuevaPassword.isBlank() || nuevaPassword.length() < 8 || nuevaPassword.length() > 64) {
+                throw new IllegalArgumentException(
+                        "La contraseña debe tener entre 8 y 64 caracteres y no puede contener solo espacios");
+            }
+            u.setPassword(passwordEncoder.encode(nuevaPassword));
         }
+
+        u.setNombre(nombreLimpio);
+        u.setCorreo(correoLimpio);
+        u.setTelefono(telefonoLimpio);
 
         usuarios.save(u);
         return new UsuarioDto(
