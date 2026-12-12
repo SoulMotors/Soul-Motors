@@ -297,15 +297,22 @@ export const ordenesService = {
   },
 
   async solicitarPiezaTecnico(ordenId, { piezaId, cantidad, cubiertoPorGarantia = false }) {
+    // 1) Operación crítica: crear la solicitud. Si esto falla, se informa el error.
     try {
       await api.post(`/ordenes/${ordenId}/detalles`, {
         piezaId: Number(piezaId),
         cantidad: Number(cantidad),
         cubiertoPorGarantia: Boolean(cubiertoPorGarantia)
       })
-      return await this.obtenerDetallesTecnico(ordenId)
     } catch (err) {
       throw new Error(extraerMensajeErrorApi(err, 'No se pudo enviar la solicitud de pieza.'))
+    }
+    // 2) Refresco de detalles: NO es crítico. Si falla, la solicitud YA quedó enviada,
+    //    así que no se reporta como error (evita reintentos y solicitudes duplicadas).
+    try {
+      return { detalles: await this.obtenerDetallesTecnico(ordenId) }
+    } catch {
+      return { detalles: null }
     }
   },
 

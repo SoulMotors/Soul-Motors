@@ -123,6 +123,12 @@
       </div>
 
       <template v-if="activeTab === 'ordenes'">
+        <p v-if="cargandoOrdenes" class="empty">Cargando tus órdenes…</p>
+        <div v-else-if="errorOrdenes" class="empty error-block">
+          <p>{{ errorOrdenes }}</p>
+          <button type="button" class="btn-retry" @click="cargarOrdenes">Reintentar</button>
+        </div>
+        <template v-else>
         <p v-if="!filteredOrders.length" class="empty">{{ openOrders.length ? 'No hay órdenes que coincidan con la búsqueda.' : 'No tienes órdenes activas. Usa "Añadir reparación" para registrar una.' }}</p>
         <div class="orders-grid">
           <div v-for="o in filteredOrders" :key="o.id" class="order-card" tabindex="0" @click="openDetail(o.id)" @keydown.enter="openDetail(o.id)">
@@ -153,11 +159,15 @@
             </div>
           </div>
         </div>
+        </template>
       </template>
 
       <template v-else-if="activeTab === 'repuestos'">
         <p v-if="cargandoRepuestos" class="empty">Cargando repuestos…</p>
-        <p v-else-if="errorRepuestos" class="empty">{{ errorRepuestos }}</p>
+        <div v-else-if="errorRepuestos" class="empty error-block">
+          <p>{{ errorRepuestos }}</p>
+          <button type="button" class="btn-retry" @click="cargarRepuestos">Reintentar</button>
+        </div>
         <p v-else-if="!filteredParts.length" class="empty">No hay repuestos que coincidan con la búsqueda.</p>
         <ProductCollection v-else :items="filteredParts" :view="views.repuestos" :showPrice="false" actionLabel="Solicitar" :actionIcon="PackagePlus" @open="selectedProduct = $event" @action="openRequestModal(null, $event.code)" />
         <p v-if="!cargandoRepuestos && !errorRepuestos && !requestableOrders.length" class="hint-text">Para solicitar repuestos necesitas una orden activa. Crea una con "Añadir reparación".</p>
@@ -860,6 +870,7 @@ watch(() => requestForm.value.partCode, () => {
 // --- BUG-12: conectar las órdenes del mecánico al backend real ---
 const tieneSesion = () => Boolean(localStorage.getItem('sm_token'))
 const cargandoOrdenes = ref(false)
+const errorOrdenes = ref('')
 const enviandoSolicitud = ref(false)
 
 const capitalizarEstadoPieza = (e) => {
@@ -896,22 +907,27 @@ const mapearOrdenTecnico = (dto) => ({
 })
 
 const cargarOrdenes = async () => {
-  if (!tieneSesion()) return // sin sesión API: conserva las órdenes de ejemplo
+  // Modo demo (sin sesión API): se conservan las órdenes de ejemplo.
+  if (!tieneSesion()) return
   cargandoOrdenes.value = true
+  errorOrdenes.value = ''
   try {
     const mias = await ordenesService.obtenerMisOrdenesTecnico()
-    if (Array.isArray(mias) && mias.length) {
-      const h = Number(mias.find(o => o?.horasLaboralesSem)?.horasLaboralesSem)
-      if (Number.isFinite(h) && h > 0) jornadaHorasSem.value = h
-      const mapeadas = mias.map(mapearOrdenTecnico)
-      await Promise.all(mapeadas.map(async (o) => {
-        try { o.piezas = mapearSolicitudesAPiezas(await ordenesService.obtenerDetallesTecnico(o.id)) }
-        catch { /* si falla el detalle, la orden queda sin piezas */ }
-      }))
-      orders.value = mapeadas
-    }
-  } catch {
-    /* sin datos reales: se conservan los mocks */
+    const lista = Array.isArray(mias) ? mias : []
+    const h = Number(lista.find(o => o?.horasLaboralesSem)?.horasLaboralesSem)
+    if (Number.isFinite(h) && h > 0) jornadaHorasSem.value = h
+    const mapeadas = lista.map(mapearOrdenTecnico)
+    await Promise.all(mapeadas.map(async (o) => {
+      try { o.piezas = mapearSolicitudesAPiezas(await ordenesService.obtenerDetallesTecnico(o.id)) }
+      catch { /* si falla el detalle, la orden queda sin piezas */ }
+    }))
+    // Con sesión autenticada mandan SIEMPRE los datos reales (aunque la lista sea vacía):
+    // nunca se conservan mocks, para no chocar con IDs de órdenes reales.
+    orders.value = mapeadas
+  } catch (err) {
+    // Con sesión, ante un error NO se dejan órdenes ficticias; se muestra error + reintento.
+    orders.value = []
+    errorOrdenes.value = err?.message || 'No se pudieron cargar tus órdenes. Reintenta.'
   } finally {
     cargandoOrdenes.value = false
   }
@@ -945,8 +961,12 @@ const sendRequest = async () => {
   if (ordenReal) {
     enviandoSolicitud.value = true
     try {
-      const detalles = await ordenesService.solicitarPiezaTecnico(order.id, { piezaId: part.id, cantidad: qty })
-      order.piezas = mapearSolicitudesAPiezas(detalles)
+      const { detalles } = await ordenesService.solicitarPiezaTecnico(order.id, { piezaId: part.id, cantidad: qty })
+      // Llegar aquí significa que el POST fue exitoso; el refresco (detalles) puede faltar
+      // sin invalidar el envío. Si no vino, se refleja la solicitud de forma optimista.
+      order.piezas = detalles
+        ? mapearSolicitudesAPiezas(detalles)
+        : [...order.piezas, { id: Date.now(), code: part.code, name: part.name, qty, estado: 'Solicitada', urgencia: f.urgencia }]
       showRequestModal.value = false
       showToast('Solicitud enviada al Administrador.')
     } catch (err) {
@@ -957,10 +977,10 @@ const sendRequest = async () => {
     return
   }
 
-  // Sin sesión API: registro local (demo)
+  // Modo demo (sin sesión API): solo se registra localmente, no llega al Administrador.
   order.piezas.push({ id: Date.now(), code: part.code, name: part.name, qty, estado: 'Solicitada', urgencia: f.urgencia })
   showRequestModal.value = false
-  showToast('Solicitud enviada al Administrador.')
+  showToast('Solicitud registrada localmente (modo demo, sin backend).')
 }
 
 const historyOrders = computed(() => myOrders.value.filter(o => ['FINALIZADA', 'ENTREGADA'].includes(normalizarEstadoInterno(o.estado))))
@@ -993,6 +1013,9 @@ const filteredHistory = computed(() => {
 .btn-primary.big { height: 46px; padding: 0 22px; font-size: 14px; }
 .empty, .hint-text { font-size: 13px; color: var(--text-secondary); margin: 0; }
 .hint-text { font-size: 12px; }
+.error-block { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; color: #E74C3C; }
+.btn-retry { background: transparent; border: 1px solid var(--border-color); color: var(--text-primary); padding: 7px 14px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.btn-retry:hover { border-color: #E67E22; color: #E67E22; }
 
 .orders-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); gap: 22px; }
 .order-card { background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 18px; padding: 24px; display: flex; flex-direction: column; gap: 16px; cursor: pointer; transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s; }
