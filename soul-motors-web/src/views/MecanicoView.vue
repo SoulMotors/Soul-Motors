@@ -49,7 +49,7 @@
               <div class="mm-stats">
                 <div class="mm-stat"><span>Tiempo total trabajado</span><strong class="mm-orange">{{ formatDuration(totalWorkedSec) }}</strong></div>
                 <div class="mm-stat"><span>Promedio por trabajo terminado</span><strong>{{ formatDuration(avgFinishedSec) }}</strong></div>
-                <div class="mm-stat"><span>Jornada laboral</span><strong>{{ JORNADA_DIAS }} días · {{ JORNADA_HORAS_SEM }} h/sem</strong></div>
+                <div class="mm-stat"><span>Jornada laboral</span><strong>{{ JORNADA_DIAS }} días · {{ jornadaHorasSem }} h/sem</strong></div>
                 <div class="mm-stat"><span>Avance semanal</span><strong>{{ avanceSemanalPct }}%</strong></div>
               </div>
               <h4 class="mm-section-title">Tiempo real por orden</h4>
@@ -645,6 +645,8 @@ const SHIFT_SEC = 8 * 3600
 // Jornada estándar del taller (SRS S-04). Front-side hasta que el backend lo exponga por mecánico.
 const JORNADA_DIAS = 6
 const JORNADA_HORAS_SEM = 48
+// Jornada real del mecánico (expuesta por el backend en OrdenTecnicoDto.horasLaboralesSem); 48 como respaldo.
+const jornadaHorasSem = ref(JORNADA_HORAS_SEM)
 const elapsedSec = (o) => o.realSec + (o.startedAt ? Math.max(0, (now.value - o.startedAt) / 1000) : 0)
 const formatDuration = (sec) => {
   const m = Math.floor(sec / 60)
@@ -678,7 +680,7 @@ const panelOrders = computed(() =>
 // Suma los minutos ya truncados por orden para que el total coincida exactamente
 // con la suma mostrada en "Tiempo real por orden" (sin desfase de redondeo).
 const totalWorkedSec = computed(() => myOrders.value.reduce((a, o) => a + Math.floor(elapsedSec(o) / 60) * 60, 0))
-const avanceSemanalPct = computed(() => Math.min(100, Math.round((totalWorkedSec.value / 3600 / JORNADA_HORAS_SEM) * 100)))
+const avanceSemanalPct = computed(() => Math.min(100, Math.round((totalWorkedSec.value / 3600 / jornadaHorasSem.value) * 100)))
 const finishedOrders = computed(() => myOrders.value.filter(isClosed))
 const avgFinishedSec = computed(() => (finishedOrders.value.length ? finishedOrders.value.reduce((a, o) => a + o.realSec, 0) / finishedOrders.value.length : 0))
 const timeRanking = computed(() => [...myOrders.value].sort((a, b) => elapsedSec(b) - elapsedSec(a)))
@@ -899,6 +901,8 @@ const cargarOrdenes = async () => {
   try {
     const mias = await ordenesService.obtenerMisOrdenesTecnico()
     if (Array.isArray(mias) && mias.length) {
+      const h = Number(mias.find(o => o?.horasLaboralesSem)?.horasLaboralesSem)
+      if (Number.isFinite(h) && h > 0) jornadaHorasSem.value = h
       const mapeadas = mias.map(mapearOrdenTecnico)
       await Promise.all(mapeadas.map(async (o) => {
         try { o.piezas = mapearSolicitudesAPiezas(await ordenesService.obtenerDetallesTecnico(o.id)) }
