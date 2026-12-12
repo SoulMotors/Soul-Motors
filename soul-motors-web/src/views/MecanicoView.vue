@@ -5,7 +5,7 @@
     :activeKey="activeTab"
     title="Panel de Taller y Mecánica"
     subtitle=""
-    @navigate="activeTab = $event"
+    @navigate="irATab"
     @toggle-theme="$emit('toggle-theme')"
     @logout="$emit('change-view', 'login')"
   >
@@ -49,6 +49,8 @@
               <div class="mm-stats">
                 <div class="mm-stat"><span>Tiempo total trabajado</span><strong class="mm-orange">{{ formatDuration(totalWorkedSec) }}</strong></div>
                 <div class="mm-stat"><span>Promedio por trabajo terminado</span><strong>{{ formatDuration(avgFinishedSec) }}</strong></div>
+                <div class="mm-stat"><span>Jornada laboral</span><strong>{{ JORNADA_DIAS }} días · {{ JORNADA_HORAS_SEM }} h/sem</strong></div>
+                <div class="mm-stat"><span>Avance semanal</span><strong>{{ avanceSemanalPct }}%</strong></div>
               </div>
               <h4 class="mm-section-title">Tiempo real por orden</h4>
               <div class="mm-list">
@@ -246,14 +248,17 @@
 
       <div class="section-box">
         <div class="section-title"><ShieldCheck :size="14" /> Checklist técnico de calidad ({{ checklistDoneCount(manageOrder) }}/{{ checklistItems.length }})</div>
-        <label v-for="item in checklistItems" :key="item.key" :class="['check-item', { done: Boolean(manageOrder.checklist[item.key]) }]">
+        <label v-for="item in checklistItems" :key="item.key" :class="['check-item', 'check-card', { done: Boolean(manageOrder.checklist[item.key]) }]">
           <input
             type="checkbox"
             :checked="Boolean(manageOrder.checklist[item.key])"
             :disabled="isClosed(manageOrder)"
             @change="toggleChecklistItem(manageOrder, item.key, $event)"
           />
-          <span>{{ item.label }}</span>
+          <span class="check-item-body">
+            <strong>{{ item.label }}</strong>
+            <small>{{ item.desc }}</small>
+          </span>
         </label>
       </div>
 
@@ -444,10 +449,12 @@ defineEmits(['change-view', 'toggle-theme'])
 
 const navItems = [
   { key: 'ordenes', label: 'Mis órdenes', icon: ClipboardList },
+  { key: 'mis-tareas', label: 'Mis Tareas', icon: CheckSquare },
   { key: 'repuestos', label: 'Repuestos', icon: Package },
   { key: 'historial', label: 'Historial por placa', icon: History }
 ]
 const activeTab = ref('ordenes')
+const irATab = (key) => { if (key !== 'mis-tareas') activeTab.value = key }
 const tabs = {
   ordenes: { title: 'Mis Órdenes de Trabajo', sub: 'Ordenadas por prioridad: solo ves las reparaciones asignadas a ti', placeholder: 'Buscar placa, moto o servicio...' },
   repuestos: { title: 'Consulta Rápida de Repuestos', sub: 'Existencias en bodega. Las solicitudes las aprueba el Administrador', placeholder: 'Buscar repuesto...' },
@@ -510,11 +517,11 @@ const filteredParts = computed(() => {
 })
 
 const checklistItems = [
-  { key: 'torque', label: 'Torque y tornillería crítica' },
-  { key: 'frenos', label: 'Frenos y transmisión (tensión y holgura)' },
-  { key: 'electrico', label: 'Sistema eléctrico y luces' },
-  { key: 'estanqueidad', label: 'Estanqueidad: sin fugas en empaques intervenidos' },
-  { key: 'ruta', label: 'Prueba de ruta aprobada' }
+  { key: 'torque', label: 'Torque y Ajuste Mecánico', desc: 'Verificación de par de apriete en tornillería crítica' },
+  { key: 'frenos', label: 'Sistema de Frenos y Transmisión', desc: 'Pastillas, discos, nivel de líquido, purga, tensión y holgura' },
+  { key: 'electrico', label: 'Sistema Eléctrico', desc: 'Carga de batería, luces, tablero y sensores' },
+  { key: 'estanqueidad', label: 'Estanqueidad de Empaques', desc: 'Ausencia de fugas en zonas intervenidas' },
+  { key: 'ruta', label: 'Prueba de Ruta', desc: 'Recorrido dinámico sin ruidos ni vibraciones' }
 ]
 const emptyChecklist = () => ({ torque: false, frenos: false, electrico: false, estanqueidad: false, ruta: false })
 const allChecked = () => ({ torque: true, frenos: true, electrico: true, estanqueidad: true, ruta: true })
@@ -634,6 +641,9 @@ const checklistDoneCount = (o) => {
 const formatKm = (km) => (km || km === 0 ? `${Number(km).toLocaleString('es-CO')} km` : 'Km sin registrar')
 
 const SHIFT_SEC = 8 * 3600
+// Jornada estándar del taller (SRS S-04). Front-side hasta que el backend lo exponga por mecánico.
+const JORNADA_DIAS = 6
+const JORNADA_HORAS_SEM = 48
 const elapsedSec = (o) => o.realSec + (o.startedAt ? Math.max(0, (now.value - o.startedAt) / 1000) : 0)
 const formatDuration = (sec) => {
   const m = Math.floor(sec / 60)
@@ -664,7 +674,10 @@ const panelOrders = computed(() =>
   myOrders.value.filter(o => orderFilter.value === 'all' || normalizarEstadoInterno(o.estado) === normalizarEstadoInterno(orderFilter.value))
 )
 
-const totalWorkedSec = computed(() => myOrders.value.reduce((a, o) => a + elapsedSec(o), 0))
+// Suma los minutos ya truncados por orden para que el total coincida exactamente
+// con la suma mostrada en "Tiempo real por orden" (sin desfase de redondeo).
+const totalWorkedSec = computed(() => myOrders.value.reduce((a, o) => a + Math.floor(elapsedSec(o) / 60) * 60, 0))
+const avanceSemanalPct = computed(() => Math.min(100, Math.round((totalWorkedSec.value / 3600 / JORNADA_HORAS_SEM) * 100)))
 const finishedOrders = computed(() => myOrders.value.filter(isClosed))
 const avgFinishedSec = computed(() => (finishedOrders.value.length ? finishedOrders.value.reduce((a, o) => a + o.realSec, 0) / finishedOrders.value.length : 0))
 const timeRanking = computed(() => [...myOrders.value].sort((a, b) => elapsedSec(b) - elapsedSec(a)))
@@ -795,10 +808,12 @@ const validarFormularioReparacion = () => {
 const saveRepair = () => {
   if (!validarFormularioReparacion()) return
   const f = repairForm.value
-  const maxNum = orders.value.reduce((a, o) => Math.max(a, parseInt(String(o.code || '').replace(/\D/g, ''), 10) || 0), 0)
+  // El número se deriva del id único de la orden (no de un consecutivo local, que causaba
+  // #OT duplicados entre mecánicos). Conectado al backend, orden.id es el id global de orden_trabajo.
+  const nuevoId = Date.now()
   const order = {
-    id: Date.now(),
-    code: `#OT-${maxNum + 1}`,
+    id: nuevoId,
+    code: `#OT-${nuevoId}`,
     mechanicId: currentMechanic.value.id,
     moto: f.moto.trim(),
     placa: f.placa.trim().toUpperCase(),
@@ -973,6 +988,14 @@ const filteredHistory = computed(() => {
 .check-item:hover { background: rgba(230, 126, 34, 0.08); }
 .check-item.done span { color: #2ECC71; }
 .check-item input { accent-color: #E67E22; width: 16px; height: 16px; }
+.check-card { align-items: flex-start; border: 1px solid var(--border-color); padding: 10px 12px; margin-bottom: 8px; }
+.check-card:last-child { margin-bottom: 0; }
+.check-card.done { border-color: rgba(46, 204, 113, 0.5); background: rgba(46, 204, 113, 0.08); }
+.check-card input { margin-top: 2px; flex-shrink: 0; }
+.check-item-body { display: flex; flex-direction: column; gap: 2px; }
+.check-item-body strong { font-size: 13px; font-weight: 700; color: var(--text-primary); }
+.check-item-body small { font-size: 12px; color: var(--text-secondary); line-height: 1.3; }
+.check-card.done .check-item-body strong { color: #2ECC71; }
 .cart-empty { font-size: 12px; color: var(--text-secondary); margin: 0; }
 .part-line { display: flex; justify-content: space-between; align-items: center; font-size: 13px; padding: 6px 4px; border-top: 1px solid var(--border-color); gap: 8px; }
 .btn-mini { background: rgba(230, 126, 34, 0.15); color: #E67E22; border: 1px solid #E67E22; border-radius: 6px; padding: 4px 10px; font-size: 11px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 4px; }

@@ -183,7 +183,25 @@
             </div>
             <button type="button" class="btn-limpiar" @click="cerrarModalDetalle">Cerrar</button>
           </div>
-          <pre class="au-json-pre">{{ formatearJsonModal(registroSeleccionado) }}</pre>
+          <div class="au-detalle-tabla">
+            <table v-if="detalleModal.filas.length">
+              <thead>
+                <tr>
+                  <th>Campo</th>
+                  <th v-if="detalleModal.hayAnterior">Anterior</th>
+                  <th>{{ detalleModal.hayAnterior ? 'Nuevo' : 'Valor' }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(f, i) in detalleModal.filas" :key="i">
+                  <td class="au-dt-campo">{{ f.campo }}</td>
+                  <td v-if="detalleModal.hayAnterior" class="au-dt-ant">{{ f.anterior }}</td>
+                  <td class="au-dt-nuevo">{{ f.nuevo }}</td>
+                </tr>
+              </tbody>
+            </table>
+            <p v-else class="au-modal-sub">Sin cambios con datos legibles para este registro.</p>
+          </div>
         </div>
       </div>
     </div>
@@ -497,6 +515,66 @@ function formatearJsonModal(reg) {
 
   return str
 }
+
+function etiquetaCampo(k) {
+  return CAMPOS_MAP[k] || String(k).replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase())
+}
+
+function esFechaISO(v) {
+  return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v)
+}
+
+function formatearValorTabla(clave, valor) {
+  if (valor === null || valor === undefined || valor === '') return 'Sin dato'
+  if (typeof valor === 'boolean') return valor ? 'Sí' : 'No'
+  if (typeof valor === 'object') {
+    try { return JSON.stringify(valor) } catch { return '—' }
+  }
+  const k = String(clave).toLowerCase()
+  if (esFechaISO(valor)) {
+    const d = new Date(valor)
+    if (!Number.isNaN(d.getTime())) {
+      return new Intl.DateTimeFormat('es-CO', { dateStyle: 'short', timeStyle: 'short' }).format(d)
+    }
+  }
+  if (/(monto|costo|subtotal|precio|total|valor)/.test(k) && !Number.isNaN(Number(valor))) {
+    return `$ ${Number(valor).toLocaleString('es-CO')}`
+  }
+  return String(valor)
+}
+
+// Convierte el campo "detalle" en filas legibles (Campo | Anterior | Nuevo).
+function construirFilasDetalle(reg) {
+  const bloques = extraerBloquesTexto(reg?.detalle)
+  if (!bloques) return { filas: [], hayAnterior: false }
+
+  if (bloques.plano && bloques.plano.Resumen) {
+    return { filas: [{ campo: 'Resumen', anterior: '', nuevo: bloques.plano.Resumen }], hayAnterior: false }
+  }
+
+  const nuevo = bloques.nuevo && typeof bloques.nuevo === 'object'
+    ? bloques.nuevo
+    : (bloques.plano && typeof bloques.plano === 'object' ? bloques.plano : {})
+  const anterior = bloques.anterior && typeof bloques.anterior === 'object' ? bloques.anterior : {}
+  const hayAnterior = Object.keys(anterior).length > 0
+
+  const claves = Array.from(new Set([...Object.keys(anterior), ...Object.keys(nuevo)]))
+    .filter((k) => !CAMPOS_OCULTOS.has(k))
+
+  const filas = claves.map((k) => ({
+    campo: etiquetaCampo(k),
+    anterior: (k in anterior) ? formatearValorTabla(k, anterior[k]) : (hayAnterior ? 'Sin dato' : '—'),
+    nuevo: (k in nuevo) ? formatearValorTabla(k, nuevo[k]) : 'Sin dato'
+  }))
+
+  if (bloques.registroId) {
+    filas.unshift({ campo: 'ID de registro', anterior: hayAnterior ? '—' : '', nuevo: `#${bloques.registroId}` })
+  }
+
+  return { filas, hayAnterior }
+}
+
+const detalleModal = computed(() => construirFilasDetalle(registroSeleccionado.value))
 
 function abrirModalDetalle(reg) {
   registroSeleccionado.value = reg
@@ -974,6 +1052,8 @@ onUnmounted(() => {
 
 .detalle-resumen {
   margin: 0;
+  flex: 1;
+  min-width: 0;
   line-height: 1.45;
   font-size: 13px;
   font-weight: 600;
@@ -1039,19 +1119,36 @@ onUnmounted(() => {
   color: #cbd5e1;
 }
 
-.au-json-pre {
-  margin: 0;
-  padding: 14px;
-  border-radius: 12px;
-  background: var(--input-bg);
-  border: 1px solid var(--border-color);
-  color: #f8fafc;
-  font-size: 12px;
-  line-height: 1.5;
+.au-detalle-tabla {
   overflow: auto;
   max-height: 60vh;
-  white-space: pre-wrap;
-  word-break: break-word;
-  font-family: Consolas, Monaco, 'Courier New', monospace;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
 }
+.au-detalle-tabla table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.au-detalle-tabla thead th {
+  position: sticky;
+  top: 0;
+  background: var(--input-bg);
+  text-align: left;
+  padding: 10px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border-color);
+}
+.au-detalle-tabla td {
+  padding: 9px 12px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  color: #f1f5f9;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.au-dt-campo { font-weight: 700; color: #ffffff; width: 32%; }
+.au-dt-ant { color: #cbd5e1; }
+.au-dt-nuevo { color: #86efac; font-weight: 600; }
 </style>

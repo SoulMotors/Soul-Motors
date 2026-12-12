@@ -37,36 +37,45 @@
 }
 
 .light {
-  --bg-canvas: #F4F6F8;
+  /* Lienzo gris suave para que las tarjetas blancas resalten sin encandilar (CAM-12). */
+  --bg-canvas: #E9EEF3;
   --bg-card: #FFFFFF;
-  --bg-sidebar: #FFFFFF;
+  --bg-sidebar: #F1F5F9;
   --bg-input: #FFFFFF;
   --input-bg: var(--bg-input);
-  --bg-hover: #EDF2F7;
-  --bg-table-zebra: #F8FAFC;
+  --bg-hover: #E2E8F0;
+  --bg-table-zebra: #F4F7FA;
 
-  --text-primary: #1E293B;
-  --text-secondary: #64748B;
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
   --text-inverse: #FFFFFF;
 
-  --border-color: #E2E8F0;
+  /* Bordes más nítidos para separar tarjetas, inputs y divisores. */
+  --border-color: #CBD5E1;
 
   --accent-primary: #E67E22;
   --accent-primary-hover: #CF6D17;
   --accent-secondary: #2980B9;
 
-  --badge-diag-bg: #E8EAF6;
-  --badge-diag-text: #3949AB;
-  --badge-pend-bg: #FEF9E7;
-  --badge-pend-text: #B7950B;
-  --badge-proc-bg: #E1F5FE;
-  --badge-proc-text: #0277BD;
-  --badge-fin-bg: #E8F8F5;
-  --badge-fin-text: #1E8449;
-  --badge-ent-bg: #1E8449;
+  /* Badges con texto oscuro sobre pastel para cumplir contraste (WCAG AA). */
+  --badge-diag-bg: #E0E7FF;
+  --badge-diag-text: #3730A3;
+  --badge-pend-bg: #FEF3C7;
+  --badge-pend-text: #92400E;
+  --badge-proc-bg: #E0F2FE;
+  --badge-proc-text: #075985;
+  --badge-fin-bg: #DCFCE7;
+  --badge-fin-text: #166534;
+  --badge-ent-bg: #15803D;
   --badge-ent-text: #FFFFFF;
-  --badge-canc-bg: #FDEDEC;
-  --badge-canc-text: #C0392B;
+  --badge-canc-bg: #FEE2E2;
+  --badge-canc-text: #991B1B;
+}
+
+/* Sombra sutil en tarjetas de modo claro para despegarlas del lienzo. */
+.light .card,
+.light .sm-card {
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
 }
 
 /* Ajuste de contraste en Tema Oscuro para formularios, modales y controles */

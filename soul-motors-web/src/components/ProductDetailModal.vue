@@ -51,9 +51,7 @@ const rows = computed(() => {
   const list = [
     { label: 'Categoría', value: p.category },
     { label: 'Compatibilidad', value: p.compat },
-    ...(p.specs || []),
-    { label: 'Ubicación en bodega', value: p.ubicacion },
-    { label: 'Stock máximo', value: `${p.maxStock} unidades` }
+    ...(p.specs || [])
   ]
   if (props.showPrice) {
     list.push({ label: 'Valor en bodega', value: `$ ${formatCOP(p.price * p.stock)}` })

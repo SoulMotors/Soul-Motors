@@ -59,6 +59,30 @@ export async function listarMotosCliente(clienteId) {
   }
 }
 
+/**
+ * Enriquece una lista de clientes con sus motos reales (relación 1:N) consultando
+ * GET /clientes/{id}/motos por cada uno. Deja en cada cliente:
+ *   - motos: arreglo normalizado (puede quedar vacío)
+ *   - moto / placa: tomadas de la primera moto si el cliente no las traía del DTO
+ * No lanza: si una consulta falla, ese cliente queda con motos: [].
+ */
+export async function enriquecerClientesConMotos(clientes) {
+  if (!Array.isArray(clientes) || !clientes.length) return clientes || []
+  return Promise.all(
+    clientes.map(async (c) => {
+      const motos = await listarMotosCliente(c?.id)
+      if (!motos.length) return { ...c, motos: [] }
+      const principal = motos[0]
+      return {
+        ...c,
+        motos,
+        moto: c?.moto || principal.label,
+        placa: c?.placa || principal.placa
+      }
+    })
+  )
+}
+
 /** POST /clientes/{id}/motos — registra una moto para el cliente. */
 export async function agregarMotoCliente(clienteId, moto) {
   const payload = {

@@ -131,9 +131,14 @@
             <div class="big-avatar">{{ initials(c?.name || c?.nombre || '') }}</div>
             <div class="big-main">
               <h4>{{ c?.name || c?.nombre || 'Sin nombre' }}</h4>
-              <span class="big-sub">CC {{ c?.documento || '—' }} · {{ c?.phone || '—' }}</span>
+              <span class="big-sub">CC {{ c?.documento || '—' }} · {{ c?.phone || 'Sin teléfono' }}</span>
             </div>
-            <div class="big-end"><strong>{{ c?.moto || 'Sin moto' }}</strong><span class="big-sub">{{ c?.placa || '—' }}</span></div>
+            <div class="big-end">
+              <strong>{{ c?.moto || 'Sin moto' }}</strong>
+              <span v-if="c?.placa" class="big-sub">{{ c.placa }}</span>
+              <span v-if="c?.motos && c.motos.length > 1" class="big-sub">+{{ c.motos.length - 1 }} más</span>
+            </div>
+            <button type="button" class="card-moto-btn" @click.stop="selectedClient = c"><Plus :size="14" /><span>Motos</span></button>
           </div>
         </div>
         <div v-else class="big-grid">
@@ -141,8 +146,9 @@
             <div class="big-avatar lg">{{ initials(c?.name || c?.nombre || '') }}</div>
             <h4>{{ c?.name || c?.nombre || 'Sin nombre' }}</h4>
             <span class="big-sub">CC {{ c?.documento || '—' }}</span>
-            <span class="big-sub">{{ c?.phone || '—' }}</span>
-            <span class="big-chip">{{ c?.moto || 'Sin moto' }} · {{ c?.placa || '—' }}</span>
+            <span class="big-sub">{{ c?.phone || 'Sin teléfono' }}</span>
+            <span class="big-chip">{{ c?.moto || 'Sin moto' }}<template v-if="c?.placa"> · {{ c.placa }}</template><template v-if="c?.motos && c.motos.length > 1"> · +{{ c.motos.length - 1 }} más</template></span>
+            <button type="button" class="card-moto-btn" @click.stop="selectedClient = c"><Plus :size="14" /><span>Editar / Motos</span></button>
           </div>
         </div>
       </template>
@@ -439,7 +445,7 @@ import {
   crearCita,
   guardarCitasLocales
 } from '../services/citasService'
-import { listarMotosCliente, agregarMotoCliente, placaValida } from '../services/clienteService'
+import { listarMotosCliente, agregarMotoCliente, placaValida, enriquecerClientesConMotos } from '../services/clienteService'
 
 defineProps({ isDarkMode: Boolean })
 defineEmits(['change-view', 'toggle-theme'])
@@ -507,7 +513,13 @@ const cargarDatosMostrador = async () => {
       listarCitas()
     ])
     if (piezasRes.status === 'fulfilled') products.value = piezasRes.value
-    if (clientesRes.status === 'fulfilled') clients.value = clientesRes.value
+    if (clientesRes.status === 'fulfilled') {
+      clients.value = clientesRes.value
+      // Enriquecer con las motos reales (1:N) para no mostrar "Sin moto" si sí tienen.
+      enriquecerClientesConMotos(clients.value)
+        .then((conMotos) => { clients.value = conMotos })
+        .catch(() => {})
+    }
     if (ventasRes.status === 'fulfilled') sales.value = ventasRes.value
     if (citasRes.status === 'fulfilled') citas.value = citasRes.value
   } finally {
@@ -1450,6 +1462,9 @@ const saveCita = async () => {
 .form-hint { font-size: 12px; color: var(--text-secondary); margin: 2px 0 0; }
 .moto-add { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 8px; align-items: center; margin-top: 8px; }
 .moto-add .btn-save { margin: 0; white-space: nowrap; }
+.card-moto-btn { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border-color); background: transparent; color: var(--text-secondary); font-size: 12px; font-weight: 600; cursor: pointer; }
+.card-moto-btn:hover { color: var(--text-primary); background: var(--input-bg); border-color: var(--accent-primary); }
+.big-row .card-moto-btn { margin-top: 0; }
 
 .modal-card {
   background: var(--bg-card);

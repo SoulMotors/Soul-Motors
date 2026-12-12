@@ -144,6 +144,7 @@
                   type="button"
                   class="action-btn"
                   :class="{ active: ordenSeleccionada?.id === orden.id }"
+                  :disabled="esEstadoTerminal(orden.estado)"
                   @click="seleccionarOrdenLiquidacion(orden)"
                   title="Mano de Obra, Cobertura de Garantía y Total"
                 >
@@ -178,7 +179,7 @@
       </div>
     </section>
 
-    <section v-if="ordenLiquidacionActiva && !esMecanico" class="card liquidation-card">
+    <section v-if="ordenLiquidacionActiva && !esMecanico" ref="liquidacionRef" class="card liquidation-card">
       <div class="liq-header">
         <div>
           <span class="section-tag">Liquidación de Orden</span>
@@ -336,7 +337,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   DollarSign,
@@ -398,6 +399,7 @@ const dropdownAbierto = ref(null)
 const ordenGarantia = ref(null)
 const ordenPiezas = ref(null)
 const ordenSeleccionadaId = ref(null)
+const liquidacionRef = ref(null)
 const borradorManoObra = ref(0)
 const guardandoManoObra = ref(false)
 const mensajeFeedback = ref('')
@@ -550,6 +552,10 @@ const seleccionarOrdenLiquidacion = (orden) => {
   borradorManoObra.value = Number(orden.costoManoObra) || 0
   mensajeFeedback.value = ''
   pagoExitosoMsg.value = ''
+  // Trae el apartado de Liquidación a la vista (deja de quedar "escondido" abajo).
+  nextTick(() => {
+    liquidacionRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  })
 }
 
 const guardarManoObra = async () => {

@@ -16,7 +16,7 @@
     </div>
 
     <section class="card analytics-dashboard-section">
-      <div class="analytics-header">
+      <div class="analytics-header gerencial-header">
         <div class="analytics-left">
           <div class="hide-on-print">
             <MetricsMenu :items="menuItems">
@@ -964,6 +964,8 @@ onUnmounted(() => {
 
 .analytics-dashboard-section { display: flex; flex-direction: column; gap: 20px; }
 .analytics-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+.gerencial-header { flex-direction: column; align-items: stretch; }
+.gerencial-header .header-right { width: 100%; justify-content: flex-start; flex-wrap: wrap; min-height: 38px; }
 .analytics-left { display: flex; align-items: center; gap: 14px; }
 .analytics-title-group h3 { font-size: 17px; font-weight: 700; margin: 0 0 4px 0; }
 .analytics-title-group p { font-size: 12px; color: var(--text-secondary); margin: 0; }

@@ -95,7 +95,7 @@
             <tr>
               <th>Pedido</th>
               <th>Proveedor</th>
-              <th>Repuestos / Detalle</th>
+              <th class="col-detalle-prov">Repuestos / Detalle</th>
               <th>Entrega est.</th>
               <th>Costo total</th>
               <th>Estado</th>
@@ -114,10 +114,10 @@
                 <div class="prov-nombre">{{ pedido.proveedorNombre }}</div>
                 <small v-if="pedido.proveedorNit" class="sub-dato">NIT: {{ pedido.proveedorNit }}</small>
                 <small v-if="pedido.motivoIncumplimiento" class="motivo-texto">
-                  Motivo: {{ pedido.motivoIncumplimiento }}
+                  Motivo: {{ limpiarMotivo(pedido.motivoIncumplimiento) }}
                 </small>
               </td>
-              <td>
+              <td class="col-detalle-prov">
                 <ul v-if="pedido.detalles && pedido.detalles.length" class="lista-detalles">
                   <li v-for="(det, i) in pedido.detalles" :key="i">
                     {{ formatearDetalleRepuesto(det) }} × {{ det.cantidad ?? 1 }}
@@ -145,7 +145,7 @@
                   </button>
 
                   <button
-                    v-if="pedido.estado === 'ENVIADO' || pedido.estado === 'INCUMPLIDO' || pedido.estado === 'REASIGNADO'"
+                    v-if="pedido.estado === 'ENVIADO' || pedido.estado === 'INCUMPLIDO'"
                     type="button"
                     class="btn-accion verde"
                     :disabled="procesandoId === pedido.id"
@@ -344,6 +344,13 @@ function formatearDetalleRepuesto(det) {
     return `Ítem #${idItem}`
   }
   return 'Repuesto registrado'
+}
+
+// Evita el doble prefijo "Motivo: Reasignación por: ..." quitando el prefijo redundante.
+function limpiarMotivo(texto) {
+  return String(texto || '')
+    .replace(/^\s*reasignaci[oó]n\s+por\s*:?\s*/i, '')
+    .trim()
 }
 
 const pedidosFiltrados = computed(() => {
@@ -779,9 +786,13 @@ onMounted(() => {
 .motivo-texto {
   display: block;
   font-size: 12px;
-  color: #E74C3C;
+  color: #B45309;
   margin-top: 4px;
   line-height: 1.35;
+}
+
+.col-detalle-prov {
+  min-width: 260px;
 }
 
 .lista-detalles {

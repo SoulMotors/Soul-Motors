@@ -25,7 +25,8 @@
         <div class="cp-avatar">{{ initials(c.name) }}</div>
         <h4>{{ c.name }}</h4>
         <span class="cp-sub">CC {{ c.documento || '—' }}</span>
-        <span class="cp-sub">{{ c.phone || '—' }}</span>
+        <span class="cp-sub">{{ c.phone || 'Sin teléfono' }}</span>
+        <span class="cp-chip">{{ motoResumen(c) }}</span>
       </button>
     </div>
 
@@ -106,7 +107,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { Search, UserPlus, X } from 'lucide-vue-next'
 import { listarClientes, crearClienteVenta } from '../services/ventasService'
-import { listarMotosCliente, agregarMotoCliente, placaValida } from '../services/clienteService'
+import { listarMotosCliente, agregarMotoCliente, placaValida, enriquecerClientesConMotos } from '../services/clienteService'
 
 const clientes = ref([])
 const cargando = ref(false)
@@ -114,6 +115,13 @@ const error = ref('')
 const search = ref('')
 
 const initials = (n) => (n || '').split(' ').filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') || '?'
+
+const motoResumen = (c) => {
+  const motos = Array.isArray(c?.motos) ? c.motos : []
+  if (!motos.length) return 'Sin moto'
+  const base = motos[0].label || motos[0].placa || 'Moto'
+  return motos.length > 1 ? `${base} · +${motos.length - 1} más` : base
+}
 
 const filtrados = computed(() => {
   const q = search.value.trim().toLowerCase()
@@ -129,6 +137,7 @@ const cargarClientes = async () => {
   error.value = ''
   try {
     clientes.value = await listarClientes()
+    clientes.value = await enriquecerClientesConMotos(clientes.value)
   } catch (err) {
     error.value = err?.message || 'No se pudieron cargar los clientes.'
   } finally {
@@ -251,6 +260,7 @@ const agregarMoto = async () => {
 .cp-card:hover { border-color: var(--accent-primary); transform: translateY(-2px); }
 .cp-card h4 { margin: 6px 0 0; font-size: 15px; color: var(--text-primary); overflow-wrap: anywhere; }
 .cp-sub { font-size: 12px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.cp-chip { margin-top: 6px; font-size: 12px; font-weight: 600; color: var(--text-primary); background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 999px; padding: 3px 10px; overflow-wrap: anywhere; }
 .cp-avatar { width: 48px; height: 48px; border-radius: 50%; background: var(--accent-primary); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; }
 
 .cp-empty { color: var(--text-secondary); font-size: 14px; padding: 8px 0; }

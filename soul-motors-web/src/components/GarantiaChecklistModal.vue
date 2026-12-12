@@ -324,7 +324,7 @@ const guardar = () => {
 .modal-tag { font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: #E67E22; font-weight: 700; }
 .modal-head h3 { margin: 4px 0 0; font-size: 17px; }
 .close-btn { background: transparent; border: none; color: var(--text-secondary); cursor: pointer; padding: 4px; }
-.modal-body { padding: 20px 24px; display: flex; flex-direction: column; gap: 20px; overflow-y: auto; }
+.modal-body { padding: 20px 24px; display: flex; flex-direction: column; gap: 20px; overflow-y: auto; flex: 1; min-height: 0; }
 .alert-error { background: rgba(231, 76, 60, 0.14); border: 1px solid rgba(231, 76, 60, 0.45); color: #E74C3C; padding: 10px 14px; border-radius: 10px; font-size: 12px; font-weight: 600; }
 .section-block h4 { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
 .hint { margin: 0 0 12px; font-size: 12px; color: var(--text-secondary); }
@@ -342,7 +342,7 @@ const guardar = () => {
 .input-unit span { font-size: 12px; color: var(--text-secondary); font-weight: 600; }
 .text-input { width: 100%; box-sizing: border-box; background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 10px; padding: 9px 12px; color: var(--text-primary); font-size: 13px; outline: none; }
 textarea { width: 100%; box-sizing: border-box; background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 10px; padding: 10px 12px; color: var(--text-primary); font-size: 13px; outline: none; resize: none; }
-.modal-foot { display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; border-top: 1px solid var(--border-color); gap: 12px; }
+.modal-foot { display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; border-top: 1px solid var(--border-color); gap: 12px; flex-shrink: 0; }
 .status-note { font-size: 12px; font-weight: 600; }
 .status-note.ok { color: #2ECC71; }
 .status-note.warn { color: #E67E22; }
