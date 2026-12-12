@@ -2,7 +2,7 @@
   <div class="mt-page">
     <header class="mt-header">
       <div>
-        <p class="mt-eyebrow">S3-T10 · HU-11 y HU-12</p>
+        <button type="button" class="mt-volver" @click="volverAlPanel">← Volver al panel</button>
         <h1>Bandeja Personal · Mis Tareas</h1>
         <p class="mt-subtitle">
           Seguimiento de tareas asignadas, avance de estado y reasignación por inasistencia.
@@ -10,9 +10,6 @@
       </div>
 
       <div class="mt-controls">
-        <span class="mt-badge" :class="{ online: conectadoApi }">
-          {{ conectadoApi ? 'API Tareas conectada' : 'Respaldo local' }}
-        </span>
 
         <button
           v-if="esAdmin"
@@ -264,6 +261,7 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import { obtenerRolActual } from '../utils/authRol';
 import {
   avanzarTareaEstado,
@@ -308,6 +306,8 @@ const formTarea = ref({
 
 const rolActual = computed(() => String(obtenerRolActual() || '').toUpperCase());
 const esAdmin = computed(() => rolActual.value === 'ADMINISTRADOR');
+const router = useRouter();
+const volverAlPanel = () => router.push(esAdmin.value ? '/admin' : '/mecanico');
 
 const cargasOrdenadas = computed(() =>
   (cargasMecanicos.value || []).slice().sort((a, b) => Number(a.cargaTotal) - Number(b.cargaTotal))
@@ -482,7 +482,7 @@ onMounted(() => {
   max-width: 1280px;
   margin: 0 auto;
   padding: 28px 24px 48px;
-  color: #f8fafc;
+  color: var(--text-primary);
 }
 
 .mt-header {
@@ -493,13 +493,20 @@ onMounted(() => {
   margin-bottom: 20px;
 }
 
-.mt-eyebrow {
-  margin: 0 0 6px;
-  font-size: 12px;
-  font-weight: 700;
-  color: #fb923c;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+.mt-volver {
+  margin: 0 0 10px;
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  background: transparent;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.mt-volver:hover {
+  border-color: #E67E22;
+  color: #E67E22;
 }
 
 .mt-header h1 {
@@ -510,7 +517,7 @@ onMounted(() => {
 
 .mt-subtitle {
   margin: 0;
-  color: #cbd5e1;
+  color: var(--text-secondary);
   font-size: 14px;
 }
 
