@@ -442,8 +442,7 @@ import {
 } from '../services/ventasService'
 import {
   listarCitas,
-  crearCita,
-  guardarCitasLocales
+  crearCita
 } from '../services/citasService'
 import { listarMotosCliente, agregarMotoCliente, placaValida, enriquecerClientesConMotos } from '../services/clienteService'
 
@@ -528,14 +527,6 @@ const cargarDatosMostrador = async () => {
 }
 
 onMounted(cargarDatosMostrador)
-
-watch(
-  citas,
-  (val) => {
-    guardarCitasLocales(val)
-  },
-  { deep: true }
-)
 
 const selectedProduct = ref(null)
 const filteredCatalog = computed(() => {

@@ -1,7 +1,5 @@
 import api from './api'
 
-const CITAS_STORAGE_KEY = 'soul_motors_vendedor_citas_v1'
-
 const hoyISO = () => {
   const ahora = new Date()
   const y = ahora.getFullYear()
@@ -9,11 +7,6 @@ const hoyISO = () => {
   const d = String(ahora.getDate()).padStart(2, '0')
   return `${y}-${m}-${d}`
 }
-
-const citasPorDefecto = () => [
-  { id: 1, date: hoyISO(), time24: '09:00', cliente: 'Alejandro Morales', moto: 'Pulsar NS 200', placa: 'XYZ-123' },
-  { id: 2, date: hoyISO(), time24: '11:30', cliente: 'Diana Marcela', moto: 'Yamaha FZ 25', placa: 'ABC-789' }
-]
 
 const normalizarHora = (valor) => {
   const txt = String(valor || '09:00').trim()
@@ -66,24 +59,6 @@ export function normalizarCita(raw, index = 0) {
   }
 }
 
-export function leerCitasLocales() {
-  try {
-    const raw = localStorage.getItem(CITAS_STORAGE_KEY)
-    if (!raw) return citasPorDefecto()
-    const parsed = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return citasPorDefecto()
-    return parsed.map((c, i) => normalizarCita(c, i))
-  } catch {
-    return citasPorDefecto()
-  }
-}
-
-export function guardarCitasLocales(lista) {
-  try {
-    localStorage.setItem(CITAS_STORAGE_KEY, JSON.stringify(Array.isArray(lista) ? lista : []))
-  } catch {}
-}
-
 function extraerListaCitas(data) {
   const base = data?.data && typeof data.data === 'object' ? data.data : data
   if (Array.isArray(base)) return base
@@ -94,23 +69,17 @@ function extraerListaCitas(data) {
   return null
 }
 
+// Sin respaldo en localStorage ni citas de demostración: las citas se leen del
+// backend. Si la API falla, el error se propaga para que la vista lo muestre.
 export async function listarCitas() {
-  const locales = leerCitasLocales()
-  try {
-    const { data } = await api.get('/citas')
-    const listaApi = extraerListaCitas(data)
-    if (Array.isArray(listaApi) && listaApi.length > 0) {
-      const normalizadas = listaApi.map((item, idx) => normalizarCita(item, idx))
-      guardarCitasLocales(normalizadas)
-      return normalizadas
-    }
-    if (Array.isArray(listaApi)) {
-      return locales
-    }
-  } catch {}
-  return locales
+  const { data } = await api.get('/citas')
+  const listaApi = extraerListaCitas(data)
+  if (!Array.isArray(listaApi)) return []
+  return listaApi.map((item, idx) => normalizarCita(item, idx))
 }
 
+// Crea la cita contra el backend. No se simula éxito: si la API falla, el error
+// se propaga y la vista lo informa (nada se guarda localmente como "creado").
 export async function crearCita(payload) {
   const citaBase = normalizarCita({
     id: Date.now(),
@@ -121,26 +90,23 @@ export async function crearCita(payload) {
     placa: payload?.placa || '—'
   })
 
-  try {
-    const { data } = await api.post('/citas', {
-      clienteId: payload?.clientId ? Number(payload.clientId) || payload.clientId : null,
-      cliente: citaBase.cliente,
-      fecha: citaBase.date,
-      hora: citaBase.time24,
-      moto: citaBase.moto,
-      placa: citaBase.placa
-    })
-    const rawResp = data?.data && typeof data.data === 'object' ? data.data : data
-    const creada = normalizarCita(rawResp && typeof rawResp === 'object' ? rawResp : citaBase)
-    return {
-      ...creada,
-      date: creada.date || citaBase.date,
-      time24: creada.time24 || citaBase.time24,
-      cliente: creada.cliente || citaBase.cliente,
-      moto: creada.moto || citaBase.moto,
-      placa: creada.placa || citaBase.placa
-    }
-  } catch {
-    return citaBase
+  const { data } = await api.post('/citas', {
+    clienteId: payload?.clientId ? Number(payload.clientId) || payload.clientId : null,
+    cliente: citaBase.cliente,
+    fecha: citaBase.date,
+    hora: citaBase.time24,
+    moto: citaBase.moto,
+    placa: citaBase.placa
+  })
+
+  const rawResp = data?.data && typeof data.data === 'object' ? data.data : data
+  const creada = normalizarCita(rawResp && typeof rawResp === 'object' ? rawResp : citaBase)
+  return {
+    ...creada,
+    date: creada.date || citaBase.date,
+    time24: creada.time24 || citaBase.time24,
+    cliente: creada.cliente || citaBase.cliente,
+    moto: creada.moto || citaBase.moto,
+    placa: creada.placa || citaBase.placa
   }
 }
