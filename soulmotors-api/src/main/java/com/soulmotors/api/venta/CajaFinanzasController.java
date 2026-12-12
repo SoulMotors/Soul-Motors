@@ -8,7 +8,6 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
-import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -64,12 +63,11 @@ public class CajaFinanzasController {
 
     @PostMapping("/ordenes/{ordenId}/pagos")
     @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'VENDEDOR')")
-    public ResponseEntity<MovimientoCajaDto> pagarOrden(
+    public ResponseEntity<Map<String, Object>> pagarOrden(
             @PathVariable Long ordenId,
-            @RequestBody(required = false) Map<String, BigDecimal> body,
+            @Valid @RequestBody(required = false) PagarOrdenRequest body,
             Authentication authentication) {
-        BigDecimal monto = body != null ? body.get("monto") : null;
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(service.cobrarOrdenTrabajo(ordenId, monto, authentication.getName()));
+                .body(service.cobrarOrdenTrabajo(ordenId, body, authentication.getName()));
     }
 }

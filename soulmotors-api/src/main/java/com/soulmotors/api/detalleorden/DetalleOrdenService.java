@@ -90,6 +90,14 @@ public class DetalleOrdenService {
         Usuario admin = usuarioRepository.findByUsername(usernameAdmin)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Usuario no encontrado"));
 
+                Boolean yaPagadaAprobar = (Boolean) entityManager.createNativeQuery(
+                        "SELECT EXISTS(SELECT 1 FROM pago WHERE orden_id = :id)")
+                        .setParameter("id", ordenId)
+                        .getSingleResult();
+                if (Boolean.TRUE.equals(yaPagadaAprobar)) {
+                    throw new ConflictoException(
+                            "No se pueden aprobar repuestos en una orden que ya tiene un pago registrado.");
+                }
         DetalleOrden detalle = detalleRepository.findByIdAndOrdenId(detalleId, ordenId)
                 .orElseThrow(() -> new NoEncontradoException("Detalle de orden no encontrado"));
 
@@ -117,6 +125,14 @@ public class DetalleOrdenService {
 
     @Transactional
     public DetalleOrdenDto rechazarPieza(Long ordenId, Long detalleId) {
+                Boolean yaPagadaAprobar = (Boolean) entityManager.createNativeQuery(
+                        "SELECT EXISTS(SELECT 1 FROM pago WHERE orden_id = :id)")
+                        .setParameter("id", ordenId)
+                        .getSingleResult();
+                if (Boolean.TRUE.equals(yaPagadaAprobar)) {
+                    throw new ConflictoException(
+                            "No se pueden aprobar repuestos en una orden que ya tiene un pago registrado.");
+                }
         DetalleOrden detalle = detalleRepository.findByIdAndOrdenId(detalleId, ordenId)
                 .orElseThrow(() -> new NoEncontradoException("Detalle de orden no encontrado"));
 
@@ -136,6 +152,14 @@ public class DetalleOrdenService {
                     "No se puede modificar la mano de obra de una orden " + orden.getEstado());
         }
 
+                Boolean yaPagada = (Boolean) entityManager.createNativeQuery(
+                        "SELECT EXISTS(SELECT 1 FROM pago WHERE orden_id = :id)")
+                        .setParameter("id", ordenId)
+                        .getSingleResult();
+                if (Boolean.TRUE.equals(yaPagada)) {
+                    throw new ConflictoException(
+                            "No se puede modificar la mano de obra de una orden que ya tiene un pago registrado.");
+                }
         orden.setCostoManoObra(request.costoManoObra());
         ordenRepository.save(orden);
 
