@@ -10,7 +10,8 @@ public record UsuarioDto(
         String username,
         Rol rol,
         String cargo,
-        String especialidad) {
+        String especialidad,
+        Integer horasLaboralesSem) {
 
     public static UsuarioDto de(Usuario u) {
         return new UsuarioDto(
@@ -20,6 +21,7 @@ public record UsuarioDto(
                 u.getUsername(),
                 u.getRol(),
                 u.getCargo(),
-                u.getEspecialidad());
+                u.getEspecialidad(),
+                u.getHorasLaboralesSem() != null ? u.getHorasLaboralesSem() : 48);
     }
 }
