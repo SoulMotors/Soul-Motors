@@ -55,7 +55,9 @@ public class DetalleOrdenService {
 
     @Transactional
     public DetalleOrdenDto solicitarPieza(Long ordenId, SolicitarPiezaRequest request) {
-        OrdenTrabajo orden = buscarOrden(ordenId);
+        OrdenTrabajo orden = ordenRepository.findByIdForUpdate(ordenId)
+                .or(() -> ordenRepository.findById(ordenId))
+                .orElseThrow(() -> new NoEncontradoException("Orden de trabajo no encontrada"));
         validarTitularidadMecanico(orden);
 
         if (orden.getEstado() == EstadoOrden.FINALIZADA
