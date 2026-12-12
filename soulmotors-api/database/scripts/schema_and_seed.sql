@@ -1366,8 +1366,10 @@ ALTER TABLE usuario
     ADD COLUMN IF NOT EXISTS cargo VARCHAR(80) NULL,
     ADD COLUMN IF NOT EXISTS especialidad VARCHAR(80) NULL;
 
-CREATE UNIQUE INDEX IF NOT EXISTS uq_usuario_correo
-    ON usuario(correo) WHERE correo IS NOT NULL;
+DROP INDEX IF EXISTS uq_usuario_correo;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_usuario_correo_ci
+    ON usuario (LOWER(correo))
+    WHERE correo IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_usuario_cedula
     ON usuario(cedula) WHERE cedula IS NOT NULL;
 
