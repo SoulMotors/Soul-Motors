@@ -284,6 +284,31 @@ export const ordenesService = {
     }
   },
 
+  // --- Flujo del MECÁNICO (BUG-12): sin /costos, que no permite rol MECANICO ---
+  async obtenerMisOrdenesTecnico() {
+    const { data } = await api.get('/ordenes/mis-ordenes')
+    const base = data?.data && typeof data.data === 'object' ? data.data : data
+    return extraerLista(base)
+  },
+
+  async obtenerDetallesTecnico(ordenId) {
+    const { data } = await api.get(`/ordenes/${ordenId}/detalles`)
+    return extraerLista(data).map(mapearDetalleDto)
+  },
+
+  async solicitarPiezaTecnico(ordenId, { piezaId, cantidad, cubiertoPorGarantia = false }) {
+    try {
+      await api.post(`/ordenes/${ordenId}/detalles`, {
+        piezaId: Number(piezaId),
+        cantidad: Number(cantidad),
+        cubiertoPorGarantia: Boolean(cubiertoPorGarantia)
+      })
+      return await this.obtenerDetallesTecnico(ordenId)
+    } catch (err) {
+      throw new Error(extraerMensajeErrorApi(err, 'No se pudo enviar la solicitud de pieza.'))
+    }
+  },
+
   async crearOrden(payload) {
     const estadoNormalizado = normalizarEstadoOrden(payload.estado)
     const estadoFinal = ESTADOS_ORDEN_VALIDOS.includes(estadoNormalizado) ? estadoNormalizado : 'PENDIENTE'

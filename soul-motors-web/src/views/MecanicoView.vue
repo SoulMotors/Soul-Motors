@@ -422,7 +422,7 @@
             La cantidad supera el stock disponible ({{ selectedPartObj.stock }} u.).
           </p>
           <p v-if="requestError" class="form-error">{{ requestError }}</p>
-          <button class="btn-save" :disabled="exceedsStock" @click="sendRequest">Enviar solicitud</button>
+          <button class="btn-save" :disabled="exceedsStock || enviandoSolicitud" @click="sendRequest">{{ enviandoSolicitud ? 'Enviando…' : 'Enviar solicitud' }}</button>
         </div>
       </div>
     </div>
@@ -443,6 +443,7 @@ import ProductCollection from '../components/ProductCollection.vue'
 import ProductDetailModal from '../components/ProductDetailModal.vue'
 import BigModal from '../components/BigModal.vue'
 import { listarPiezasTaller } from '../services/inventarioService'
+import { ordenesService } from '../services/ordenesService'
 
 const props = defineProps({ isDarkMode: Boolean, userEmail: { type: String, default: '' } })
 defineEmits(['change-view', 'toggle-theme'])
@@ -854,6 +855,65 @@ watch(() => requestForm.value.partCode, () => {
     requestForm.value.qty = 1
   }
 })
+// --- BUG-12: conectar las órdenes del mecánico al backend real ---
+const tieneSesion = () => Boolean(localStorage.getItem('sm_token'))
+const cargandoOrdenes = ref(false)
+const enviandoSolicitud = ref(false)
+
+const capitalizarEstadoPieza = (e) => {
+  const s = String(e || '').toUpperCase()
+  return s ? s.charAt(0) + s.slice(1).toLowerCase() : 'Solicitada'
+}
+const mapearSolicitudesAPiezas = (sols) =>
+  (sols || []).map(s => ({
+    id: s.id,
+    code: s.sku,
+    name: s.repuesto,
+    qty: Number(s.cantidad) || 1,
+    estado: capitalizarEstadoPieza(s.estado),
+    urgencia: 'Media'
+  }))
+
+const mapearOrdenTecnico = (dto) => ({
+  id: dto.id,
+  code: dto.codigo || `#OT-${dto.id}`,
+  mechanicId: currentMechanic.value.id,
+  moto: dto.vehiculoDescripcion || 'Motocicleta',
+  placa: dto.placa || '—',
+  cliente: dto.clienteNombre || dto.cliente || 'Cliente de taller',
+  servicio: dto.descripcionIngreso || 'Servicio de taller',
+  prioridad: dto.prioridad || 'Media',
+  km: Number(dto.kilometrajeIngreso) || 0,
+  estado: normalizarEstadoInterno(dto.estado),
+  realSec: Math.max(0, Number(dto.tiempoTrabajadoMin) || 0) * 60,
+  startedAt: null,
+  checklist: emptyChecklist(),
+  notas: '',
+  fecha: String(dto.creadoAt || '').slice(0, 10) || 'Hoy',
+  piezas: []
+})
+
+const cargarOrdenes = async () => {
+  if (!tieneSesion()) return // sin sesión API: conserva las órdenes de ejemplo
+  cargandoOrdenes.value = true
+  try {
+    const mias = await ordenesService.obtenerMisOrdenesTecnico()
+    if (Array.isArray(mias) && mias.length) {
+      const mapeadas = mias.map(mapearOrdenTecnico)
+      await Promise.all(mapeadas.map(async (o) => {
+        try { o.piezas = mapearSolicitudesAPiezas(await ordenesService.obtenerDetallesTecnico(o.id)) }
+        catch { /* si falla el detalle, la orden queda sin piezas */ }
+      }))
+      orders.value = mapeadas
+    }
+  } catch {
+    /* sin datos reales: se conservan los mocks */
+  } finally {
+    cargandoOrdenes.value = false
+  }
+}
+onMounted(cargarOrdenes)
+
 const openRequestModal = (orderId = null, partCode = null) => {
   requestForm.value = {
     orderId: orderId || (requestableOrders.value.length === 1 ? requestableOrders.value[0].id : ''),
@@ -865,7 +925,7 @@ const openRequestModal = (orderId = null, partCode = null) => {
   showRequestModal.value = true
 }
 const requestFromDetail = (code) => { selectedProduct.value = null; openRequestModal(null, code) }
-const sendRequest = () => {
+const sendRequest = async () => {
   requestError.value = ''
   const f = requestForm.value
   const order = myOrders.value.find(o => o.id === f.orderId)
@@ -875,6 +935,25 @@ const sendRequest = () => {
   if (!part) { requestError.value = 'Selecciona un repuesto.'; return }
   if (!Number.isInteger(qty) || qty < 1) { requestError.value = 'La cantidad debe ser un entero mayor o igual a 1.'; return }
   if (qty > part.stock) { requestError.value = `Solo hay ${part.stock} u. disponibles de "${part.name}".`; return }
+
+  // Orden real (id numérico del backend) + sesión → persiste vía POST /ordenes/{id}/detalles
+  const ordenReal = tieneSesion() && /^\d+$/.test(String(order.id))
+  if (ordenReal) {
+    enviandoSolicitud.value = true
+    try {
+      const detalles = await ordenesService.solicitarPiezaTecnico(order.id, { piezaId: part.id, cantidad: qty })
+      order.piezas = mapearSolicitudesAPiezas(detalles)
+      showRequestModal.value = false
+      showToast('Solicitud enviada al Administrador.')
+    } catch (err) {
+      requestError.value = err?.message || 'No se pudo enviar la solicitud al servidor.'
+    } finally {
+      enviandoSolicitud.value = false
+    }
+    return
+  }
+
+  // Sin sesión API: registro local (demo)
   order.piezas.push({ id: Date.now(), code: part.code, name: part.name, qty, estado: 'Solicitada', urgencia: f.urgencia })
   showRequestModal.value = false
   showToast('Solicitud enviada al Administrador.')
