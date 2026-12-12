@@ -50,6 +50,7 @@
                 <div class="mm-stat"><span>Tiempo total trabajado</span><strong class="mm-orange">{{ formatDuration(totalWorkedSec) }}</strong></div>
                 <div class="mm-stat"><span>Promedio por trabajo terminado</span><strong>{{ formatDuration(avgFinishedSec) }}</strong></div>
                 <div class="mm-stat"><span>Jornada laboral</span><strong>{{ JORNADA_DIAS }} días · {{ jornadaHorasSem }} h/sem</strong></div>
+                <div class="mm-stat"><span>Trabajado esta semana</span><strong>{{ formatDuration(totalSemanaSec) }}</strong></div>
                 <div class="mm-stat"><span>Avance semanal</span><strong>{{ avanceSemanalPct }}%</strong></div>
               </div>
               <h4 class="mm-section-title">Tiempo real por orden</h4>
@@ -694,7 +695,35 @@ const panelOrders = computed(() =>
 // Suma los minutos ya truncados por orden para que el total coincida exactamente
 // con la suma mostrada en "Tiempo real por orden" (sin desfase de redondeo).
 const totalWorkedSec = computed(() => myOrders.value.reduce((a, o) => a + Math.floor(elapsedSec(o) / 60) * 60, 0))
-const avanceSemanalPct = computed(() => Math.min(100, Math.round((totalWorkedSec.value / 3600 / jornadaHorasSem.value) * 100)))
+
+// Inicio (lunes 00:00) de la semana en curso.
+const inicioSemanaActual = () => {
+  const d = new Date()
+  const dia = (d.getDay() + 6) % 7 // 0 = lunes
+  d.setHours(0, 0, 0, 0)
+  d.setDate(d.getDate() - dia)
+  return d.getTime()
+}
+// Fecha de actividad de la orden para ubicarla en una semana.
+const fechaActividadOrden = (o) => {
+  if (o?.startedAt) return Date.now() // cronómetro activo ahora
+  const cruda = o?.actualizadoAtRaw || o?.fecha
+  if (!cruda) return null
+  if (typeof cruda === 'string' && /^hoy$/i.test(cruda.trim())) return Date.now()
+  const t = new Date(cruda).getTime()
+  return Number.isFinite(t) ? t : null
+}
+const trabajadoEstaSemana = (o) => {
+  const t = fechaActividadOrden(o)
+  return t != null && t >= inicioSemanaActual()
+}
+// Avance semanal = tiempo de las órdenes con actividad en la semana en curso (no el acumulado total).
+// Sin marcas de tiempo por sesión en el backend, se atribuye el tiempo de cada orden activa
+// esta semana; es una aproximación que ya no infla el avance con órdenes de semanas pasadas.
+const totalSemanaSec = computed(() =>
+  myOrders.value.reduce((a, o) => a + (trabajadoEstaSemana(o) ? Math.floor(elapsedSec(o) / 60) * 60 : 0), 0)
+)
+const avanceSemanalPct = computed(() => Math.min(100, Math.round((totalSemanaSec.value / 3600 / jornadaHorasSem.value) * 100)))
 const finishedOrders = computed(() => myOrders.value.filter(isClosed))
 const avgFinishedSec = computed(() => (finishedOrders.value.length ? finishedOrders.value.reduce((a, o) => a + o.realSec, 0) / finishedOrders.value.length : 0))
 const timeRanking = computed(() => [...myOrders.value].sort((a, b) => elapsedSec(b) - elapsedSec(a)))
@@ -909,6 +938,7 @@ const mapearOrdenTecnico = (dto) => ({
   checklist: emptyChecklist(),
   notas: '',
   fecha: String(dto.creadoAt || '').slice(0, 10) || 'Hoy',
+  actualizadoAtRaw: dto.actualizadoAt || dto.creadoAt || null,
   piezas: [],
   fromBackend: true,
   detallesError: false
