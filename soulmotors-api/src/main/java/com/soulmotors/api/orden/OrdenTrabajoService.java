@@ -61,6 +61,7 @@ public class OrdenTrabajoService {
         }
         return ordenes.stream().map(o -> mapearDtoConConteos(o, esMecanico)).toList();
     }
+
     @Transactional(readOnly = true)
     public List<OrdenTecnicoDto> listarMisOrdenesTecnico(String q, Boolean soloActivas) {
         Usuario actual = obtenerUsuarioAutenticado();
@@ -229,32 +230,6 @@ public class OrdenTrabajoService {
         );
     }
 
-    @Transactional
-    public OrdenTrabajoDto actualizarManoObra(Long id, BigDecimal nuevaManoObra) {
-        Usuario actual = obtenerUsuarioAutenticado();
-        if (actual != null && actual.getRol() != Rol.ADMINISTRADOR) {
-            throw new AccessDeniedException("Solo un ADMINISTRADOR puede modificar el costo de mano de obra.");
-        }
-        if (nuevaManoObra == null || nuevaManoObra.compareTo(BigDecimal.ZERO) < 0) {
-            throw new ConflictoException("El costo de mano de obra es obligatorio y debe ser mayor o igual a 0.");
-        }
-        registrarActorEnSesionBd(actual);
-
-        OrdenTrabajo orden = buscarOrden(id);
-        if (orden.getEstado() == EstadoOrden.ENTREGADA || orden.getEstado() == EstadoOrden.CANCELADA) {
-            throw new ConflictoException("No se puede modificar mano de obra en una orden " + orden.getEstado() + ".");
-        }
-
-        BigDecimal manoObraAnterior = orden.getCostoManoObra() != null ? orden.getCostoManoObra() : BigDecimal.ZERO;
-        BigDecimal totalActual = orden.getTotalOrden() != null ? orden.getTotalOrden() : BigDecimal.ZERO;
-        BigDecimal totalPiezas = totalActual.subtract(manoObraAnterior).max(BigDecimal.ZERO);
-
-        orden.setCostoManoObra(nuevaManoObra);
-        orden.setTotalOrden(totalPiezas.add(nuevaManoObra));
-
-        return mapearDtoConConteos(ordenRepository.saveAndFlush(orden), false);
-    }
-
     @Transactional(readOnly = true)
     public List<CargaMecanicoDto> obtenerCargaMecanicos() {
         List<Usuario> mecanicos = usuarioRepository.findByRolAndActivoTrueOrderByNombreAsc(Rol.MECANICO);
@@ -271,7 +246,7 @@ public class OrdenTrabajoService {
 
     @Transactional
     public OrdenTrabajoDto avanzarEstado(Long id, AvanzarEstadoRequest req) {
-        OrdenTrabajo orden = buscarOrden(id);
+        OrdenTrabajo orden = buscarOrdenConBloqueo(id);
         Usuario actual = obtenerUsuarioAutenticado();
         boolean esMecanico = actual != null && actual.getRol() == Rol.MECANICO;
         registrarActorEnSesionBd(actual);
@@ -418,6 +393,12 @@ public class OrdenTrabajoService {
 
     private OrdenTrabajo buscarOrden(Long id) {
         return ordenRepository.findById(id)
+                .orElseThrow(() -> new NoEncontradoException("No existe la orden de trabajo con id=" + id));
+    }
+
+    private OrdenTrabajo buscarOrdenConBloqueo(Long id) {
+        return ordenRepository.findByIdForUpdate(id)
+                .or(() -> ordenRepository.findById(id))
                 .orElseThrow(() -> new NoEncontradoException("No existe la orden de trabajo con id=" + id));
     }
 
