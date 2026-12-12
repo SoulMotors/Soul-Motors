@@ -411,11 +411,26 @@ export const ordenesService = {
     }
 
     if (tieneSesionApi() && esIdNumerico(ordenId)) {
+      // El backend NO expone PATCH /ordenes/{id}/estado. Cancelar tiene su propio
+      // endpoint, y el resto se mueve paso a paso por la secuencia lineal con
+      // /avanzar y /retroceder (cada uno calcula el estado destino, no se le pasa).
       try {
-        await api.patch(`/ordenes/${ordenId}/estado`, {
-          estado: nuevoEstado,
-          motivoCancelacion: nuevoEstado === 'CANCELADA' ? String(motivoCancelacion).trim() : null
-        })
+        if (nuevoEstado === 'CANCELADA') {
+          await api.patch(`/ordenes/${ordenId}/cancelar`, {
+            motivoCancelacion: String(motivoCancelacion).trim()
+          })
+        } else {
+          const SECUENCIA = ['DIAGNOSTICO', 'PENDIENTE', 'EN_PROCESO', 'FINALIZADA', 'ENTREGADA']
+          const desde = SECUENCIA.indexOf(normalizarEstadoOrden(orden.estado))
+          const hasta = SECUENCIA.indexOf(nuevoEstado)
+          if (desde === -1 || hasta === -1) {
+            throw new Error(`No se puede transicionar de ${orden.estado} a ${nuevoEstado}.`)
+          }
+          const endpoint = hasta > desde ? 'avanzar' : 'retroceder'
+          for (let paso = 0; paso < Math.abs(hasta - desde); paso++) {
+            await api.patch(`/ordenes/${ordenId}/${endpoint}`)
+          }
+        }
       } catch (err) {
         throw new Error(extraerMensajeErrorApi(err, 'No se pudo actualizar el estado de la orden.'))
       }
