@@ -82,12 +82,6 @@ public class OrdenTrabajoController {
         return ordenService.reasignarMecanico(id, request.mecanicoAsignadoId());
     }
 
-    @PatchMapping("/{id}/mano-obra")
-    @PreAuthorize("hasRole('ADMINISTRADOR')")
-    public OrdenTrabajoDto actualizarManoObra(@PathVariable Long id,
-                                              @Valid @RequestBody ManoObraOrdenRequest request) {
-        return ordenService.actualizarManoObra(id, request.costoManoObra());
-    }
 
     @PatchMapping("/{id}/avanzar")
     @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'MECANICO')")

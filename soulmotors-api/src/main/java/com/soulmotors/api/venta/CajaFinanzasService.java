@@ -183,7 +183,7 @@ public class CajaFinanzasService {
     }
 
     @Transactional
-    public MovimientoCajaDto cobrarOrdenTrabajo(Long ordenId, BigDecimal montoPagado, String username) {
+    public Map<String, Object> cobrarOrdenTrabajo(Long ordenId, PagarOrdenRequest req, String username) {
         Usuario usuario = usuarioRepository.findByUsername(username)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Usuario no encontrado"));
 
@@ -207,24 +207,36 @@ public class CajaFinanzasService {
             throw new ConflictoException("No se puede cobrar ni marcar como ENTREGADA la orden #" + ordenId + " sin garantía emitida.");
         }
 
+        MetodoPago metodo = MetodoPago.EFECTIVO;
+        if (req != null && req.metodoPago() != null && !req.metodoPago().isBlank()) {
+            try {
+                metodo = MetodoPago.valueOf(req.metodoPago().trim().toUpperCase());
+            } catch (IllegalArgumentException ex) {
+                throw new ConflictoException("Método de pago no soportado en caja: " + req.metodoPago() + ". Use EFECTIVO.");
+            }
+        }
+
         BigDecimal totalOrden = (BigDecimal) em.createNativeQuery(
                 "SELECT COALESCE(total_orden, 0) FROM orden_trabajo WHERE id = :id")
                 .setParameter("id", ordenId)
                 .getSingleResult();
 
+        BigDecimal montoPagado = req != null ? req.monto() : null;
         if (montoPagado != null && montoPagado.compareTo(totalOrden) != 0) {
             throw new ConflictoException("El monto pagado (" + montoPagado + ") debe coincidir exactamente con el total de la orden (" + totalOrden + ").");
         }
 
         BigDecimal montoFinal = totalOrden;
-
         LocalDateTime ahora = LocalDateTime.now();
 
         Pago pago = new Pago();
         pago.setOrden(orden);
         pago.setUsuario(usuario);
-        pago.setMetodoPago(MetodoPago.EFECTIVO);
+        pago.setMetodoPago(metodo);
         pago.setMonto(montoFinal);
+        if (req != null && req.referenciaComprobante() != null && !req.referenciaComprobante().isBlank()) {
+            pago.setReferenciaComprobante(req.referenciaComprobante().trim());
+        }
         pago.setFechaPago(ahora);
         Pago pagoGuardado = pagoRepository.save(pago);
 
@@ -233,7 +245,7 @@ public class CajaFinanzasService {
         mov.setUsuario(usuario);
         mov.setTipoMovimiento(TipoMovimientoCaja.INGRESO);
         mov.setConcepto("Pago OT-" + ordenId);
-        mov.setMetodoPago(MetodoPago.EFECTIVO);
+        mov.setMetodoPago(metodo);
         mov.setMonto(montoFinal);
         mov.setFechaMovimiento(ahora);
         MovimientoCaja movGuardado = movimientoCajaRepository.save(mov);
@@ -244,15 +256,26 @@ public class CajaFinanzasService {
                 .setParameter("id", ordenId)
                 .executeUpdate();
 
-        return new MovimientoCajaDto(
-                movGuardado.getId(),
-                ahora.format(HORA_FMT),
-                movGuardado.getTipoMovimiento(),
-                movGuardado.getConcepto(),
-                usuario.getNombre(),
-                movGuardado.getMonto(),
-                movGuardado.getCreadoAt()
-        );
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("id", movGuardado.getId());
+        resp.put("hora", ahora.format(HORA_FMT));
+        resp.put("tipo", movGuardado.getTipoMovimiento());
+        resp.put("concepto", movGuardado.getConcepto());
+        resp.put("usuario", usuario.getNombre());
+        resp.put("monto", movGuardado.getMonto());
+        resp.put("creadoAt", movGuardado.getCreadoAt());
+        resp.put("ordenId", ordenId);
+        resp.put("estado", "ENTREGADA");
+        resp.put("estadoPago", "PAGADO");
+        resp.put("totalOrden", montoFinal);
+        resp.put("pago", Map.of(
+                "id", pagoGuardado.getId(),
+                "metodoPago", metodo.name(),
+                "monto", montoFinal,
+                "fecha", ahora.toString(),
+                "estado", "PAGADO"
+        ));
+        return resp;
     }
 
     @Transactional(readOnly = true)
