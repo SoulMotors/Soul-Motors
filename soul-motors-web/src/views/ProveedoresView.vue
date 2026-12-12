@@ -234,6 +234,7 @@ import { ClipboardList, DollarSign, LayoutDashboard, Package, Users } from 'luci
 import AppShell from '../components/AppShell.vue'
 import ReasignarProveedorModal from '../components/ReasignarProveedorModal.vue'
 import { normalizarRol, obtenerRolActual } from '../utils/authRol'
+import { navItemsPorRol } from '../config/navItems'
 import {
   ESTADOS_PEDIDO_PROVEEDOR,
   enviarPedidoProveedor,
@@ -252,15 +253,7 @@ const router = useRouter()
 const rolActual = ref(normalizarRol(obtenerRolActual()))
 const esAdmin = computed(() => rolActual.value === 'ADMINISTRADOR')
 
-const navItems = [
-  { key: 'ordenes', label: 'Órdenes', icon: ClipboardList },
-  { key: 'finanzas', label: 'Finanzas', icon: DollarSign },
-  { key: 'inventario', label: 'Inventario', icon: Package },
-  { key: 'trabajadores', label: 'Trabajadores', icon: Users },
-  { key: 'auditoria', label: 'Auditoría', icon: LayoutDashboard },
-  { key: 'dashboard-bi', label: 'Dashboard BI', icon: LayoutDashboard },
-  { key: 'proveedores', label: 'Proveedores', icon: Package }
-]
+const navItems = computed(() => navItemsPorRol(rolActual.value))
 
 const navegarSeguro = (target) => {
   if (!target) return

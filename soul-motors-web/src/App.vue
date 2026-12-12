@@ -49,6 +49,11 @@ const changeView = (name) => {
     localStorage.removeItem('sm_token')
     email.value = ''
   }
+  // Clientes/Credenciales viven como secciones del panel de administrador.
+  if (name === 'clientes' || name === 'credenciales') {
+    router.push({ path: '/admin', query: { seccion: name } })
+    return
+  }
   router.push('/' + name)
 }
 

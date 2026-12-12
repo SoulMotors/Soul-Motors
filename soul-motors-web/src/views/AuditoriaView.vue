@@ -215,21 +215,14 @@ import { ClipboardList, DollarSign, LayoutDashboard, Package, Users } from 'luci
 import AppShell from '../components/AppShell.vue'
 import { consultarAuditoria, listarTablasAuditadas } from '../services/auditoriaService'
 import { normalizarRol, obtenerRolActual } from '../utils/authRol'
+import { navItemsPorRol } from '../config/navItems'
 
 defineProps({ isDarkMode: Boolean })
 const emit = defineEmits(['change-view', 'toggle-theme'])
 
 const router = useRouter()
 
-const navItems = [
-  { key: 'ordenes', label: 'Órdenes', icon: ClipboardList },
-  { key: 'finanzas', label: 'Finanzas', icon: DollarSign },
-  { key: 'inventario', label: 'Inventario', icon: Package },
-  { key: 'trabajadores', label: 'Trabajadores', icon: Users },
-  { key: 'auditoria', label: 'Auditoría', icon: LayoutDashboard },
-  { key: 'dashboard-bi', label: 'Dashboard BI', icon: LayoutDashboard },
-  { key: 'proveedores', label: 'Proveedores', icon: Package }
-]
+const navItems = computed(() => navItemsPorRol(normalizarRol(obtenerRolActual())))
 
 const handleNavigate = (key) => {
   if (key === 'auditoria') return
