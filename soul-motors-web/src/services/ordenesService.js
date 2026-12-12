@@ -410,13 +410,19 @@ export const ordenesService = {
       throw new Error('Debes indicar el motivo de cancelación.')
     }
 
+    // Estado que finalmente se aplica. Con la API conectada lo tomamos de la
+    // respuesta del backend; solo si no viene, usamos el solicitado.
+    let estadoFinal = nuevoEstado
+
     if (tieneSesionApi() && esIdNumerico(ordenId)) {
       // El backend NO expone PATCH /ordenes/{id}/estado. Cancelar tiene su propio
-      // endpoint, y el resto se mueve paso a paso por la secuencia lineal con
-      // /avanzar y /retroceder (cada uno calcula el estado destino, no se le pasa).
+      // endpoint; el resto solo admite moverse al estado CONTIGUO con /avanzar o
+      // /retroceder (cada uno calcula el destino). No encadenamos varios pasos:
+      // una petición intermedia fallida dejaría la orden en un estado inconsistente.
       try {
+        let respuesta = null
         if (nuevoEstado === 'CANCELADA') {
-          await api.patch(`/ordenes/${ordenId}/cancelar`, {
+          respuesta = await api.patch(`/ordenes/${ordenId}/cancelar`, {
             motivoCancelacion: String(motivoCancelacion).trim()
           })
         } else {
@@ -426,19 +432,28 @@ export const ordenesService = {
           if (desde === -1 || hasta === -1) {
             throw new Error(`No se puede transicionar de ${orden.estado} a ${nuevoEstado}.`)
           }
-          const endpoint = hasta > desde ? 'avanzar' : 'retroceder'
-          for (let paso = 0; paso < Math.abs(hasta - desde); paso++) {
-            await api.patch(`/ordenes/${ordenId}/${endpoint}`)
+          if (Math.abs(hasta - desde) !== 1) {
+            const contiguo = SECUENCIA[hasta > desde ? desde + 1 : desde - 1]
+            throw new Error(
+              `Solo se puede cambiar al estado contiguo. Desde ${orden.estado} mueve la orden paso a paso (siguiente: ${contiguo}).`
+            )
           }
+          const endpoint = hasta > desde ? 'avanzar' : 'retroceder'
+          respuesta = await api.patch(`/ordenes/${ordenId}/${endpoint}`)
+        }
+        // Sincroniza con lo confirmado por el backend en lugar de asumir el destino.
+        const estadoBackend = respuesta?.data?.estado
+        if (estadoBackend) {
+          estadoFinal = normalizarEstadoOrden(estadoBackend)
         }
       } catch (err) {
         throw new Error(extraerMensajeErrorApi(err, 'No se pudo actualizar el estado de la orden.'))
       }
     }
 
-    orden.estado = nuevoEstado
+    orden.estado = estadoFinal
     orden.motivoCancelacion =
-      nuevoEstado === 'CANCELADA' ? String(motivoCancelacion).trim() : null
+      estadoFinal === 'CANCELADA' ? String(motivoCancelacion).trim() : null
     orden.totalOrden = calcularTotalOrden(orden)
 
     return normalizarOrden(orden)
