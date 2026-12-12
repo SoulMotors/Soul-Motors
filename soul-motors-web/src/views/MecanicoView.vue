@@ -49,7 +49,8 @@
               <div class="mm-stats">
                 <div class="mm-stat"><span>Tiempo total trabajado</span><strong class="mm-orange">{{ formatDuration(totalWorkedSec) }}</strong></div>
                 <div class="mm-stat"><span>Promedio por trabajo terminado</span><strong>{{ formatDuration(avgFinishedSec) }}</strong></div>
-                <div class="mm-stat"><span>Jornada laboral</span><strong>{{ JORNADA_DIAS }} días · {{ JORNADA_HORAS_SEM }} h/sem</strong></div>
+                <div class="mm-stat"><span>Jornada laboral</span><strong>{{ JORNADA_DIAS }} días · {{ jornadaHorasSem }} h/sem</strong></div>
+                <div class="mm-stat"><span>Trabajado esta semana</span><strong>{{ formatDuration(totalSemanaSec) }}</strong></div>
                 <div class="mm-stat"><span>Avance semanal</span><strong>{{ avanceSemanalPct }}%</strong></div>
               </div>
               <h4 class="mm-section-title">Tiempo real por orden</h4>
@@ -123,6 +124,12 @@
       </div>
 
       <template v-if="activeTab === 'ordenes'">
+        <p v-if="cargandoOrdenes" class="empty">Cargando tus órdenes…</p>
+        <div v-else-if="errorOrdenes" class="empty error-block">
+          <p>{{ errorOrdenes }}</p>
+          <button type="button" class="btn-retry" @click="cargarOrdenes">Reintentar</button>
+        </div>
+        <template v-else>
         <p v-if="!filteredOrders.length" class="empty">{{ openOrders.length ? 'No hay órdenes que coincidan con la búsqueda.' : 'No tienes órdenes activas. Usa "Añadir reparación" para registrar una.' }}</p>
         <div class="orders-grid">
           <div v-for="o in filteredOrders" :key="o.id" class="order-card" tabindex="0" @click="openDetail(o.id)" @keydown.enter="openDetail(o.id)">
@@ -153,11 +160,15 @@
             </div>
           </div>
         </div>
+        </template>
       </template>
 
       <template v-else-if="activeTab === 'repuestos'">
         <p v-if="cargandoRepuestos" class="empty">Cargando repuestos…</p>
-        <p v-else-if="errorRepuestos" class="empty">{{ errorRepuestos }}</p>
+        <div v-else-if="errorRepuestos" class="empty error-block">
+          <p>{{ errorRepuestos }}</p>
+          <button type="button" class="btn-retry" @click="cargarRepuestos">Reintentar</button>
+        </div>
         <p v-else-if="!filteredParts.length" class="empty">No hay repuestos que coincidan con la búsqueda.</p>
         <ProductCollection v-else :items="filteredParts" :view="views.repuestos" :showPrice="false" actionLabel="Solicitar" :actionIcon="PackagePlus" @open="selectedProduct = $event" @action="openRequestModal(null, $event.code)" />
         <p v-if="!cargandoRepuestos && !errorRepuestos && !requestableOrders.length" class="hint-text">Para solicitar repuestos necesitas una orden activa. Crea una con "Añadir reparación".</p>
@@ -267,7 +278,11 @@
           <span><PackageSearch :size="14" /> Repuestos solicitados</span>
           <button class="btn-mini" :disabled="isClosed(manageOrder)" @click="openRequestModal(manageOrder.id)"><Plus :size="12" /> Solicitar</button>
         </div>
-        <p v-if="!manageOrder.piezas.length" class="cart-empty">Aún no has solicitado repuestos para esta orden.</p>
+        <div v-if="manageOrder.detallesError" class="cart-empty error-block">
+          <span>No se pudieron cargar los repuestos de esta orden.</span>
+          <button type="button" class="btn-retry" @click="recargarDetallesOrden(manageOrder)">Reintentar</button>
+        </div>
+        <p v-else-if="!manageOrder.piezas.length" class="cart-empty">Aún no has solicitado repuestos para esta orden.</p>
         <div v-for="pz in manageOrder.piezas" :key="pz.id" class="part-line">
           <span>{{ pz.qty }}× {{ pz.name }}</span>
           <span :class="['mm-tag', partTone(pz.estado)]">{{ pz.estado === 'Solicitada' ? 'Por aprobar' : pz.estado }}</span>
@@ -422,7 +437,7 @@
             La cantidad supera el stock disponible ({{ selectedPartObj.stock }} u.).
           </p>
           <p v-if="requestError" class="form-error">{{ requestError }}</p>
-          <button class="btn-save" :disabled="exceedsStock" @click="sendRequest">Enviar solicitud</button>
+          <button class="btn-save" :disabled="exceedsStock || enviandoSolicitud" @click="sendRequest">{{ enviandoSolicitud ? 'Enviando…' : 'Enviar solicitud' }}</button>
         </div>
       </div>
     </div>
@@ -443,6 +458,7 @@ import ProductCollection from '../components/ProductCollection.vue'
 import ProductDetailModal from '../components/ProductDetailModal.vue'
 import BigModal from '../components/BigModal.vue'
 import { listarPiezasTaller } from '../services/inventarioService'
+import { ordenesService } from '../services/ordenesService'
 
 const props = defineProps({ isDarkMode: Boolean, userEmail: { type: String, default: '' } })
 defineEmits(['change-view', 'toggle-theme'])
@@ -644,6 +660,8 @@ const SHIFT_SEC = 8 * 3600
 // Jornada estándar del taller (SRS S-04). Front-side hasta que el backend lo exponga por mecánico.
 const JORNADA_DIAS = 6
 const JORNADA_HORAS_SEM = 48
+// Jornada real del mecánico (expuesta por el backend en OrdenTecnicoDto.horasLaboralesSem); 48 como respaldo.
+const jornadaHorasSem = ref(JORNADA_HORAS_SEM)
 const elapsedSec = (o) => o.realSec + (o.startedAt ? Math.max(0, (now.value - o.startedAt) / 1000) : 0)
 const formatDuration = (sec) => {
   const m = Math.floor(sec / 60)
@@ -677,7 +695,35 @@ const panelOrders = computed(() =>
 // Suma los minutos ya truncados por orden para que el total coincida exactamente
 // con la suma mostrada en "Tiempo real por orden" (sin desfase de redondeo).
 const totalWorkedSec = computed(() => myOrders.value.reduce((a, o) => a + Math.floor(elapsedSec(o) / 60) * 60, 0))
-const avanceSemanalPct = computed(() => Math.min(100, Math.round((totalWorkedSec.value / 3600 / JORNADA_HORAS_SEM) * 100)))
+
+// Inicio (lunes 00:00) de la semana en curso.
+const inicioSemanaActual = () => {
+  const d = new Date()
+  const dia = (d.getDay() + 6) % 7 // 0 = lunes
+  d.setHours(0, 0, 0, 0)
+  d.setDate(d.getDate() - dia)
+  return d.getTime()
+}
+// Fecha de actividad de la orden para ubicarla en una semana.
+const fechaActividadOrden = (o) => {
+  if (o?.startedAt) return Date.now() // cronómetro activo ahora
+  const cruda = o?.actualizadoAtRaw || o?.fecha
+  if (!cruda) return null
+  if (typeof cruda === 'string' && /^hoy$/i.test(cruda.trim())) return Date.now()
+  const t = new Date(cruda).getTime()
+  return Number.isFinite(t) ? t : null
+}
+const trabajadoEstaSemana = (o) => {
+  const t = fechaActividadOrden(o)
+  return t != null && t >= inicioSemanaActual()
+}
+// Avance semanal = tiempo de las órdenes con actividad en la semana en curso (no el acumulado total).
+// Sin marcas de tiempo por sesión en el backend, se atribuye el tiempo de cada orden activa
+// esta semana; es una aproximación que ya no infla el avance con órdenes de semanas pasadas.
+const totalSemanaSec = computed(() =>
+  myOrders.value.reduce((a, o) => a + (trabajadoEstaSemana(o) ? Math.floor(elapsedSec(o) / 60) * 60 : 0), 0)
+)
+const avanceSemanalPct = computed(() => Math.min(100, Math.round((totalSemanaSec.value / 3600 / jornadaHorasSem.value) * 100)))
 const finishedOrders = computed(() => myOrders.value.filter(isClosed))
 const avgFinishedSec = computed(() => (finishedOrders.value.length ? finishedOrders.value.reduce((a, o) => a + o.realSec, 0) / finishedOrders.value.length : 0))
 const timeRanking = computed(() => [...myOrders.value].sort((a, b) => elapsedSec(b) - elapsedSec(a)))
@@ -808,12 +854,14 @@ const validarFormularioReparacion = () => {
 const saveRepair = () => {
   if (!validarFormularioReparacion()) return
   const f = repairForm.value
-  // El número se deriva del id único de la orden (no de un consecutivo local, que causaba
-  // #OT duplicados entre mecánicos). Conectado al backend, orden.id es el id global de orden_trabajo.
-  const nuevoId = Date.now()
+  // Orden creada localmente (el formulario no aporta vehiculoId para POST /ordenes).
+  // Id y código claramente locales, nunca numéricos, para no confundirse con una orden real
+  // ni chocar con su id; no se marca fromBackend, así nunca se trata como orden del backend.
+  const nuevoId = `local-${Date.now()}`
   const order = {
     id: nuevoId,
-    code: `#OT-${nuevoId}`,
+    code: '#OT (local)',
+    fromBackend: false,
     mechanicId: currentMechanic.value.id,
     moto: f.moto.trim(),
     placa: f.placa.trim().toUpperCase(),
@@ -854,6 +902,96 @@ watch(() => requestForm.value.partCode, () => {
     requestForm.value.qty = 1
   }
 })
+// --- BUG-12: conectar las órdenes del mecánico al backend real ---
+const tieneSesion = () => Boolean(localStorage.getItem('sm_token'))
+const cargandoOrdenes = ref(false)
+const errorOrdenes = ref('')
+const enviandoSolicitud = ref(false)
+
+const capitalizarEstadoPieza = (e) => {
+  const s = String(e || '').toUpperCase()
+  return s ? s.charAt(0) + s.slice(1).toLowerCase() : 'Solicitada'
+}
+const mapearSolicitudesAPiezas = (sols) =>
+  (sols || []).map(s => ({
+    id: s.id,
+    code: s.sku,
+    name: s.repuesto,
+    qty: Number(s.cantidad) || 1,
+    estado: capitalizarEstadoPieza(s.estado),
+    urgencia: 'Media'
+  }))
+
+const mapearOrdenTecnico = (dto) => ({
+  id: dto.id,
+  code: dto.codigo || `#OT-${dto.id}`,
+  mechanicId: currentMechanic.value.id,
+  moto: dto.vehiculoDescripcion || 'Motocicleta',
+  placa: dto.placa || '—',
+  cliente: dto.clienteNombre || dto.cliente || 'Cliente de taller',
+  servicio: dto.descripcionIngreso || 'Servicio de taller',
+  prioridad: dto.prioridad || 'Media',
+  km: Number(dto.kilometrajeIngreso) || 0,
+  estado: normalizarEstadoInterno(dto.estado),
+  realSec: Math.max(0, Number(dto.tiempoTrabajadoMin) || 0) * 60,
+  startedAt: null,
+  checklist: emptyChecklist(),
+  notas: '',
+  fecha: String(dto.creadoAt || '').slice(0, 10) || 'Hoy',
+  actualizadoAtRaw: dto.actualizadoAt || dto.creadoAt || null,
+  piezas: [],
+  fromBackend: true,
+  detallesError: false
+})
+
+const cargarOrdenes = async () => {
+  // Modo demo (sin sesión API): se conservan las órdenes de ejemplo.
+  if (!tieneSesion()) return
+  cargandoOrdenes.value = true
+  errorOrdenes.value = ''
+  try {
+    const mias = await ordenesService.obtenerMisOrdenesTecnico()
+    const lista = Array.isArray(mias) ? mias : []
+    const h = Number(lista.find(o => o?.horasLaboralesSem)?.horasLaboralesSem)
+    if (Number.isFinite(h) && h > 0) jornadaHorasSem.value = h
+    const mapeadas = lista.map(mapearOrdenTecnico)
+    await Promise.all(mapeadas.map(async (o) => {
+      try {
+        o.piezas = mapearSolicitudesAPiezas(await ordenesService.obtenerDetallesTecnico(o.id))
+        o.detallesError = false
+      } catch {
+        o.detallesError = true // el error de detalle se muestra con opción de reintentar
+      }
+    }))
+    // Con sesión autenticada mandan SIEMPRE los datos reales (aunque la lista sea vacía):
+    // nunca se conservan mocks, para no chocar con IDs de órdenes reales.
+    orders.value = mapeadas
+  } catch (err) {
+    // Con sesión, ante un error NO se dejan órdenes ficticias; se muestra error + reintento.
+    orders.value = []
+    errorOrdenes.value = err?.message || 'No se pudieron cargar tus órdenes. Reintenta.'
+  } finally {
+    cargandoOrdenes.value = false
+  }
+}
+const recargarDetallesOrden = async (o) => {
+  if (!o || !o.fromBackend) return
+  try {
+    o.piezas = mapearSolicitudesAPiezas(await ordenesService.obtenerDetallesTecnico(o.id))
+    o.detallesError = false
+  } catch {
+    o.detallesError = true
+  }
+}
+
+onMounted(() => {
+  // Con sesión real NO se muestran órdenes de ejemplo (evita IDs/código ficticios al cargar).
+  if (tieneSesion()) {
+    orders.value = []
+    cargarOrdenes()
+  }
+})
+
 const openRequestModal = (orderId = null, partCode = null) => {
   requestForm.value = {
     orderId: orderId || (requestableOrders.value.length === 1 ? requestableOrders.value[0].id : ''),
@@ -865,7 +1003,7 @@ const openRequestModal = (orderId = null, partCode = null) => {
   showRequestModal.value = true
 }
 const requestFromDetail = (code) => { selectedProduct.value = null; openRequestModal(null, code) }
-const sendRequest = () => {
+const sendRequest = async () => {
   requestError.value = ''
   const f = requestForm.value
   const order = myOrders.value.find(o => o.id === f.orderId)
@@ -875,9 +1013,32 @@ const sendRequest = () => {
   if (!part) { requestError.value = 'Selecciona un repuesto.'; return }
   if (!Number.isInteger(qty) || qty < 1) { requestError.value = 'La cantidad debe ser un entero mayor o igual a 1.'; return }
   if (qty > part.stock) { requestError.value = `Solo hay ${part.stock} u. disponibles de "${part.name}".`; return }
+
+  // Orden real (id numérico del backend) + sesión → persiste vía POST /ordenes/{id}/detalles
+  const ordenReal = Boolean(order.fromBackend) // identifica órdenes reales por bandera, no por id numérico
+  if (ordenReal) {
+    enviandoSolicitud.value = true
+    try {
+      const { detalles } = await ordenesService.solicitarPiezaTecnico(order.id, { piezaId: part.id, cantidad: qty })
+      // Llegar aquí significa que el POST fue exitoso; el refresco (detalles) puede faltar
+      // sin invalidar el envío. Si no vino, se refleja la solicitud de forma optimista.
+      order.piezas = detalles
+        ? mapearSolicitudesAPiezas(detalles)
+        : [...order.piezas, { id: Date.now(), code: part.code, name: part.name, qty, estado: 'Solicitada', urgencia: f.urgencia }]
+      showRequestModal.value = false
+      showToast('Solicitud enviada al Administrador.')
+    } catch (err) {
+      requestError.value = err?.message || 'No se pudo enviar la solicitud al servidor.'
+    } finally {
+      enviandoSolicitud.value = false
+    }
+    return
+  }
+
+  // Modo demo (sin sesión API): solo se registra localmente, no llega al Administrador.
   order.piezas.push({ id: Date.now(), code: part.code, name: part.name, qty, estado: 'Solicitada', urgencia: f.urgencia })
   showRequestModal.value = false
-  showToast('Solicitud enviada al Administrador.')
+  showToast('Solicitud registrada localmente (modo demo, sin backend).')
 }
 
 const historyOrders = computed(() => myOrders.value.filter(o => ['FINALIZADA', 'ENTREGADA'].includes(normalizarEstadoInterno(o.estado))))
@@ -910,6 +1071,9 @@ const filteredHistory = computed(() => {
 .btn-primary.big { height: 46px; padding: 0 22px; font-size: 14px; }
 .empty, .hint-text { font-size: 13px; color: var(--text-secondary); margin: 0; }
 .hint-text { font-size: 12px; }
+.error-block { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; color: #E74C3C; }
+.btn-retry { background: transparent; border: 1px solid var(--border-color); color: var(--text-primary); padding: 7px 14px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.btn-retry:hover { border-color: #E67E22; color: #E67E22; }
 
 .orders-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); gap: 22px; }
 .order-card { background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 18px; padding: 24px; display: flex; flex-direction: column; gap: 16px; cursor: pointer; transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s; }

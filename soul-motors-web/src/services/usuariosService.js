@@ -25,10 +25,10 @@ function extraerLista(data) {
   return []
 }
 
-export function normalizarUsuario(raw, index = 0) {
+export function normalizarUsuario(raw) {
   const f = raw || {}
   return {
-    id: f.id ?? f.usuarioId ?? f.idUsuario ?? index + 1,
+    id: f.id ?? f.usuarioId ?? f.idUsuario ?? null,
     nombre: String(f.nombre || f.name || f.nombreCompleto || '').trim(),
     correo: String(f.correo || f.email || f.username || '').trim(),
     telefono: String(f.telefono || f.phone || f.celular || '').trim(),
@@ -38,21 +38,14 @@ export function normalizarUsuario(raw, index = 0) {
 }
 
 /**
- * Lista usuarios del sistema. Intenta GET /usuarios y cae a GET /trabajadores.
- * Devuelve [] si ninguno responde (deja el panel usable sin backend aún).
+ * Lista usuarios del sistema vía GET /usuarios. Propaga el error si falla
+ * (el panel debe mostrarlo y permitir reintentar, no una lista vacía engañosa).
+ * Descarta registros sin id real: editar credenciales usa el id, y un id
+ * artificial o de otra tabla (/trabajadores) podría modificar a otro usuario.
  */
 export async function listarUsuarios() {
-  try {
-    const { data } = await api.get('/usuarios')
-    return extraerLista(data).map(normalizarUsuario)
-  } catch {
-    try {
-      const { data } = await api.get('/trabajadores')
-      return extraerLista(data).map(normalizarUsuario)
-    } catch {
-      return []
-    }
-  }
+  const { data } = await api.get('/usuarios')
+  return extraerLista(data).map(normalizarUsuario).filter((u) => u.id != null)
 }
 
 /**

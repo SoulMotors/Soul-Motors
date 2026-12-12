@@ -64,20 +64,31 @@ export async function listarMotosCliente(clienteId) {
  * GET /clientes/{id}/motos por cada uno. Deja en cada cliente:
  *   - motos: arreglo normalizado (puede quedar vacío)
  *   - moto / placa: tomadas de la primera moto si el cliente no las traía del DTO
- * No lanza: si una consulta falla, ese cliente queda con motos: [].
+ *   - motosError: true si la consulta de motos falló (distinto de "sin motos").
  */
 export async function enriquecerClientesConMotos(clientes) {
   if (!Array.isArray(clientes) || !clientes.length) return clientes || []
   return Promise.all(
     clientes.map(async (c) => {
-      const motos = await listarMotosCliente(c?.id)
-      if (!motos.length) return { ...c, motos: [] }
-      const principal = motos[0]
-      return {
-        ...c,
-        motos,
-        moto: c?.moto || principal.label,
-        placa: c?.placa || principal.placa
+      const id = c?.id
+      if (id === null || id === undefined || id === '') {
+        return { ...c, motos: [], motosError: false }
+      }
+      try {
+        const { data } = await api.get(`/clientes/${id}/motos`)
+        const motos = extraerListaMotos(data).map(normalizarMoto)
+        if (!motos.length) return { ...c, motos: [], motosError: false }
+        const principal = motos[0]
+        return {
+          ...c,
+          motos,
+          motosError: false,
+          moto: c?.moto || principal.label,
+          placa: c?.placa || principal.placa
+        }
+      } catch {
+        // No se pudo consultar sus motos: se distingue de "sin motos".
+        return { ...c, motos: [], motosError: true }
       }
     })
   )
