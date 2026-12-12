@@ -192,11 +192,20 @@ public class CajaFinanzasService {
             throw new NoEncontradoException("Orden de trabajo no encontrada: " + ordenId);
         }
 
-        Object estadoActual = em.createNativeQuery("SELECT estado FROM orden_trabajo WHERE id = :id")
+        // Bloqueo pesimista FOR UPDATE para evitar cobros duplicados concurrentes
+        Object estadoActual = em.createNativeQuery("SELECT estado FROM orden_trabajo WHERE id = :id FOR UPDATE")
                 .setParameter("id", ordenId)
                 .getSingleResult();
         if (!"FINALIZADA".equals(String.valueOf(estadoActual))) {
-            throw new ConflictoException("Solo se pueden cobrar órdenes en estado FINALIZADA");
+            throw new ConflictoException("Solo se pueden cobrar \u00f3rdenes en estado FINALIZADA");
+        }
+
+        Boolean yaPagada = (Boolean) em.createNativeQuery(
+                "SELECT EXISTS(SELECT 1 FROM pago WHERE orden_id = :id)")
+                .setParameter("id", ordenId)
+                .getSingleResult();
+        if (Boolean.TRUE.equals(yaPagada)) {
+            throw new ConflictoException("La orden #" + ordenId + " ya cuenta con un pago registrado.");
         }
 
         Boolean tieneGarantia = (Boolean) em.createNativeQuery(
@@ -204,7 +213,7 @@ public class CajaFinanzasService {
                 .setParameter("id", ordenId)
                 .getSingleResult();
         if (!Boolean.TRUE.equals(tieneGarantia)) {
-            throw new ConflictoException("No se puede cobrar ni marcar como ENTREGADA la orden #" + ordenId + " sin garantía emitida.");
+            throw new ConflictoException("No se puede cobrar ni marcar como ENTREGADA la orden #" + ordenId + " sin garant\u00eda emitida.");
         }
 
         MetodoPago metodo = MetodoPago.EFECTIVO;
@@ -212,7 +221,15 @@ public class CajaFinanzasService {
             try {
                 metodo = MetodoPago.valueOf(req.metodoPago().trim().toUpperCase());
             } catch (IllegalArgumentException ex) {
-                throw new ConflictoException("Método de pago no soportado en caja: " + req.metodoPago() + ". Use EFECTIVO.");
+                throw new ConflictoException("M\u00e9todo de pago no soportado en caja: " + req.metodoPago());
+            }
+        }
+
+        String refComprobante = null;
+        if (req != null && req.referenciaComprobante() != null && !req.referenciaComprobante().isBlank()) {
+            refComprobante = req.referenciaComprobante().trim();
+            if (refComprobante.length() > 100) {
+                throw new ConflictoException("La referencia del comprobante no puede superar los 100 caracteres.");
             }
         }
 
@@ -234,8 +251,8 @@ public class CajaFinanzasService {
         pago.setUsuario(usuario);
         pago.setMetodoPago(metodo);
         pago.setMonto(montoFinal);
-        if (req != null && req.referenciaComprobante() != null && !req.referenciaComprobante().isBlank()) {
-            pago.setReferenciaComprobante(req.referenciaComprobante().trim());
+        if (refComprobante != null) {
+            pago.setReferenciaComprobante(refComprobante);
         }
         pago.setFechaPago(ahora);
         Pago pagoGuardado = pagoRepository.save(pago);
@@ -250,11 +267,22 @@ public class CajaFinanzasService {
         mov.setFechaMovimiento(ahora);
         MovimientoCaja movGuardado = movimientoCajaRepository.save(mov);
 
-        em.createNativeQuery(
-                "UPDATE orden_trabajo SET estado = 'ENTREGADA', actualizado_at = :ahora WHERE id = :id")
-                .setParameter("ahora", Timestamp.valueOf(ahora))
-                .setParameter("id", ordenId)
-                .executeUpdate();
+        boolean marcarEntregada = req == null || req.marcarEntregada() == null || Boolean.TRUE.equals(req.marcarEntregada());
+        String estadoFinal = marcarEntregada ? "ENTREGADA" : "FINALIZADA";
+
+        if (marcarEntregada) {
+            em.createNativeQuery(
+                    "UPDATE orden_trabajo SET estado = 'ENTREGADA', actualizado_at = :ahora WHERE id = :id")
+                    .setParameter("ahora", Timestamp.valueOf(ahora))
+                    .setParameter("id", ordenId)
+                    .executeUpdate();
+        } else {
+            em.createNativeQuery(
+                    "UPDATE orden_trabajo SET actualizado_at = :ahora WHERE id = :id")
+                    .setParameter("ahora", Timestamp.valueOf(ahora))
+                    .setParameter("id", ordenId)
+                    .executeUpdate();
+        }
 
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("id", movGuardado.getId());
@@ -265,7 +293,7 @@ public class CajaFinanzasService {
         resp.put("monto", movGuardado.getMonto());
         resp.put("creadoAt", movGuardado.getCreadoAt());
         resp.put("ordenId", ordenId);
-        resp.put("estado", "ENTREGADA");
+        resp.put("estado", estadoFinal);
         resp.put("estadoPago", "PAGADO");
         resp.put("totalOrden", montoFinal);
         resp.put("pago", Map.of(

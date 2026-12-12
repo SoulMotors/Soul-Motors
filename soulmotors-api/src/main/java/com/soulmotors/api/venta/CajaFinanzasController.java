@@ -65,7 +65,7 @@ public class CajaFinanzasController {
     @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'VENDEDOR')")
     public ResponseEntity<Map<String, Object>> pagarOrden(
             @PathVariable Long ordenId,
-            @RequestBody(required = false) PagarOrdenRequest body,
+            @Valid @RequestBody(required = false) PagarOrdenRequest body,
             Authentication authentication) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(service.cobrarOrdenTrabajo(ordenId, body, authentication.getName()));
