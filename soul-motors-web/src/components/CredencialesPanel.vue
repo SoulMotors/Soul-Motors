@@ -13,10 +13,11 @@
 
     <p v-if="cargando" class="cr-empty">Cargando usuarios…</p>
     <template v-else>
-      <p v-if="!usuarios.length" class="cr-note">
-        No se pudo cargar la lista de usuarios desde la API todavía. Cuando el backend exponga
-        <code>GET /usuarios</code>, aparecerán aquí para editarlos.
-      </p>
+      <div v-if="errorCarga" class="cr-note cr-error-note">
+        <p>{{ errorCarga }}</p>
+        <button type="button" class="cr-retry" @click="cargar">Reintentar</button>
+      </div>
+      <p v-else-if="!usuarios.length" class="cr-empty">No hay usuarios registrados.</p>
       <p v-else-if="!filtrados.length" class="cr-empty">No hay usuarios que coincidan con la búsqueda.</p>
 
       <div v-else class="cr-grid">
@@ -90,10 +91,16 @@ const filtrados = computed(() => {
   )
 })
 
+const errorCarga = ref('')
 const cargar = async () => {
   cargando.value = true
+  errorCarga.value = ''
   try {
     usuarios.value = await listarUsuarios()
+  } catch (err) {
+    // No ocultar el error devolviendo una lista vacía: mostrarlo y permitir reintento.
+    usuarios.value = []
+    errorCarga.value = err?.message || 'No se pudo cargar la lista de usuarios.'
   } finally {
     cargando.value = false
   }
@@ -179,6 +186,9 @@ const guardar = async () => {
 .cr-empty { color: var(--text-secondary); font-size: 14px; padding: 8px 0; }
 .cr-note { color: var(--text-secondary); font-size: 13px; background: var(--input-bg); border: 1px dashed var(--border-color); border-radius: 10px; padding: 12px 14px; }
 .cr-note code { color: var(--accent-primary); font-size: 12px; }
+.cr-error-note { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; color: #e74c3c; border-color: rgba(231, 76, 60, 0.4); }
+.cr-retry { background: transparent; border: 1px solid var(--border-color); color: var(--text-primary); padding: 7px 14px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.cr-retry:hover { border-color: var(--accent-primary); color: var(--accent-primary); }
 .cr-error { color: #e74c3c; font-size: 13px; margin: 2px 0 0; }
 .cr-ok { color: #2ecc71; font-size: 13px; margin: 2px 0 0; }
 .cr-hint { font-size: 12px; color: var(--text-secondary); margin: 4px 0 0; }

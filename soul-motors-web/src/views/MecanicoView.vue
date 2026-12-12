@@ -277,7 +277,11 @@
           <span><PackageSearch :size="14" /> Repuestos solicitados</span>
           <button class="btn-mini" :disabled="isClosed(manageOrder)" @click="openRequestModal(manageOrder.id)"><Plus :size="12" /> Solicitar</button>
         </div>
-        <p v-if="!manageOrder.piezas.length" class="cart-empty">Aún no has solicitado repuestos para esta orden.</p>
+        <div v-if="manageOrder.detallesError" class="cart-empty error-block">
+          <span>No se pudieron cargar los repuestos de esta orden.</span>
+          <button type="button" class="btn-retry" @click="recargarDetallesOrden(manageOrder)">Reintentar</button>
+        </div>
+        <p v-else-if="!manageOrder.piezas.length" class="cart-empty">Aún no has solicitado repuestos para esta orden.</p>
         <div v-for="pz in manageOrder.piezas" :key="pz.id" class="part-line">
           <span>{{ pz.qty }}× {{ pz.name }}</span>
           <span :class="['mm-tag', partTone(pz.estado)]">{{ pz.estado === 'Solicitada' ? 'Por aprobar' : pz.estado }}</span>
@@ -821,12 +825,14 @@ const validarFormularioReparacion = () => {
 const saveRepair = () => {
   if (!validarFormularioReparacion()) return
   const f = repairForm.value
-  // El número se deriva del id único de la orden (no de un consecutivo local, que causaba
-  // #OT duplicados entre mecánicos). Conectado al backend, orden.id es el id global de orden_trabajo.
-  const nuevoId = Date.now()
+  // Orden creada localmente (el formulario no aporta vehiculoId para POST /ordenes).
+  // Id y código claramente locales, nunca numéricos, para no confundirse con una orden real
+  // ni chocar con su id; no se marca fromBackend, así nunca se trata como orden del backend.
+  const nuevoId = `local-${Date.now()}`
   const order = {
     id: nuevoId,
-    code: `#OT-${nuevoId}`,
+    code: '#OT (local)',
+    fromBackend: false,
     mechanicId: currentMechanic.value.id,
     moto: f.moto.trim(),
     placa: f.placa.trim().toUpperCase(),
@@ -903,7 +909,9 @@ const mapearOrdenTecnico = (dto) => ({
   checklist: emptyChecklist(),
   notas: '',
   fecha: String(dto.creadoAt || '').slice(0, 10) || 'Hoy',
-  piezas: []
+  piezas: [],
+  fromBackend: true,
+  detallesError: false
 })
 
 const cargarOrdenes = async () => {
@@ -918,8 +926,12 @@ const cargarOrdenes = async () => {
     if (Number.isFinite(h) && h > 0) jornadaHorasSem.value = h
     const mapeadas = lista.map(mapearOrdenTecnico)
     await Promise.all(mapeadas.map(async (o) => {
-      try { o.piezas = mapearSolicitudesAPiezas(await ordenesService.obtenerDetallesTecnico(o.id)) }
-      catch { /* si falla el detalle, la orden queda sin piezas */ }
+      try {
+        o.piezas = mapearSolicitudesAPiezas(await ordenesService.obtenerDetallesTecnico(o.id))
+        o.detallesError = false
+      } catch {
+        o.detallesError = true // el error de detalle se muestra con opción de reintentar
+      }
     }))
     // Con sesión autenticada mandan SIEMPRE los datos reales (aunque la lista sea vacía):
     // nunca se conservan mocks, para no chocar con IDs de órdenes reales.
@@ -932,7 +944,23 @@ const cargarOrdenes = async () => {
     cargandoOrdenes.value = false
   }
 }
-onMounted(cargarOrdenes)
+const recargarDetallesOrden = async (o) => {
+  if (!o || !o.fromBackend) return
+  try {
+    o.piezas = mapearSolicitudesAPiezas(await ordenesService.obtenerDetallesTecnico(o.id))
+    o.detallesError = false
+  } catch {
+    o.detallesError = true
+  }
+}
+
+onMounted(() => {
+  // Con sesión real NO se muestran órdenes de ejemplo (evita IDs/código ficticios al cargar).
+  if (tieneSesion()) {
+    orders.value = []
+    cargarOrdenes()
+  }
+})
 
 const openRequestModal = (orderId = null, partCode = null) => {
   requestForm.value = {
@@ -957,7 +985,7 @@ const sendRequest = async () => {
   if (qty > part.stock) { requestError.value = `Solo hay ${part.stock} u. disponibles de "${part.name}".`; return }
 
   // Orden real (id numérico del backend) + sesión → persiste vía POST /ordenes/{id}/detalles
-  const ordenReal = tieneSesion() && /^\d+$/.test(String(order.id))
+  const ordenReal = Boolean(order.fromBackend) // identifica órdenes reales por bandera, no por id numérico
   if (ordenReal) {
     enviandoSolicitud.value = true
     try {

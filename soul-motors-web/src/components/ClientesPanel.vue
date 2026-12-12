@@ -117,6 +117,7 @@ const search = ref('')
 const initials = (n) => (n || '').split(' ').filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') || '?'
 
 const motoResumen = (c) => {
+  if (c?.motosError) return 'Error al cargar motos'
   const motos = Array.isArray(c?.motos) ? c.motos : []
   if (!motos.length) return 'Sin moto'
   const base = motos[0].label || motos[0].placa || 'Moto'

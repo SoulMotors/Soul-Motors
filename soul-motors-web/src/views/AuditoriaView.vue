@@ -1143,12 +1143,13 @@ onUnmounted(() => {
 }
 .au-detalle-tabla td {
   padding: 9px 12px;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
-  color: #f1f5f9;
+  border-bottom: 1px solid var(--border-color);
+  color: var(--text-primary);
   vertical-align: top;
   overflow-wrap: anywhere;
 }
-.au-dt-campo { font-weight: 700; color: #ffffff; width: 32%; }
-.au-dt-ant { color: #cbd5e1; }
-.au-dt-nuevo { color: #86efac; font-weight: 600; }
+.au-dt-campo { font-weight: 700; color: var(--text-primary); width: 32%; }
+.au-dt-ant { color: var(--text-secondary); }
+.au-dt-nuevo { color: #4ade80; font-weight: 600; }
+.light .au-dt-nuevo { color: #15803d; }
 </style>

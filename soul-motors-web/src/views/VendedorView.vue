@@ -134,8 +134,8 @@
               <span class="big-sub">CC {{ c?.documento || '—' }} · {{ c?.phone || 'Sin teléfono' }}</span>
             </div>
             <div class="big-end">
-              <strong>{{ c?.moto || 'Sin moto' }}</strong>
-              <span v-if="c?.placa" class="big-sub">{{ c.placa }}</span>
+              <strong>{{ c?.motosError ? 'Error al cargar motos' : (c?.moto || 'Sin moto') }}</strong>
+              <span v-if="!c?.motosError && c?.placa" class="big-sub">{{ c.placa }}</span>
               <span v-if="c?.motos && c.motos.length > 1" class="big-sub">+{{ c.motos.length - 1 }} más</span>
             </div>
             <button type="button" class="card-moto-btn" @click.stop="selectedClient = c"><Plus :size="14" /><span>Motos</span></button>
@@ -147,7 +147,7 @@
             <h4>{{ c?.name || c?.nombre || 'Sin nombre' }}</h4>
             <span class="big-sub">CC {{ c?.documento || '—' }}</span>
             <span class="big-sub">{{ c?.phone || 'Sin teléfono' }}</span>
-            <span class="big-chip">{{ c?.moto || 'Sin moto' }}<template v-if="c?.placa"> · {{ c.placa }}</template><template v-if="c?.motos && c.motos.length > 1"> · +{{ c.motos.length - 1 }} más</template></span>
+            <span class="big-chip"><template v-if="c?.motosError">Error al cargar motos</template><template v-else>{{ c?.moto || 'Sin moto' }}<template v-if="c?.placa"> · {{ c.placa }}</template><template v-if="c?.motos && c.motos.length > 1"> · +{{ c.motos.length - 1 }} más</template></template></span>
             <button type="button" class="card-moto-btn" @click.stop="selectedClient = c"><Plus :size="14" /><span>Editar / Motos</span></button>
           </div>
         </div>
