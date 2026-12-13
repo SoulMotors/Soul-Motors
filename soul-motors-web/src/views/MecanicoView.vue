@@ -130,6 +130,7 @@
           <button type="button" class="btn-retry" @click="cargarOrdenes">Reintentar</button>
         </div>
         <template v-else>
+        <p v-if="orderError" class="form-error ordenes-error" role="alert">{{ orderError }}</p>
         <p v-if="!filteredOrders.length" class="empty">{{ openOrders.length ? 'No hay órdenes que coincidan con la búsqueda.' : 'No tienes órdenes activas. Usa "Añadir reparación" para registrar una.' }}</p>
         <div class="orders-grid">
           <div v-for="o in filteredOrders" :key="o.id" class="order-card" tabindex="0" @click="openDetail(o.id)" @keydown.enter="openDetail(o.id)">
@@ -152,7 +153,7 @@
             <div class="order-footer">
               <span class="checklist-progress"><CheckSquare :size="14" /> Checklist {{ checklistDoneCount(o) }}/{{ checklistItems.length }}</span>
               <div class="order-actions">
-                <button class="btn-icon" :disabled="isClosed(o) || cronometrando" :aria-label="o.startedAt ? 'Pausar cronómetro' : 'Iniciar cronómetro'" @click.stop="toggleTimer(o)">
+                <button class="btn-icon" :disabled="isClosed(o) || cronometrando || avanzandoOrden" :aria-label="o.startedAt ? 'Pausar cronómetro' : 'Iniciar cronómetro'" @click.stop="toggleTimer(o)">
                   <Pause v-if="o.startedAt" :size="14" /><Play v-else :size="14" />
                 </button>
                 <button class="btn-action" @click.stop="openManage(o.id)">Gestionar</button>
@@ -250,7 +251,7 @@
         <div class="timer-row">
           <strong class="timer-big">{{ formatDuration(elapsedSec(manageOrder)) }}</strong>
           <span class="timer-est">{{ Math.round(timePercent(manageOrder)) }}% de la jornada (8 h)</span>
-          <button class="btn-timer" :disabled="isClosed(manageOrder) || cronometrando" @click="toggleTimer(manageOrder)">
+          <button class="btn-timer" :disabled="isClosed(manageOrder) || cronometrando || avanzandoOrden" @click="toggleTimer(manageOrder)">
             <Pause v-if="manageOrder.startedAt" :size="14" /><Play v-else :size="14" /><span>{{ manageOrder.startedAt ? 'Pausar' : 'Iniciar' }}</span>
           </button>
         </div>
@@ -275,28 +276,36 @@
 
       <div v-if="manageOrder.fromBackend" class="section-box">
         <div class="section-title"><ShieldCheck :size="14" /> Certificación de garantía</div>
-        <div class="garantia-grid">
-          <div class="form-group">
-            <label>Km de entrega</label>
-            <input v-model="garantiaForm.kmEntrega" type="number" min="0" class="form-input" />
+        <p v-if="manageOrder.garantiaError" class="form-error">
+          No se pudo recuperar la garantía de esta orden. El checklist mostrado puede estar incompleto.
+        </p>
+        <p v-if="manageOrder.garantia && manageOrder.garantia.certificada" class="moto-encontrada">
+          ✓ Garantía certificada (VIGENTE). Para modificarla, coordínalo con el administrador.
+        </p>
+        <template v-else>
+          <div class="garantia-grid">
+            <div class="form-group">
+              <label>Km de entrega</label>
+              <input v-model="garantiaForm.kmEntrega" type="number" min="0" class="form-input" />
+            </div>
+            <div class="form-group">
+              <label>Km límite de cobertura</label>
+              <input v-model="garantiaForm.kmLimiteCobertura" type="number" min="0" class="form-input" />
+            </div>
+            <div class="form-group">
+              <label>Días de cobertura (opcional)</label>
+              <input v-model="garantiaForm.diasCobertura" type="number" min="1" class="form-input" placeholder="30" />
+            </div>
           </div>
-          <div class="form-group">
-            <label>Km límite de cobertura</label>
-            <input v-model="garantiaForm.kmLimiteCobertura" type="number" min="0" class="form-input" />
-          </div>
-          <div class="form-group">
-            <label>Días de cobertura (opcional)</label>
-            <input v-model="garantiaForm.diasCobertura" type="number" min="1" class="form-input" placeholder="30" />
-          </div>
-        </div>
-        <p v-if="garantiaError" class="form-error">{{ garantiaError }}</p>
-        <button
-          class="btn-mini"
-          :disabled="checklistDoneCount(manageOrder) < checklistItems.length || emitiendoGarantia"
-          @click="emitirGarantia(manageOrder)"
-        >
-          {{ emitiendoGarantia ? 'Certificando…' : 'Certificar garantía y guardar checklist' }}
-        </button>
+          <p v-if="garantiaError" class="form-error">{{ garantiaError }}</p>
+          <button
+            class="btn-mini"
+            :disabled="checklistDoneCount(manageOrder) < checklistItems.length || emitiendoGarantia"
+            @click="emitirGarantia(manageOrder)"
+          >
+            {{ emitiendoGarantia ? 'Certificando…' : 'Certificar garantía y guardar checklist' }}
+          </button>
+        </template>
       </div>
 
       <div class="section-box">
@@ -322,7 +331,7 @@
       <p v-if="orderError" class="form-error">{{ orderError }}</p>
       <template #footer>
         <span class="hint-text">{{ nextEstado(manageOrder) ? 'Siguiente paso: ' + estadoLabel(nextEstado(manageOrder)) : 'La entrega al cliente la registra Caja o el Administrador.' }}</span>
-        <button class="btn-primary" :disabled="!nextEstado(manageOrder) || avanzandoOrden" @click="advanceOrder(manageOrder)">{{ avanzandoOrden ? 'Guardando…' : advanceLabel(manageOrder) }}</button>
+        <button class="btn-primary" :disabled="!puedeAvanzar(manageOrder) || avanzandoOrden || cronometrando" @click="advanceOrder(manageOrder)">{{ avanzandoOrden ? 'Guardando…' : advanceLabel(manageOrder) }}</button>
       </template>
     </BigModal>
 
@@ -366,6 +375,7 @@
                 maxlength="45"
                 placeholder="Ej: Yamaha FZ 25"
                 class="form-input"
+                :readonly="enSesion && !!motoEncontrada"
               />
             </div>
           </div>
@@ -385,6 +395,7 @@
               maxlength="60"
               placeholder="Nombre del cliente"
               class="form-input"
+              :readonly="enSesion && !!motoEncontrada"
               @input="sanitizarClienteReparacion"
             />
           </div>
@@ -706,7 +717,15 @@ const nextEstado = (o) => {
 const advanceLabel = (o) => {
   const n = nextEstado(o)
   if (!n) return normalizarEstadoInterno(o.estado) === 'FINALIZADA' ? 'Esperando entrega' : 'Orden cerrada'
+  if (o.fromBackend && normalizarEstadoInterno(o.estado) === 'DIAGNOSTICO') return 'El administrador debe pasarla a Pendiente'
   return n === 'FINALIZADA' ? 'Marcar como finalizada' : `Pasar a ${estadoLabel(n)}`
+}
+// El backend solo permite a un ADMINISTRADOR pasar de DIAGNOSTICO a PENDIENTE, así que
+// el mecánico no puede avanzar una orden real (fromBackend) que esté en DIAGNOSTICO.
+const puedeAvanzar = (o) => {
+  if (!nextEstado(o)) return false
+  if (o.fromBackend && normalizarEstadoInterno(o.estado) === 'DIAGNOSTICO') return false
+  return true
 }
 const checklistDoneCount = (o) => {
   if (!o?.checklist || typeof o.checklist !== 'object') return 0
@@ -747,7 +766,8 @@ const parseFechaMs = (iso) => {
   return Number.isFinite(t) ? t : Date.now()
 }
 const toggleTimer = async (o) => {
-  if (!o || isClosed(o) || cronometrando.value) return
+  // No se solapa con el avance/finalización de la orden.
+  if (!o || isClosed(o) || cronometrando.value || avanzandoOrden.value) return
 
   // Modo demo (orden de ejemplo, sin backend): cronómetro solo en memoria.
   if (!o.fromBackend) {
@@ -887,6 +907,11 @@ const openManage = (id) => {
 // Persiste el checklist técnico (los 5 chk) junto con la garantía de la orden real.
 const emitirGarantia = async (o) => {
   if (!o || emitiendoGarantia.value) return
+  // Evita recertificar: el backend reiniciaría estado/vencimiento de una garantía ya VIGENTE.
+  if (o.garantia?.certificada) {
+    garantiaError.value = 'Esta orden ya tiene una garantía certificada (VIGENTE). Para modificarla, coordínalo con el administrador.'
+    return
+  }
   if (checklistDoneCount(o) < checklistItems.length) {
     garantiaError.value = 'Completa el checklist técnico (los 5 parámetros) antes de certificar la garantía.'
     return
@@ -918,7 +943,7 @@ const emitirGarantia = async (o) => {
   emitiendoGarantia.value = true
   garantiaError.value = ''
   try {
-    await ordenesService.emitirGarantiaTecnico(o.id, {
+    const dto = await ordenesService.emitirGarantiaTecnico(o.id, {
       kmEntrega,
       kmLimiteCobertura: kmLimite,
       diasCobertura: dias,
@@ -929,7 +954,11 @@ const emitirGarantia = async (o) => {
       chkPruebaRutaAprobada: o.checklist.ruta,
       observacionesTecnicas: o.notas || null
     })
-    o.garantiaCertificada = true
+    // Refleja localmente lo persistido (checklist + datos de garantía) y la marca de certificada.
+    aplicarGarantiaAOrden(o, dto)
+    o.garantia = o.garantia || {}
+    o.garantia.certificada = true
+    o.garantiaError = false
     showToast(`Garantía certificada para ${o.code}.`)
   } catch (err) {
     garantiaError.value = err?.message || 'No se pudo certificar la garantía.'
@@ -942,11 +971,16 @@ const avanzandoOrden = ref(false)
 const advanceOrder = async (o) => {
   const next = nextEstado(o)
   if (!next) return
+  if (!puedeAvanzar(o)) {
+    orderError.value = 'El administrador debe pasar la orden de Diagnóstico a Pendiente.'
+    return
+  }
   if (next === 'FINALIZADA' && checklistDoneCount(o) < checklistItems.length) {
     orderError.value = 'Completa todo el checklist técnico (incluida la prueba de ruta) antes de finalizar.'
     return
   }
-  if (avanzandoOrden.value) return
+  // No se solapa con el cronómetro: una sola operación de orden a la vez.
+  if (avanzandoOrden.value || cronometrando.value) return
   orderError.value = ''
 
   // Modo demo (órdenes de ejemplo, sin backend): avance solo local.
@@ -1137,7 +1171,14 @@ const saveRepair = async () => {
       if (iniciarCronometro && nuevoId != null) {
         // Se usa el id devuelto por el backend, no una búsqueda por placa.
         const nueva = orders.value.find((o) => String(o.id) === String(nuevoId))
-        if (nueva) await toggleTimer(nueva)
+        if (nueva) {
+          orderError.value = ''
+          await toggleTimer(nueva)
+          // La orden ya se creó: si el cronómetro no arrancó, se avisa sin perder ese hecho.
+          if (orderError.value) showToast('La orden se creó, pero el cronómetro no se pudo iniciar. Inícialo desde la orden.')
+        } else {
+          showToast('La orden se creó, pero no se pudo ubicar para iniciar el cronómetro.')
+        }
       }
     } catch (err) {
       repairError.value = err?.message || 'No se pudo registrar la orden.'
@@ -1236,6 +1277,7 @@ const mapearOrdenTecnico = (dto) => ({
   actualizadoAtRaw: dto.actualizadoAt || dto.creadoAt || null,
   piezas: [],
   garantia: null,
+  garantiaError: false,
   fromBackend: true,
   detallesError: false
 })
@@ -1280,8 +1322,13 @@ const cargarOrdenes = async () => {
       }
       try {
         // Recupera el checklist certificado y los datos de garantía (GET /garantia).
+        // 404 = sin certificado aún (checklist vacío, sin error); otro fallo => se marca
+        // garantiaError para avisarlo en el modal en vez de mostrar un checklist vacío silencioso.
         aplicarGarantiaAOrden(o, await ordenesService.obtenerGarantiaTecnico(o.id))
-      } catch { /* best-effort: sin garantía aún o error puntual => checklist vacío */ }
+        o.garantiaError = false
+      } catch {
+        o.garantiaError = true
+      }
     }))
     // Con sesión autenticada mandan SIEMPRE los datos reales (aunque la lista sea vacía):
     // nunca se conservan mocks, para no chocar con IDs de órdenes reales.
@@ -1502,6 +1549,7 @@ const filteredHistory = computed(() => {
 .placa-input-row .form-input { flex: 1 1 auto; }
 .btn-buscar-placa { white-space: nowrap; flex-shrink: 0; }
 .moto-encontrada { font-size: 13px; color: #2ECC71; margin: -4px 0 4px; }
+.ordenes-error { margin: 0 0 12px; }
 .form-group.grow { flex: 1; min-width: 0; }
 .qty-group { width: 80px; }
 .form-group label { font-size: 11px; font-weight: 700; color: var(--text-secondary); }
