@@ -339,6 +339,30 @@ export const ordenesService = {
     }
   },
 
+  // Persiste el checklist técnico (chk*) junto con la garantía de la orden.
+  // POST /ordenes/{id}/garantia (autorizado para el mecánico asignado). El backend
+  // exige los 5 chk en true y kmLimiteCobertura >= kmEntrega; diasCobertura por
+  // defecto 30 si se omite.
+  async emitirGarantiaTecnico(ordenId, payload = {}) {
+    try {
+      const { data } = await api.post(`/ordenes/${ordenId}/garantia`, {
+        kmEntrega: payload.kmEntrega,
+        diasCobertura: payload.diasCobertura ?? null,
+        kmLimiteCobertura: payload.kmLimiteCobertura,
+        chkTorqueSeguridad: Boolean(payload.chkTorqueSeguridad),
+        chkFrenosTransmision: Boolean(payload.chkFrenosTransmision),
+        chkSistemaElectrico: Boolean(payload.chkSistemaElectrico),
+        chkEstanqueidadEmpaques: Boolean(payload.chkEstanqueidadEmpaques),
+        chkPruebaRutaAprobada: Boolean(payload.chkPruebaRutaAprobada),
+        seriesLotesPiezas: payload.seriesLotesPiezas ?? null,
+        observacionesTecnicas: payload.observacionesTecnicas ?? null
+      })
+      return data?.data && typeof data.data === 'object' ? data.data : data
+    } catch (err) {
+      throw new Error(extraerMensajeErrorApi(err, 'No se pudo certificar la garantía.'))
+    }
+  },
+
   async crearOrden(payload) {
     const estadoNormalizado = normalizarEstadoOrden(payload.estado)
     const estadoFinal = ESTADOS_ORDEN_VALIDOS.includes(estadoNormalizado) ? estadoNormalizado : 'PENDIENTE'

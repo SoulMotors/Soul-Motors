@@ -273,6 +273,32 @@
         </label>
       </div>
 
+      <div v-if="manageOrder.fromBackend" class="section-box">
+        <div class="section-title"><ShieldCheck :size="14" /> Certificación de garantía</div>
+        <div class="garantia-grid">
+          <div class="form-group">
+            <label>Km de entrega</label>
+            <input v-model="garantiaForm.kmEntrega" type="number" min="0" class="form-input" />
+          </div>
+          <div class="form-group">
+            <label>Km límite de cobertura</label>
+            <input v-model="garantiaForm.kmLimiteCobertura" type="number" min="0" class="form-input" />
+          </div>
+          <div class="form-group">
+            <label>Días de cobertura (opcional)</label>
+            <input v-model="garantiaForm.diasCobertura" type="number" min="1" class="form-input" placeholder="30" />
+          </div>
+        </div>
+        <p v-if="garantiaError" class="form-error">{{ garantiaError }}</p>
+        <button
+          class="btn-mini"
+          :disabled="checklistDoneCount(manageOrder) < checklistItems.length || emitiendoGarantia"
+          @click="emitirGarantia(manageOrder)"
+        >
+          {{ emitiendoGarantia ? 'Certificando…' : 'Certificar garantía y guardar checklist' }}
+        </button>
+      </div>
+
       <div class="section-box">
         <div class="section-title section-title-row">
           <span><PackageSearch :size="14" /> Repuestos solicitados</span>
@@ -809,7 +835,64 @@ const orderError = ref('')
 const detailOrder = computed(() => myOrders.value.find(o => o.id === detailOrderId.value) || null)
 const manageOrder = computed(() => myOrders.value.find(o => o.id === manageOrderId.value) || null)
 const openDetail = (id) => { detailOrderId.value = id }
-const openManage = (id) => { detailOrderId.value = null; manageOrderId.value = id; orderError.value = '' }
+const garantiaForm = ref({ kmEntrega: '', diasCobertura: '', kmLimiteCobertura: '' })
+const garantiaError = ref('')
+const emitiendoGarantia = ref(false)
+const openManage = (id) => {
+  detailOrderId.value = null
+  manageOrderId.value = id
+  orderError.value = ''
+  garantiaError.value = ''
+  const o = orders.value.find(x => x.id === id)
+  garantiaForm.value = { kmEntrega: o?.km ?? '', diasCobertura: '', kmLimiteCobertura: '' }
+}
+
+// Persiste el checklist técnico (los 5 chk) junto con la garantía de la orden real.
+const emitirGarantia = async (o) => {
+  if (!o || emitiendoGarantia.value) return
+  if (checklistDoneCount(o) < checklistItems.length) {
+    garantiaError.value = 'Completa el checklist técnico (los 5 parámetros) antes de certificar la garantía.'
+    return
+  }
+  const kmEntrega = Number(garantiaForm.value.kmEntrega)
+  const kmLimite = Number(garantiaForm.value.kmLimiteCobertura)
+  const diasRaw = String(garantiaForm.value.diasCobertura ?? '').trim()
+  const dias = diasRaw === '' ? null : Number(diasRaw)
+  if (!Number.isFinite(kmEntrega) || kmEntrega < 0) {
+    garantiaError.value = 'Indica un kilometraje de entrega válido.'
+    return
+  }
+  if (!Number.isFinite(kmLimite) || kmLimite < kmEntrega) {
+    garantiaError.value = 'El km límite de cobertura debe ser mayor o igual al km de entrega.'
+    return
+  }
+  if (dias !== null && (!Number.isFinite(dias) || dias <= 0)) {
+    garantiaError.value = 'Los días de cobertura deben ser mayores a 0.'
+    return
+  }
+
+  emitiendoGarantia.value = true
+  garantiaError.value = ''
+  try {
+    await ordenesService.emitirGarantiaTecnico(o.id, {
+      kmEntrega,
+      kmLimiteCobertura: kmLimite,
+      diasCobertura: dias,
+      chkTorqueSeguridad: o.checklist.torque,
+      chkFrenosTransmision: o.checklist.frenos,
+      chkSistemaElectrico: o.checklist.electrico,
+      chkEstanqueidadEmpaques: o.checklist.estanqueidad,
+      chkPruebaRutaAprobada: o.checklist.ruta,
+      observacionesTecnicas: o.notas || null
+    })
+    o.garantiaCertificada = true
+    showToast(`Garantía certificada para ${o.code}.`)
+  } catch (err) {
+    garantiaError.value = err?.message || 'No se pudo certificar la garantía.'
+  } finally {
+    emitiendoGarantia.value = false
+  }
+}
 
 const avanzandoOrden = ref(false)
 const advanceOrder = async (o) => {
@@ -1247,6 +1330,8 @@ const filteredHistory = computed(() => {
 .modal-body { display: flex; flex-direction: column; gap: 12px; }
 .form-row { display: flex; gap: 10px; }
 .form-group { display: flex; flex-direction: column; gap: 4px; }
+.garantia-grid { display: flex; flex-wrap: wrap; gap: 12px; }
+.garantia-grid .form-group { flex: 1 1 140px; }
 .form-group.grow { flex: 1; min-width: 0; }
 .qty-group { width: 80px; }
 .form-group label { font-size: 11px; font-weight: 700; color: var(--text-secondary); }
