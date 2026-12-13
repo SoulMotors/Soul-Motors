@@ -154,7 +154,9 @@
       </template>
 
       <template v-else-if="activeTab === 'citas'">
-        <p v-if="!filteredCitas.length" class="empty">No hay citas que coincidan con la búsqueda.</p>
+        <p v-if="citasError" class="empty cita-error">{{ citasError }}</p>
+        <p v-else-if="!citas.length" class="empty">La agenda está vacía.</p>
+        <p v-else-if="!filteredCitas.length" class="empty">No hay citas que coincidan con la búsqueda.</p>
         <div v-if="views.citas === 'list'" class="big-list">
           <div v-for="c in filteredCitas" :key="c.id" class="big-row clickable" tabindex="0" @click="selectedCita = c" @keydown.enter="selectedCita = c">
             <div class="big-time">
@@ -501,6 +503,7 @@ const guardandoCliente = ref(false)
 const guardandoCita = ref(false)
 
 const citas = ref([])
+const citasError = ref('')
 
 const cargarDatosMostrador = async () => {
   cargandoVentas.value = true
@@ -520,7 +523,13 @@ const cargarDatosMostrador = async () => {
         .catch(() => {})
     }
     if (ventasRes.status === 'fulfilled') sales.value = ventasRes.value
-    if (citasRes.status === 'fulfilled') citas.value = citasRes.value
+    if (citasRes.status === 'fulfilled') {
+      citas.value = citasRes.value
+      citasError.value = ''
+    } else {
+      citas.value = []
+      citasError.value = citasRes.reason?.message || 'No se pudo cargar la agenda de citas.'
+    }
   } finally {
     cargandoVentas.value = false
   }
@@ -1174,6 +1183,16 @@ const saveCita = async () => {
   font-size: 13px;
   color: var(--text-secondary);
   margin: 0;
+}
+
+/* Error de consulta / respuesta incompatible: se distingue de una agenda vacía. */
+.cita-error {
+  color: #dc2626;
+  font-weight: 600;
+  border: 1px solid rgba(220, 38, 38, 0.35);
+  border-radius: 10px;
+  padding: 10px 14px;
+  background: rgba(220, 38, 38, 0.08);
 }
 
 .big-list {
