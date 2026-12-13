@@ -5,6 +5,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -42,6 +43,15 @@ public interface OrdenTrabajoRepository extends JpaRepository<OrdenTrabajo, Long
               AND d.estado_solicitud IN ('SOLICITADA', 'APROBADA')
             """, nativeQuery = true)
     int contarPiezasActivas(@Param("ordenId") Long ordenId);
+
+    @Query(value = """
+            SELECT d.orden_id, COUNT(*)
+            FROM detalle_orden d
+            WHERE d.orden_id IN (:ordenIds)
+              AND d.estado_solicitud IN ('SOLICITADA', 'APROBADA')
+            GROUP BY d.orden_id
+            """, nativeQuery = true)
+    List<Object[]> contarPiezasActivasPorOrdenIds(@Param("ordenIds") Collection<Long> ordenIds);
 
     @Query(value = """
             SELECT EXISTS(

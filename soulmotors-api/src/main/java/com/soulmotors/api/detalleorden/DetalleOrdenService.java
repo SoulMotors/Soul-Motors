@@ -90,8 +90,8 @@ public class DetalleOrdenService {
     }
 
     @Transactional
-    public DetalleOrdenDto aprobarPieza(Long ordenId, Long detalleId, String usernameAdmin) {
-        Usuario admin = usuarioRepository.findByUsername(usernameAdmin)
+    public DetalleOrdenDto aprobarPieza(Long ordenId, Long detalleId, String identificadorAdmin) {
+        Usuario admin = usuarioRepository.findByCorreoOrUsername(identificadorAdmin)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Usuario no encontrado"));
 
         OrdenTrabajo orden = buscarOrdenConBloqueo(ordenId);
@@ -197,15 +197,22 @@ public class DetalleOrdenService {
 
     private void validarTitularidadMecanico(OrdenTrabajo orden) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null) return;
+        if (auth == null || !auth.isAuthenticated()
+                || auth.getName() == null || auth.getName().isBlank()
+                || "anonymousUser".equalsIgnoreCase(auth.getName())) {
+            return;
+        }
 
         boolean esMecanico = auth.getAuthorities().stream()
                 .anyMatch(a -> a.getAuthority().equals("ROLE_MECANICO"));
 
         if (esMecanico) {
-            String usernameAutenticado = auth.getName();
+            Usuario actual = usuarioRepository.findByCorreoOrUsername(auth.getName())
+                    .orElseThrow(() -> new AccessDeniedException(
+                            "No se pudo verificar la identidad del usuario autenticado."));
+
             if (orden.getMecanicoAsignado() == null
-                    || !usernameAutenticado.equalsIgnoreCase(orden.getMecanicoAsignado().getUsername())) {
+                    || !actual.getId().equals(orden.getMecanicoAsignado().getId())) {
                 throw new AccessDeniedException(
                         "No tienes permiso para acceder a una orden que no está asignada a ti.");
             }

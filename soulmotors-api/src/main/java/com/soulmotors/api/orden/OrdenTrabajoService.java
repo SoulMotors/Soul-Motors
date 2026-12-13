@@ -1,4 +1,4 @@
- package com.soulmotors.api.orden;
+package com.soulmotors.api.orden;
 
 import com.soulmotors.api.common.ConflictoException;
 import com.soulmotors.api.common.NoEncontradoException;
@@ -19,8 +19,13 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
 @Service
 public class OrdenTrabajoService {
@@ -49,7 +54,7 @@ public class OrdenTrabajoService {
         boolean esMecanico = actual != null && actual.getRol() == Rol.MECANICO;
         List<OrdenTrabajo> ordenes;
 
-        if (actual != null && actual.getRol() == Rol.MECANICO) {
+        if (esMecanico) {
             ordenes = ordenRepository.findByMecanicoAsignadoIdOrderByCreadoAtDesc(actual.getId());
             if (estado != null) {
                 ordenes = ordenes.stream().filter(o -> o.getEstado() == estado).toList();
@@ -59,7 +64,7 @@ public class OrdenTrabajoService {
         } else {
             ordenes = ordenRepository.findAllByOrderByCreadoAtDesc();
         }
-        return ordenes.stream().map(o -> mapearDtoConConteos(o, esMecanico)).toList();
+        return mapearDtosConConteos(ordenes, esMecanico);
     }
 
     @Transactional(readOnly = true)
@@ -107,6 +112,12 @@ public class OrdenTrabajoService {
     @Transactional
     public OrdenTrabajoDto crear(CrearOrdenRequest req) {
         Usuario actual = obtenerUsuarioAutenticado();
+        boolean esMecanico = actual != null && actual.getRol() == Rol.MECANICO;
+
+        if (esMecanico && !actual.getId().equals(req.mecanicoAsignadoId())) {
+            throw new AccessDeniedException("Un mecánico solo puede crear órdenes asignadas a sí mismo.");
+        }
+
         registrarActorEnSesionBd(actual);
 
         Vehiculo vehiculo = vehiculoRepository.findById(req.vehiculoId())
@@ -119,11 +130,18 @@ public class OrdenTrabajoService {
             throw new ConflictoException("El empleado asignado debe tener rol MECANICO y estar activo.");
         }
 
+        String prioridad = normalizarPrioridad(req.prioridad());
+        if (req.kilometrajeIngreso() != null && req.kilometrajeIngreso() < 0) {
+            throw new ConflictoException("El kilometraje de ingreso no puede ser negativo.");
+        }
+
         OrdenTrabajo orden = new OrdenTrabajo();
         orden.setVehiculo(vehiculo);
         orden.setMecanicoAsignado(mecanico);
         orden.setDescripcionIngreso(req.descripcionIngreso().trim());
         orden.setEstado(EstadoOrden.DIAGNOSTICO);
+        orden.setPrioridad(prioridad);
+        orden.setKilometrajeIngreso(req.kilometrajeIngreso());
         orden.setViabilidadTecnica(Boolean.TRUE);
 
         BigDecimal manoObra = req.costoManoObra() != null ? req.costoManoObra() : BigDecimal.ZERO;
@@ -146,7 +164,7 @@ public class OrdenTrabajoService {
             orden.setOrdenPadreGarantia(ordenPadre);
         }
 
-        return mapearDtoConConteos(ordenRepository.saveAndFlush(orden), false);
+        return OrdenTrabajoDto.from(ordenRepository.saveAndFlush(orden), esMecanico, 0, 0);
     }
 
     @Transactional
@@ -167,21 +185,15 @@ public class OrdenTrabajoService {
         LocalDateTime ahora = LocalDateTime.now();
 
         if ("INICIAR".equals(accion)) {
+            if (orden.getEstado() == EstadoOrden.FINALIZADA) {
+                throw new ConflictoException("No se puede iniciar el cronómetro en una orden FINALIZADA.");
+            }
             if (!Boolean.TRUE.equals(orden.getCronometroActivo())) {
                 orden.setCronometroActivo(Boolean.TRUE);
                 orden.setCronometroInicioAt(ahora);
             }
         } else if ("PAUSAR".equals(accion)) {
-            if (Boolean.TRUE.equals(orden.getCronometroActivo())) {
-                int acumulado = orden.getTiempoTrabajadoMin() != null ? orden.getTiempoTrabajadoMin() : 0;
-                if (orden.getCronometroInicioAt() != null) {
-                    long transcurrido = Math.max(0, Duration.between(orden.getCronometroInicioAt(), ahora).toMinutes());
-                    acumulado += (int) transcurrido;
-                }
-                orden.setTiempoTrabajadoMin(acumulado);
-                orden.setCronometroActivo(Boolean.FALSE);
-                orden.setCronometroInicioAt(null);
-            }
+            detenerCronometroSiActivo(orden, ahora);
         } else {
             throw new ConflictoException("Acción de cronómetro inválida. Use INICIAR o PAUSAR.");
         }
@@ -317,6 +329,10 @@ public class OrdenTrabajoService {
             default -> throw new ConflictoException("Transición de estado no permitida desde " + orden.getEstado());
         };
 
+        if (siguiente == EstadoOrden.FINALIZADA || siguiente == EstadoOrden.ENTREGADA) {
+            detenerCronometroSiActivo(orden, LocalDateTime.now());
+        }
+
         orden.setEstado(siguiente);
         return mapearDtoConConteos(ordenRepository.saveAndFlush(orden), esMecanico);
     }
@@ -370,10 +386,76 @@ public class OrdenTrabajoService {
             throw new ConflictoException("No se puede cancelar una orden que ya tiene un pago registrado.");
         }
 
+        detenerCronometroSiActivo(orden, LocalDateTime.now());
         orden.setEstado(EstadoOrden.CANCELADA);
         orden.setMotivoCancelacion(req.motivoCancelacion().trim());
 
         return mapearDtoConConteos(ordenRepository.saveAndFlush(orden), false);
+    }
+
+    private void detenerCronometroSiActivo(OrdenTrabajo orden, LocalDateTime ahora) {
+        if (Boolean.TRUE.equals(orden.getCronometroActivo())) {
+            int acumulado = orden.getTiempoTrabajadoMin() != null ? orden.getTiempoTrabajadoMin() : 0;
+            if (orden.getCronometroInicioAt() != null) {
+                long transcurrido = Math.max(0, Duration.between(orden.getCronometroInicioAt(), ahora).toMinutes());
+                acumulado += (int) transcurrido;
+            }
+            orden.setTiempoTrabajadoMin(acumulado);
+            orden.setCronometroActivo(Boolean.FALSE);
+            orden.setCronometroInicioAt(null);
+        }
+    }
+
+    private String normalizarPrioridad(String prioridadReq) {
+        if (prioridadReq == null || prioridadReq.isBlank()) {
+            return "MEDIA";
+        }
+        String normalizada = prioridadReq.trim().toUpperCase(Locale.ROOT);
+        if (!"ALTA".equals(normalizada) && !"MEDIA".equals(normalizada) && !"BAJA".equals(normalizada)) {
+            throw new ConflictoException("La prioridad debe ser ALTA, MEDIA o BAJA.");
+        }
+        return normalizada;
+    }
+
+    private List<OrdenTrabajoDto> mapearDtosConConteos(List<OrdenTrabajo> ordenes, boolean ocultarMontos) {
+        if (ordenes.isEmpty()) {
+            return List.of();
+        }
+        List<Long> ordenIds = ordenes.stream()
+                .map(OrdenTrabajo::getId)
+                .filter(Objects::nonNull)
+                .toList();
+
+        if (ordenIds.isEmpty()) {
+            return ordenes.stream()
+                    .map(o -> OrdenTrabajoDto.from(o, ocultarMontos, 0, 0))
+                    .toList();
+        }
+
+        Map<Long, Integer> piezasPorOrden = new HashMap<>();
+        List<Object[]> conteosPiezas = ordenRepository.contarPiezasActivasPorOrdenIds(ordenIds);
+        if (conteosPiezas != null) {
+            for (Object[] fila : conteosPiezas) {
+                if (fila != null && fila.length >= 2 && fila[0] != null && fila[1] != null) {
+                    piezasPorOrden.put(((Number) fila[0]).longValue(), ((Number) fila[1]).intValue());
+                }
+            }
+        }
+
+        Set<Long> ordenesConGarantia = garantiaRepository.findOrdenIdsConGarantia(ordenIds);
+        if (ordenesConGarantia == null) {
+            ordenesConGarantia = Collections.emptySet();
+        }
+        Set<Long> garantiasFinal = ordenesConGarantia;
+
+        return ordenes.stream()
+                .map(o -> {
+                    Long ordenId = o.getId();
+                    int piezas = (ordenId != null) ? piezasPorOrden.getOrDefault(ordenId, 0) : 0;
+                    int checklist = (ordenId != null && garantiasFinal.contains(ordenId)) ? 5 : 0;
+                    return OrdenTrabajoDto.from(o, ocultarMontos, piezas, checklist);
+                })
+                .toList();
     }
 
     private OrdenTrabajoDto mapearDtoConConteos(OrdenTrabajo o, boolean ocultarMontos) {

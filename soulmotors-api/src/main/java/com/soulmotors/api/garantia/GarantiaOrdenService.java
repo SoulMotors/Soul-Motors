@@ -1,4 +1,4 @@
-package com.soulmotors.api.garantia;
+ package com.soulmotors.api.garantia;
 
 import com.soulmotors.api.common.ConflictoException;
 import com.soulmotors.api.common.NoEncontradoException;
@@ -36,11 +36,10 @@ public class GarantiaOrdenService {
         OrdenTrabajo orden = ordenRepository.findById(ordenId)
                 .orElseThrow(() -> new NoEncontradoException("No existe la orden de trabajo con id=" + ordenId));
 
-        Usuario actual = obtenerUsuarioAutenticado();
-        if (actual != null && actual.getRol() == Rol.MECANICO
-                && !orden.getMecanicoAsignado().getId().equals(actual.getId())) {
-            throw new AccessDeniedException("No tienes permiso para consultar la garantía de una orden asignada a otro mecánico.");
-        }
+        validarTitularidadMecanico(
+                orden,
+                "No tienes permiso para consultar la garantía de una orden asignada a otro mecánico."
+        );
 
         GarantiaOrden garantia = garantiaRepository.findByOrdenId(ordenId)
                 .orElseThrow(() -> new NoEncontradoException("La orden id=" + ordenId + " aún no tiene certificado de garantía."));
@@ -56,11 +55,10 @@ public class GarantiaOrdenService {
             throw new ConflictoException("No se puede modificar el checklist de una orden en estado " + orden.getEstado());
         }
 
-        Usuario actual = obtenerUsuarioAutenticado();
-        if (actual != null && actual.getRol() == Rol.MECANICO
-                && !orden.getMecanicoAsignado().getId().equals(actual.getId())) {
-            throw new AccessDeniedException("Solo el mecánico asignado o un administrador puede registrar el checklist.");
-        }
+        validarTitularidadMecanico(
+                orden,
+                "Solo el mecánico asignado o un administrador puede registrar el checklist."
+        );
 
         boolean todosAprobados = Boolean.TRUE.equals(req.chkTorqueSeguridad())
                 && Boolean.TRUE.equals(req.chkFrenosTransmision())
@@ -104,11 +102,23 @@ public class GarantiaOrdenService {
         return GarantiaDto.from(garantiaRepository.save(garantia));
     }
 
-    private Usuario obtenerUsuarioAutenticado() {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null || !auth.isAuthenticated()) {
-            return null;
+    private void validarTitularidadMecanico(OrdenTrabajo orden, String mensajeDenegado) {
+        Usuario actual = obtenerUsuarioAutenticadoRequerido();
+        if (actual.getRol() == Rol.MECANICO
+                && (orden.getMecanicoAsignado() == null
+                || !orden.getMecanicoAsignado().getId().equals(actual.getId()))) {
+            throw new AccessDeniedException(mensajeDenegado);
         }
-        return usuarioRepository.findByUsername(auth.getName()).orElse(null);
+    }
+
+    private Usuario obtenerUsuarioAutenticadoRequerido() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !auth.isAuthenticated()
+                || auth.getName() == null || auth.getName().isBlank()
+                || "anonymousUser".equalsIgnoreCase(auth.getName())) {
+            throw new AccessDeniedException("Usuario no autenticado.");
+        }
+        return usuarioRepository.findByCorreoOrUsername(auth.getName())
+                .orElseThrow(() -> new AccessDeniedException("No se pudo verificar la identidad del usuario autenticado."));
     }
 }
