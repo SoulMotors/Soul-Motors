@@ -327,6 +327,18 @@ export const ordenesService = {
     }
   },
 
+  // Controla el cronómetro de la orden (accion: 'INICIAR' | 'PAUSAR'). Solo el
+  // mecánico asignado puede operarlo; el backend acumula tiempoTrabajadoMin y lo
+  // devuelve en el OrdenTecnicoDto.
+  async cronometroOrdenTecnico(ordenId, accion) {
+    try {
+      const { data } = await api.patch(`/ordenes/${ordenId}/cronometro`, { accion })
+      return data?.data && typeof data.data === 'object' ? data.data : data
+    } catch (err) {
+      throw new Error(extraerMensajeErrorApi(err, 'No se pudo actualizar el cronómetro.'))
+    }
+  },
+
   async crearOrden(payload) {
     const estadoNormalizado = normalizarEstadoOrden(payload.estado)
     const estadoFinal = ESTADOS_ORDEN_VALIDOS.includes(estadoNormalizado) ? estadoNormalizado : 'PENDIENTE'

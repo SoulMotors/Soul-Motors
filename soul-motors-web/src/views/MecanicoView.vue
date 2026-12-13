@@ -152,7 +152,7 @@
             <div class="order-footer">
               <span class="checklist-progress"><CheckSquare :size="14" /> Checklist {{ checklistDoneCount(o) }}/{{ checklistItems.length }}</span>
               <div class="order-actions">
-                <button class="btn-icon" :disabled="isClosed(o)" :aria-label="o.startedAt ? 'Pausar cronómetro' : 'Iniciar cronómetro'" @click.stop="toggleTimer(o)">
+                <button class="btn-icon" :disabled="isClosed(o) || cronometrando" :aria-label="o.startedAt ? 'Pausar cronómetro' : 'Iniciar cronómetro'" @click.stop="toggleTimer(o)">
                   <Pause v-if="o.startedAt" :size="14" /><Play v-else :size="14" />
                 </button>
                 <button class="btn-action" @click.stop="openManage(o.id)">Gestionar</button>
@@ -250,7 +250,7 @@
         <div class="timer-row">
           <strong class="timer-big">{{ formatDuration(elapsedSec(manageOrder)) }}</strong>
           <span class="timer-est">{{ Math.round(timePercent(manageOrder)) }}% de la jornada (8 h)</span>
-          <button class="btn-timer" :disabled="isClosed(manageOrder)" @click="toggleTimer(manageOrder)">
+          <button class="btn-timer" :disabled="isClosed(manageOrder) || cronometrando" @click="toggleTimer(manageOrder)">
             <Pause v-if="manageOrder.startedAt" :size="14" /><Play v-else :size="14" /><span>{{ manageOrder.startedAt ? 'Pausar' : 'Iniciar' }}</span>
           </button>
         </div>
@@ -689,11 +689,50 @@ const pauseTimer = (o) => {
   o.realSec += Math.max(0, (Date.now() - o.startedAt) / 1000)
   o.startedAt = null
 }
-const toggleTimer = (o) => {
-  if (isClosed(o)) return
-  if (o.startedAt) { pauseTimer(o); return }
-  myOrders.value.forEach(x => { if (x !== o) pauseTimer(x) })
-  o.startedAt = Date.now()
+const cronometrando = ref(false)
+const sincronizarTiempo = (o, dto) => {
+  const min = Number(dto?.tiempoTrabajadoMin)
+  if (Number.isFinite(min) && min >= 0) o.realSec = min * 60
+}
+const toggleTimer = async (o) => {
+  if (!o || isClosed(o) || cronometrando.value) return
+
+  // Modo demo (orden de ejemplo, sin backend): cronómetro solo en memoria.
+  if (!o.fromBackend) {
+    if (o.startedAt) { pauseTimer(o); return }
+    myOrders.value.forEach(x => { if (x !== o) pauseTimer(x) })
+    o.startedAt = Date.now()
+    return
+  }
+
+  cronometrando.value = true
+  orderError.value = ''
+  const estabaCorriendo = Boolean(o.startedAt)
+  try {
+    if (estabaCorriendo) {
+      pauseTimer(o)
+      sincronizarTiempo(o, await ordenesService.cronometroOrdenTecnico(o.id, 'PAUSAR'))
+    } else {
+      // El backend no pausa otras órdenes por sí solo: pausamos las activas del
+      // mecánico (local y en backend) antes de iniciar esta.
+      for (const x of myOrders.value) {
+        if (x === o || !x.startedAt) continue
+        pauseTimer(x)
+        if (x.fromBackend) {
+          try {
+            sincronizarTiempo(x, await ordenesService.cronometroOrdenTecnico(x.id, 'PAUSAR'))
+          } catch { /* best-effort: la otra orden queda pausada localmente */ }
+        }
+      }
+      o.startedAt = Date.now()
+      await ordenesService.cronometroOrdenTecnico(o.id, 'INICIAR')
+    }
+  } catch (err) {
+    if (!estabaCorriendo) pauseTimer(o) // revierte el arranque optimista
+    orderError.value = err?.message || 'No se pudo actualizar el cronómetro.'
+  } finally {
+    cronometrando.value = false
+  }
 }
 
 const countByEstado = (e) => myOrders.value.filter(o => normalizarEstadoInterno(o.estado) === normalizarEstadoInterno(e)).length
