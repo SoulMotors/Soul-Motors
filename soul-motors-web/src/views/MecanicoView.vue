@@ -10,7 +10,7 @@
     @logout="$emit('change-view', 'login')"
   >
     <template #header-extra>
-      <div class="role-chip"><Wrench :size="14" /><span>{{ currentMechanic.name }}</span></div>
+      <div class="role-chip"><Wrench :size="14" /><span>{{ nombreUsuario }}</span></div>
     </template>
 
     <section class="card main-card">
@@ -459,6 +459,7 @@ import ProductDetailModal from '../components/ProductDetailModal.vue'
 import BigModal from '../components/BigModal.vue'
 import { listarPiezasTaller } from '../services/inventarioService'
 import { ordenesService } from '../services/ordenesService'
+import { obtenerUsuarioActual } from '../utils/authRol'
 
 const props = defineProps({ isDarkMode: Boolean, userEmail: { type: String, default: '' } })
 defineEmits(['change-view', 'toggle-theme'])
@@ -501,6 +502,16 @@ const normalize = (s) => String(s || '').toLowerCase().normalize('NFD').replace(
 const currentMechanic = computed(() => {
   const local = normalize((props.userEmail || '').split('@')[0])
   return mechanics.find(m => m.keys.some(k => local.includes(k))) || mechanics[0]
+})
+
+// Nombre del usuario autenticado (sesión): su nombre y, si no viene, el correo.
+// Nunca se recurre al directorio mock de mecánicos para el nombre visible.
+const nombreUsuario = computed(() => {
+  const u = obtenerUsuarioActual()
+  const nombre = u?.nombre ? String(u.nombre).trim() : ''
+  if (nombre) return nombre
+  const correo = String(u?.correo || u?.email || props.userEmail || '').trim()
+  return correo || 'Mecánico'
 })
 
 const partsCatalog = ref([])
@@ -1186,6 +1197,6 @@ const filteredHistory = computed(() => {
 .form-error { font-size: 12px; color: #E74C3C; margin: 0; }
 .btn-save { background: #E67E22; color: #FFF; border: none; border-radius: 8px; padding: 10px 16px; font-weight: 600; cursor: pointer; transition: background-color 0.2s; }
 .btn-save:hover { background: #D35400; }
-.toast { position: fixed; bottom: 24px; right: 24px; background: var(--bg-card); color: var(--text-primary); border: 1px solid #E67E22; border-left-width: 4px; border-radius: 10px; padding: 12px 16px; font-size: 13px; font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,0.3); z-index: 200; }
+.toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); max-width: calc(100vw - 32px); text-align: center; background: var(--bg-card); color: var(--text-primary); border: 1px solid #E67E22; border-left-width: 4px; border-radius: 10px; padding: 12px 16px; font-size: 13px; font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,0.3); z-index: 3000; }
 @media (max-width: 768px) { .orders-grid { grid-template-columns: 1fr; } .detail-grid { grid-template-columns: 1fr 1fr; } .form-row { flex-direction: column; } .big-row { flex-wrap: wrap; } }
 </style>

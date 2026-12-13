@@ -135,7 +135,6 @@
               <label>Hasta</label>
               <input v-model="rotacionRango.hasta" type="date" class="range-date-input" />
             </div>
-            <button type="button" class="range-reset-btn" @click="rotacionFiltro = 'mes'">Mes actual</button>
           </div>
 
           <div class="kpi-top-strip">

@@ -20,9 +20,6 @@
         </div>
 
         <div class="au-controls">
-          <span class="au-badge" :class="{ online: conectadoApi }">
-            {{ conectadoApi ? 'API Auditoría conectada' : 'Sin conexión a API' }}
-          </span>
           <button type="button" class="btn-refrescar" :disabled="cargando" @click="buscar(0)">
             {{ cargando ? 'Cargando...' : 'Actualizar' }}
           </button>
@@ -795,7 +792,7 @@ onUnmounted(() => {
 
 .btn-limpiar {
   background: var(--input-bg);
-  color: #f8fafc;
+  color: var(--text-primary);
   border-color: var(--border-color);
 }
 
@@ -851,7 +848,7 @@ onUnmounted(() => {
 .filtro-campo label {
   font-size: 11px;
   font-weight: 700;
-  color: #e2e8f0;
+  color: var(--text-secondary);
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
@@ -863,7 +860,7 @@ onUnmounted(() => {
   padding: 9px 12px;
   font-size: 13px;
   font-weight: 500;
-  color: #f8fafc;
+  color: var(--text-primary);
   background: var(--input-bg);
   outline: none;
 }

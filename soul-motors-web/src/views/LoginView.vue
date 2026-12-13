@@ -207,6 +207,25 @@ const handleLogin = async () => {
   border-color: #E67E22;
 }
 
+/* El autofill de Chrome/Edge pinta fondo claro; lo forzamos al color del tema activo. */
+.login-container.dark-theme .form-group input:-webkit-autofill,
+.login-container.dark-theme .form-group input:-webkit-autofill:hover,
+.login-container.dark-theme .form-group input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px #232428 inset;
+  -webkit-text-fill-color: #F2F2F2;
+  caret-color: #F2F2F2;
+  transition: background-color 5000s ease-in-out 0s;
+}
+
+.login-container.light-theme .form-group input:-webkit-autofill,
+.login-container.light-theme .form-group input:-webkit-autofill:hover,
+.login-container.light-theme .form-group input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px #FFFFFF inset;
+  -webkit-text-fill-color: #1E293B;
+  caret-color: #1E293B;
+  transition: background-color 5000s ease-in-out 0s;
+}
+
 .error-text {
   margin: 0;
   color: #ef4444;
