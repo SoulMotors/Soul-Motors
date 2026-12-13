@@ -296,7 +296,7 @@
       <p v-if="orderError" class="form-error">{{ orderError }}</p>
       <template #footer>
         <span class="hint-text">{{ nextEstado(manageOrder) ? 'Siguiente paso: ' + estadoLabel(nextEstado(manageOrder)) : 'La entrega al cliente la registra Caja o el Administrador.' }}</span>
-        <button class="btn-primary" :disabled="!nextEstado(manageOrder)" @click="advanceOrder(manageOrder)">{{ advanceLabel(manageOrder) }}</button>
+        <button class="btn-primary" :disabled="!nextEstado(manageOrder) || avanzandoOrden" @click="advanceOrder(manageOrder)">{{ avanzandoOrden ? 'Guardando…' : advanceLabel(manageOrder) }}</button>
       </template>
     </BigModal>
 
@@ -761,17 +761,38 @@ const manageOrder = computed(() => myOrders.value.find(o => o.id === manageOrder
 const openDetail = (id) => { detailOrderId.value = id }
 const openManage = (id) => { detailOrderId.value = null; manageOrderId.value = id; orderError.value = '' }
 
-const advanceOrder = (o) => {
+const avanzandoOrden = ref(false)
+const advanceOrder = async (o) => {
   const next = nextEstado(o)
   if (!next) return
   if (next === 'FINALIZADA' && checklistDoneCount(o) < checklistItems.length) {
     orderError.value = 'Completa todo el checklist técnico (incluida la prueba de ruta) antes de finalizar.'
     return
   }
+  if (avanzandoOrden.value) return
   orderError.value = ''
-  if (next === 'FINALIZADA') pauseTimer(o)
-  o.estado = next
-  showToast(`${o.code} pasó a ${estadoLabel(next)}.`)
+
+  // Modo demo (órdenes de ejemplo, sin backend): avance solo local.
+  if (!o.fromBackend) {
+    if (next === 'FINALIZADA') pauseTimer(o)
+    o.estado = next
+    showToast(`${o.code} pasó a ${estadoLabel(next)}.`)
+    return
+  }
+
+  // Con backend: se persiste con /avanzar; el backend calcula y confirma el estado.
+  avanzandoOrden.value = true
+  try {
+    const actualizada = await ordenesService.avanzarOrdenTecnico(o.id)
+    const estadoBackend = actualizada?.estado
+    o.estado = estadoBackend ? normalizarEstadoInterno(estadoBackend) : next
+    if (normalizarEstadoInterno(o.estado) === 'FINALIZADA') pauseTimer(o)
+    showToast(`${o.code} pasó a ${estadoLabel(o.estado)}.`)
+  } catch (err) {
+    orderError.value = err?.message || 'No se pudo actualizar el estado de la orden.'
+  } finally {
+    avanzandoOrden.value = false
+  }
 }
 
 const showRepairModal = ref(false)

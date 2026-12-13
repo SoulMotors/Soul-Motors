@@ -316,6 +316,17 @@ export const ordenesService = {
     }
   },
 
+  // Avanza la orden al siguiente estado desde el panel del mecánico. El backend
+  // (/avanzar, autorizado para MECANICO) calcula el estado destino y lo devuelve.
+  async avanzarOrdenTecnico(ordenId) {
+    try {
+      const { data } = await api.patch(`/ordenes/${ordenId}/avanzar`)
+      return data?.data && typeof data.data === 'object' ? data.data : data
+    } catch (err) {
+      throw new Error(extraerMensajeErrorApi(err, 'No se pudo actualizar el estado de la orden.'))
+    }
+  },
+
   async crearOrden(payload) {
     const estadoNormalizado = normalizarEstadoOrden(payload.estado)
     const estadoFinal = ESTADOS_ORDEN_VALIDOS.includes(estadoNormalizado) ? estadoNormalizado : 'PENDIENTE'
