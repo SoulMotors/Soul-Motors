@@ -504,10 +504,14 @@ const currentMechanic = computed(() => {
   return mechanics.find(m => m.keys.some(k => local.includes(k))) || mechanics[0]
 })
 
-// Nombre real del usuario autenticado (de la sesión), no el del directorio mock.
+// Nombre del usuario autenticado (sesión): su nombre y, si no viene, el correo.
+// Nunca se recurre al directorio mock de mecánicos para el nombre visible.
 const nombreUsuario = computed(() => {
   const u = obtenerUsuarioActual()
-  return (u?.nombre && String(u.nombre).trim()) || currentMechanic.value.name
+  const nombre = u?.nombre ? String(u.nombre).trim() : ''
+  if (nombre) return nombre
+  const correo = String(u?.correo || u?.email || props.userEmail || '').trim()
+  return correo || 'Mecánico'
 })
 
 const partsCatalog = ref([])
