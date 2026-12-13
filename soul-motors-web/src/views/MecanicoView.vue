@@ -10,7 +10,7 @@
     @logout="$emit('change-view', 'login')"
   >
     <template #header-extra>
-      <div class="role-chip"><Wrench :size="14" /><span>{{ currentMechanic.name }}</span></div>
+      <div class="role-chip"><Wrench :size="14" /><span>{{ nombreUsuario }}</span></div>
     </template>
 
     <section class="card main-card">
@@ -296,7 +296,7 @@
       <p v-if="orderError" class="form-error">{{ orderError }}</p>
       <template #footer>
         <span class="hint-text">{{ nextEstado(manageOrder) ? 'Siguiente paso: ' + estadoLabel(nextEstado(manageOrder)) : 'La entrega al cliente la registra Caja o el Administrador.' }}</span>
-        <button class="btn-primary" :disabled="!nextEstado(manageOrder)" @click="advanceOrder(manageOrder)">{{ advanceLabel(manageOrder) }}</button>
+        <button class="btn-primary" :disabled="!nextEstado(manageOrder) || avanzandoOrden" @click="advanceOrder(manageOrder)">{{ avanzandoOrden ? 'Guardando…' : advanceLabel(manageOrder) }}</button>
       </template>
     </BigModal>
 
@@ -459,6 +459,7 @@ import ProductDetailModal from '../components/ProductDetailModal.vue'
 import BigModal from '../components/BigModal.vue'
 import { listarPiezasTaller } from '../services/inventarioService'
 import { ordenesService } from '../services/ordenesService'
+import { obtenerUsuarioActual } from '../utils/authRol'
 
 const props = defineProps({ isDarkMode: Boolean, userEmail: { type: String, default: '' } })
 defineEmits(['change-view', 'toggle-theme'])
@@ -501,6 +502,16 @@ const normalize = (s) => String(s || '').toLowerCase().normalize('NFD').replace(
 const currentMechanic = computed(() => {
   const local = normalize((props.userEmail || '').split('@')[0])
   return mechanics.find(m => m.keys.some(k => local.includes(k))) || mechanics[0]
+})
+
+// Nombre del usuario autenticado (sesión): su nombre y, si no viene, el correo.
+// Nunca se recurre al directorio mock de mecánicos para el nombre visible.
+const nombreUsuario = computed(() => {
+  const u = obtenerUsuarioActual()
+  const nombre = u?.nombre ? String(u.nombre).trim() : ''
+  if (nombre) return nombre
+  const correo = String(u?.correo || u?.email || props.userEmail || '').trim()
+  return correo || 'Mecánico'
 })
 
 const partsCatalog = ref([])
@@ -761,17 +772,38 @@ const manageOrder = computed(() => myOrders.value.find(o => o.id === manageOrder
 const openDetail = (id) => { detailOrderId.value = id }
 const openManage = (id) => { detailOrderId.value = null; manageOrderId.value = id; orderError.value = '' }
 
-const advanceOrder = (o) => {
+const avanzandoOrden = ref(false)
+const advanceOrder = async (o) => {
   const next = nextEstado(o)
   if (!next) return
   if (next === 'FINALIZADA' && checklistDoneCount(o) < checklistItems.length) {
     orderError.value = 'Completa todo el checklist técnico (incluida la prueba de ruta) antes de finalizar.'
     return
   }
+  if (avanzandoOrden.value) return
   orderError.value = ''
-  if (next === 'FINALIZADA') pauseTimer(o)
-  o.estado = next
-  showToast(`${o.code} pasó a ${estadoLabel(next)}.`)
+
+  // Modo demo (órdenes de ejemplo, sin backend): avance solo local.
+  if (!o.fromBackend) {
+    if (next === 'FINALIZADA') pauseTimer(o)
+    o.estado = next
+    showToast(`${o.code} pasó a ${estadoLabel(next)}.`)
+    return
+  }
+
+  // Con backend: se persiste con /avanzar; el backend calcula y confirma el estado.
+  avanzandoOrden.value = true
+  try {
+    const actualizada = await ordenesService.avanzarOrdenTecnico(o.id)
+    const estadoBackend = actualizada?.estado
+    o.estado = estadoBackend ? normalizarEstadoInterno(estadoBackend) : next
+    if (normalizarEstadoInterno(o.estado) === 'FINALIZADA') pauseTimer(o)
+    showToast(`${o.code} pasó a ${estadoLabel(o.estado)}.`)
+  } catch (err) {
+    orderError.value = err?.message || 'No se pudo actualizar el estado de la orden.'
+  } finally {
+    avanzandoOrden.value = false
+  }
 }
 
 const showRepairModal = ref(false)
@@ -1186,6 +1218,6 @@ const filteredHistory = computed(() => {
 .form-error { font-size: 12px; color: #E74C3C; margin: 0; }
 .btn-save { background: #E67E22; color: #FFF; border: none; border-radius: 8px; padding: 10px 16px; font-weight: 600; cursor: pointer; transition: background-color 0.2s; }
 .btn-save:hover { background: #D35400; }
-.toast { position: fixed; bottom: 24px; right: 24px; background: var(--bg-card); color: var(--text-primary); border: 1px solid #E67E22; border-left-width: 4px; border-radius: 10px; padding: 12px 16px; font-size: 13px; font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,0.3); z-index: 200; }
+.toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); max-width: calc(100vw - 32px); text-align: center; background: var(--bg-card); color: var(--text-primary); border: 1px solid #E67E22; border-left-width: 4px; border-radius: 10px; padding: 12px 16px; font-size: 13px; font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,0.3); z-index: 3000; }
 @media (max-width: 768px) { .orders-grid { grid-template-columns: 1fr; } .detail-grid { grid-template-columns: 1fr 1fr; } .form-row { flex-direction: column; } .big-row { flex-wrap: wrap; } }
 </style>

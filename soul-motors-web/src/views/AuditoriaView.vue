@@ -20,9 +20,6 @@
         </div>
 
         <div class="au-controls">
-          <span class="au-badge" :class="{ online: conectadoApi }">
-            {{ conectadoApi ? 'API Auditoría conectada' : 'Sin conexión a API' }}
-          </span>
           <button type="button" class="btn-refrescar" :disabled="cargando" @click="buscar(0)">
             {{ cargando ? 'Cargando...' : 'Actualizar' }}
           </button>
@@ -215,21 +212,14 @@ import { ClipboardList, DollarSign, LayoutDashboard, Package, Users } from 'luci
 import AppShell from '../components/AppShell.vue'
 import { consultarAuditoria, listarTablasAuditadas } from '../services/auditoriaService'
 import { normalizarRol, obtenerRolActual } from '../utils/authRol'
+import { navItemsPorRol } from '../config/navItems'
 
 defineProps({ isDarkMode: Boolean })
 const emit = defineEmits(['change-view', 'toggle-theme'])
 
 const router = useRouter()
 
-const navItems = [
-  { key: 'ordenes', label: 'Órdenes', icon: ClipboardList },
-  { key: 'finanzas', label: 'Finanzas', icon: DollarSign },
-  { key: 'inventario', label: 'Inventario', icon: Package },
-  { key: 'trabajadores', label: 'Trabajadores', icon: Users },
-  { key: 'auditoria', label: 'Auditoría', icon: LayoutDashboard },
-  { key: 'dashboard-bi', label: 'Dashboard BI', icon: LayoutDashboard },
-  { key: 'proveedores', label: 'Proveedores', icon: Package }
-]
+const navItems = computed(() => navItemsPorRol(normalizarRol(obtenerRolActual())))
 
 const handleNavigate = (key) => {
   if (key === 'auditoria') return
@@ -795,7 +785,7 @@ onUnmounted(() => {
 
 .btn-limpiar {
   background: var(--input-bg);
-  color: #f8fafc;
+  color: var(--text-primary);
   border-color: var(--border-color);
 }
 
@@ -851,7 +841,7 @@ onUnmounted(() => {
 .filtro-campo label {
   font-size: 11px;
   font-weight: 700;
-  color: #e2e8f0;
+  color: var(--text-secondary);
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
@@ -863,7 +853,7 @@ onUnmounted(() => {
   padding: 9px 12px;
   font-size: 13px;
   font-weight: 500;
-  color: #f8fafc;
+  color: var(--text-primary);
   background: var(--input-bg);
   outline: none;
 }

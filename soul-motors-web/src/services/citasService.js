@@ -1,7 +1,5 @@
 import api from './api'
 
-const CITAS_STORAGE_KEY = 'soul_motors_vendedor_citas_v1'
-
 const hoyISO = () => {
   const ahora = new Date()
   const y = ahora.getFullYear()
@@ -9,11 +7,6 @@ const hoyISO = () => {
   const d = String(ahora.getDate()).padStart(2, '0')
   return `${y}-${m}-${d}`
 }
-
-const citasPorDefecto = () => [
-  { id: 1, date: hoyISO(), time24: '09:00', cliente: 'Alejandro Morales', moto: 'Pulsar NS 200', placa: 'XYZ-123' },
-  { id: 2, date: hoyISO(), time24: '11:30', cliente: 'Diana Marcela', moto: 'Yamaha FZ 25', placa: 'ABC-789' }
-]
 
 const normalizarHora = (valor) => {
   const txt = String(valor || '09:00').trim()
@@ -49,7 +42,7 @@ export function normalizarCita(raw, index = 0) {
     (String(fechaCruda).includes('T') ? String(fechaCruda).split('T')[1] : '09:00')
 
   return {
-    id: fuente?.id ?? raw?.id ?? Date.now() + index,
+    id: fuente?.id ?? raw?.id ?? null,
     date: normalizarFecha(fechaCruda),
     time24: normalizarHora(horaCruda),
     cliente: String(
@@ -66,24 +59,6 @@ export function normalizarCita(raw, index = 0) {
   }
 }
 
-export function leerCitasLocales() {
-  try {
-    const raw = localStorage.getItem(CITAS_STORAGE_KEY)
-    if (!raw) return citasPorDefecto()
-    const parsed = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return citasPorDefecto()
-    return parsed.map((c, i) => normalizarCita(c, i))
-  } catch {
-    return citasPorDefecto()
-  }
-}
-
-export function guardarCitasLocales(lista) {
-  try {
-    localStorage.setItem(CITAS_STORAGE_KEY, JSON.stringify(Array.isArray(lista) ? lista : []))
-  } catch {}
-}
-
 function extraerListaCitas(data) {
   const base = data?.data && typeof data.data === 'object' ? data.data : data
   if (Array.isArray(base)) return base
@@ -94,53 +69,56 @@ function extraerListaCitas(data) {
   return null
 }
 
+// Sin respaldo en localStorage ni citas de demostración: las citas se leen del
+// backend. Si la API falla, el error se propaga para que la vista lo muestre.
 export async function listarCitas() {
-  const locales = leerCitasLocales()
-  try {
-    const { data } = await api.get('/citas')
-    const listaApi = extraerListaCitas(data)
-    if (Array.isArray(listaApi) && listaApi.length > 0) {
-      const normalizadas = listaApi.map((item, idx) => normalizarCita(item, idx))
-      guardarCitasLocales(normalizadas)
-      return normalizadas
-    }
-    if (Array.isArray(listaApi)) {
-      return locales
-    }
-  } catch {}
-  return locales
+  const { data } = await api.get('/citas')
+  const listaApi = extraerListaCitas(data)
+  // Respuesta con formato inesperado: es un error, no una agenda vacía.
+  if (!Array.isArray(listaApi)) {
+    throw new Error('La respuesta de citas no tiene el formato esperado.')
+  }
+  const citas = listaApi.map((item, idx) => normalizarCita(item, idx))
+  // Validamos el id real del backend; si falta, la respuesta está incompleta.
+  if (citas.some((c) => c.id === null || c.id === undefined)) {
+    throw new Error('El backend devolvió citas sin identificador válido.')
+  }
+  return citas
 }
 
+// Crea la cita contra el backend. No se simula éxito: si la API falla, el error
+// se propaga y la vista lo informa (nada se guarda localmente como "creado").
 export async function crearCita(payload) {
-  const citaBase = normalizarCita({
-    id: Date.now(),
+  // Datos enviados. No se genera ningún id ficticio: el id lo asigna el backend.
+  const enviado = {
     date: payload?.date || hoyISO(),
     time24: payload?.time24 || '09:00',
     cliente: payload?.cliente || 'Cliente',
     moto: payload?.moto || '—',
     placa: payload?.placa || '—'
+  }
+
+  const { data } = await api.post('/citas', {
+    clienteId: payload?.clientId ? Number(payload.clientId) || payload.clientId : null,
+    cliente: enviado.cliente,
+    fecha: enviado.date,
+    hora: enviado.time24,
+    moto: enviado.moto,
+    placa: enviado.placa
   })
 
-  try {
-    const { data } = await api.post('/citas', {
-      clienteId: payload?.clientId ? Number(payload.clientId) || payload.clientId : null,
-      cliente: citaBase.cliente,
-      fecha: citaBase.date,
-      hora: citaBase.time24,
-      moto: citaBase.moto,
-      placa: citaBase.placa
-    })
-    const rawResp = data?.data && typeof data.data === 'object' ? data.data : data
-    const creada = normalizarCita(rawResp && typeof rawResp === 'object' ? rawResp : citaBase)
-    return {
-      ...creada,
-      date: creada.date || citaBase.date,
-      time24: creada.time24 || citaBase.time24,
-      cliente: creada.cliente || citaBase.cliente,
-      moto: creada.moto || citaBase.moto,
-      placa: creada.placa || citaBase.placa
-    }
-  } catch {
-    return citaBase
+  const rawResp = data?.data && typeof data.data === 'object' ? data.data : data
+  const creada = normalizarCita(rawResp && typeof rawResp === 'object' ? rawResp : {})
+  // El backend debe devolver el id real de la cita creada.
+  if (creada.id === null || creada.id === undefined) {
+    throw new Error('El backend no devolvió el identificador de la cita creada.')
+  }
+  return {
+    ...creada,
+    date: creada.date || enviado.date,
+    time24: creada.time24 || enviado.time24,
+    cliente: creada.cliente || enviado.cliente,
+    moto: creada.moto || enviado.moto,
+    placa: creada.placa || enviado.placa
   }
 }
