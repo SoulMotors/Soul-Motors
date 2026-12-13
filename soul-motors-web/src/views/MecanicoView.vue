@@ -277,10 +277,10 @@
       <div v-if="manageOrder.fromBackend" class="section-box">
         <div class="section-title"><ShieldCheck :size="14" /> Certificación de garantía</div>
         <p v-if="manageOrder.garantiaError" class="form-error">
-          No se pudo recuperar la garantía de esta orden. El checklist mostrado puede estar incompleto.
+          No se pudo recuperar la garantía de esta orden; el checklist puede estar incompleto. No es seguro certificar: reintenta al recargar.
         </p>
-        <p v-if="manageOrder.garantia && manageOrder.garantia.certificada" class="moto-encontrada">
-          ✓ Garantía certificada (VIGENTE). Para modificarla, coordínalo con el administrador.
+        <p v-else-if="manageOrder.garantia" class="moto-encontrada">
+          ✓ Garantía ya registrada{{ manageOrder.garantia.estado ? ` (${manageOrder.garantia.estado})` : '' }}. Para modificarla, coordínalo con el administrador.
         </p>
         <template v-else>
           <div class="garantia-grid">
@@ -765,16 +765,19 @@ const parseFechaMs = (iso) => {
   const t = new Date(iso).getTime()
   return Number.isFinite(t) ? t : Date.now()
 }
+// Devuelve true si la operación (iniciar/pausar) se aplicó con éxito; false en
+// cualquier caso contrario (retorno anticipado, orden inválida o error de backend),
+// para que quien lo invoque pueda avisar al usuario.
 const toggleTimer = async (o) => {
   // No se solapa con el avance/finalización de la orden.
-  if (!o || isClosed(o) || cronometrando.value || avanzandoOrden.value) return
+  if (!o || isClosed(o) || cronometrando.value || avanzandoOrden.value) return false
 
   // Modo demo (orden de ejemplo, sin backend): cronómetro solo en memoria.
   if (!o.fromBackend) {
-    if (o.startedAt) { pauseTimer(o); return }
+    if (o.startedAt) { pauseTimer(o); return true }
     myOrders.value.forEach(x => { if (x !== o) pauseTimer(x) })
     o.startedAt = Date.now()
-    return
+    return true
   }
 
   cronometrando.value = true
@@ -806,8 +809,10 @@ const toggleTimer = async (o) => {
       sincronizarTiempo(o, dto)
       o.startedAt = Date.now()
     }
+    return true
   } catch (err) {
     orderError.value = err?.message || 'No se pudo actualizar el cronómetro.'
+    return false
   } finally {
     cronometrando.value = false
   }
@@ -907,9 +912,15 @@ const openManage = (id) => {
 // Persiste el checklist técnico (los 5 chk) junto con la garantía de la orden real.
 const emitirGarantia = async (o) => {
   if (!o || emitiendoGarantia.value) return
-  // Evita recertificar: el backend reiniciaría estado/vencimiento de una garantía ya VIGENTE.
-  if (o.garantia?.certificada) {
-    garantiaError.value = 'Esta orden ya tiene una garantía certificada (VIGENTE). Para modificarla, coordínalo con el administrador.'
+  // No es seguro certificar si no se pudo consultar la garantía existente.
+  if (o.garantiaError) {
+    garantiaError.value = 'No se pudo consultar la garantía de esta orden; no es seguro certificar. Reintenta al recargar.'
+    return
+  }
+  // Evita recertificar: si ya existe una garantía (en cualquier estado: VIGENTE, VENCIDA,
+  // RECLAMADA, ANULADA_POR_MANIPULACION) el backend reiniciaría su estado/vencimiento.
+  if (o.garantia) {
+    garantiaError.value = `Esta orden ya tiene una garantía registrada${o.garantia.estado ? ` (${o.garantia.estado})` : ''}. Para modificarla, coordínalo con el administrador.`
     return
   }
   if (checklistDoneCount(o) < checklistItems.length) {
@@ -1168,16 +1179,14 @@ const saveRepair = async () => {
       await cargarOrdenes() // recarga las órdenes reales para que aparezca la nueva
       activeTab.value = 'ordenes'
       showToast('Orden registrada a tu nombre.')
-      if (iniciarCronometro && nuevoId != null) {
-        // Se usa el id devuelto por el backend, no una búsqueda por placa.
-        const nueva = orders.value.find((o) => String(o.id) === String(nuevoId))
-        if (nueva) {
-          orderError.value = ''
-          await toggleTimer(nueva)
-          // La orden ya se creó: si el cronómetro no arrancó, se avisa sin perder ese hecho.
-          if (orderError.value) showToast('La orden se creó, pero el cronómetro no se pudo iniciar. Inícialo desde la orden.')
-        } else {
-          showToast('La orden se creó, pero no se pudo ubicar para iniciar el cronómetro.')
+      if (iniciarCronometro) {
+        // La orden YA se creó. Se intenta iniciar el cronómetro con el id devuelto por el
+        // backend; toggleTimer informa si pudo o no. Cualquier caso en que no inicie (sin
+        // id, orden no ubicada, retorno anticipado o error) se notifica al usuario.
+        const nueva = nuevoId != null ? orders.value.find((o) => String(o.id) === String(nuevoId)) : null
+        const cronometroIniciado = nueva ? await toggleTimer(nueva) : false
+        if (!cronometroIniciado) {
+          showToast('La orden se creó, pero el cronómetro no se pudo iniciar. Inícialo desde la orden.')
         }
       }
     } catch (err) {
@@ -1298,6 +1307,7 @@ const aplicarGarantiaAOrden = (o, g) => {
     kmEntrega: g.kmEntrega ?? null,
     kmLimiteCobertura: g.kmLimiteCobertura ?? null,
     diasCobertura: g.diasCobertura ?? null,
+    estado: g.estadoGarantia ?? null,
     certificada: g.estadoGarantia === 'VIGENTE'
   }
 }
