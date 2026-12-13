@@ -363,6 +363,23 @@ export const ordenesService = {
     }
   },
 
+  // Crea una orden real desde el panel del mecánico (BUG-06). POST /ordenes está
+  // autorizado para MECANICO y usa el contrato real CrearOrdenRequest:
+  // vehiculoId + mecanicoAsignadoId + descripcionIngreso (+ costoManoObra opcional).
+  async crearOrdenTecnico({ vehiculoId, mecanicoAsignadoId, descripcionIngreso, costoManoObra = 0 }) {
+    try {
+      const { data } = await api.post('/ordenes', {
+        vehiculoId,
+        mecanicoAsignadoId,
+        descripcionIngreso,
+        costoManoObra: Math.max(0, Number(costoManoObra) || 0)
+      })
+      return data?.data && typeof data.data === 'object' ? data.data : data
+    } catch (err) {
+      throw new Error(extraerMensajeErrorApi(err, 'No se pudo registrar la orden.'))
+    }
+  },
+
   async crearOrden(payload) {
     const estadoNormalizado = normalizarEstadoOrden(payload.estado)
     const estadoFinal = ESTADOS_ORDEN_VALIDOS.includes(estadoNormalizado) ? estadoNormalizado : 'PENDIENTE'

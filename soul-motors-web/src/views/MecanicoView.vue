@@ -338,14 +338,25 @@
           <div class="form-row">
             <div class="form-group grow">
               <label>Placa *</label>
-              <input
-                v-model="repairForm.placa"
-                type="text"
-                maxlength="7"
-                placeholder="Ej: ABC-123"
-                class="form-input"
-                @input="sanitizarPlacaReparacion"
-              />
+              <div class="placa-input-row">
+                <input
+                  v-model="repairForm.placa"
+                  type="text"
+                  maxlength="7"
+                  placeholder="Ej: ABC-123"
+                  class="form-input"
+                  @input="sanitizarPlacaReparacion"
+                />
+                <button
+                  v-if="enSesion"
+                  type="button"
+                  class="btn-mini btn-buscar-placa"
+                  :disabled="buscandoMoto"
+                  @click="buscarMotoPorPlaca"
+                >
+                  {{ buscandoMoto ? 'Buscando…' : 'Buscar vehículo' }}
+                </button>
+              </div>
             </div>
             <div class="form-group grow">
               <label>Moto *</label>
@@ -358,6 +369,13 @@
               />
             </div>
           </div>
+
+          <p v-if="enSesion && motoEncontrada" class="moto-encontrada">
+            ✓ Vehículo registrado:
+            <strong>{{ [motoEncontrada.marca, motoEncontrada.modelo].filter(Boolean).join(' ') || '—' }}</strong>
+            · Cliente: {{ motoEncontrada.clienteNombre || '—' }}
+          </p>
+          <p v-else-if="enSesion" class="hint-text">Busca la placa para vincular el vehículo registrado (requerido para crear la orden real).</p>
 
           <div class="form-group">
             <label>Cliente (opcional)</label>
@@ -419,7 +437,9 @@
           </label>
 
           <p v-if="repairError" class="form-error" role="alert">{{ repairError }}</p>
-          <button type="button" class="btn-save" @click="saveRepair">Registrar reparación</button>
+          <button type="button" class="btn-save" :disabled="guardandoRepair" @click="saveRepair">
+            {{ guardandoRepair ? 'Registrando…' : 'Registrar reparación' }}
+          </button>
           <p class="hint-text">La orden queda a tu nombre en estado Diagnóstico.</p>
         </div>
       </div>
@@ -485,6 +505,7 @@ import ProductDetailModal from '../components/ProductDetailModal.vue'
 import BigModal from '../components/BigModal.vue'
 import { listarPiezasTaller } from '../services/inventarioService'
 import { ordenesService } from '../services/ordenesService'
+import { motosService } from '../services/motosService'
 import { obtenerUsuarioActual } from '../utils/authRol'
 
 const props = defineProps({ isDarkMode: Boolean, userEmail: { type: String, default: '' } })
@@ -932,11 +953,23 @@ const showRepairModal = ref(false)
 const repairError = ref('')
 const defaultRepair = () => ({ placa: '', moto: '', cliente: '', servicio: '', prioridad: 'Media', km: '', startTimer: false })
 const repairForm = ref(defaultRepair())
-const openRepairModal = () => { repairForm.value = defaultRepair(); repairError.value = ''; showRepairModal.value = true }
+// Con sesión autenticada la orden se crea en el backend (requiere vincular un
+// vehículo registrado); sin sesión se conserva el modo demo local.
+const enSesion = computed(() => Boolean(localStorage.getItem('sm_token')))
+const buscandoMoto = ref(false)
+const guardandoRepair = ref(false)
+const motoEncontrada = ref(null)
+const openRepairModal = () => {
+  repairForm.value = defaultRepair()
+  repairError.value = ''
+  motoEncontrada.value = null
+  showRepairModal.value = true
+}
 
 const cerrarModalReparacion = () => {
   showRepairModal.value = false
   repairError.value = ''
+  motoEncontrada.value = null
 }
 
 const sanitizarPlacaReparacion = () => {
@@ -948,6 +981,38 @@ const sanitizarPlacaReparacion = () => {
     limpio = `${limpio.slice(0, 3)}-${limpio.slice(3)}`
   }
   repairForm.value.placa = limpio
+  motoEncontrada.value = null // al cambiar la placa se invalida el vehículo vinculado
+}
+
+const normalizarPlaca = (p) => String(p || '').replace(/[\s-]/g, '').toUpperCase()
+
+// Busca en /motos la placa escrita y vincula el vehículo registrado (su id es el
+// vehiculoId que exige POST /ordenes). Autocompleta moto y cliente desde el registro.
+const buscarMotoPorPlaca = async () => {
+  repairError.value = ''
+  motoEncontrada.value = null
+  const placa = (repairForm.value.placa || '').trim().toUpperCase()
+  if (!/^[A-Z]{3}-(\d{3}|\d{2}[A-Z])$/.test(placa)) {
+    repairError.value = 'Ingresa una placa válida (ej: ABC-123) para buscar el vehículo.'
+    return
+  }
+  buscandoMoto.value = true
+  try {
+    const motos = await motosService.buscarPorPlaca(placa)
+    const exacta = motos.find((m) => normalizarPlaca(m.placa) === normalizarPlaca(placa))
+    if (!exacta) {
+      repairError.value = `No hay un vehículo registrado con la placa ${placa}. Pídele a recepción que lo registre antes de crear la orden.`
+      return
+    }
+    motoEncontrada.value = exacta
+    const descripcionMoto = [exacta.marca, exacta.modelo].filter(Boolean).join(' ').trim()
+    if (descripcionMoto) repairForm.value.moto = descripcionMoto
+    if (exacta.clienteNombre) repairForm.value.cliente = exacta.clienteNombre
+  } catch (err) {
+    repairError.value = err?.message || 'No se pudo buscar el vehículo por placa.'
+  } finally {
+    buscandoMoto.value = false
+  }
 }
 
 const sanitizarClienteReparacion = () => {
@@ -1005,10 +1070,54 @@ const validarFormularioReparacion = () => {
   return true
 }
 
-const saveRepair = () => {
+const saveRepair = async () => {
+  if (guardandoRepair.value) return
   if (!validarFormularioReparacion()) return
   const f = repairForm.value
-  // Orden creada localmente (el formulario no aporta vehiculoId para POST /ordenes).
+
+  // --- BUG-06: con sesión autenticada se crea una orden REAL vía POST /ordenes ---
+  if (enSesion.value) {
+    const usuario = obtenerUsuarioActual()
+    const mecanicoAsignadoId = usuario?.id
+    if (!mecanicoAsignadoId) {
+      repairError.value = 'No se pudo identificar tu usuario. Vuelve a iniciar sesión.'
+      return
+    }
+    if (!motoEncontrada.value?.id || normalizarPlaca(motoEncontrada.value.placa) !== normalizarPlaca(f.placa)) {
+      repairError.value = 'Usa “Buscar vehículo” para vincular la placa a un vehículo registrado antes de registrar la orden.'
+      return
+    }
+    guardandoRepair.value = true
+    repairError.value = ''
+    try {
+      await ordenesService.crearOrdenTecnico({
+        vehiculoId: motoEncontrada.value.id,
+        mecanicoAsignadoId,
+        descripcionIngreso: f.servicio.trim(),
+        costoManoObra: 0
+      })
+      const placa = f.placa.trim().toUpperCase()
+      const iniciarCronometro = f.startTimer
+      showRepairModal.value = false
+      motoEncontrada.value = null
+      await cargarOrdenes() // recarga las órdenes reales para que aparezca la nueva
+      activeTab.value = 'ordenes'
+      showToast('Orden registrada a tu nombre.')
+      if (iniciarCronometro) {
+        const nueva = orders.value
+          .filter((o) => normalizarPlaca(o.placa) === normalizarPlaca(placa))
+          .sort((a, b) => Number(b.id) - Number(a.id))[0]
+        if (nueva) await toggleTimer(nueva)
+      }
+    } catch (err) {
+      repairError.value = err?.message || 'No se pudo registrar la orden.'
+    } finally {
+      guardandoRepair.value = false
+    }
+    return
+  }
+
+  // --- Modo demo (sin sesión API): orden local, como antes ---
   // Id y código claramente locales, nunca numéricos, para no confundirse con una orden real
   // ni chocar con su id; no se marca fromBackend, así nunca se trata como orden del backend.
   const nuevoId = `local-${Date.now()}`
@@ -1332,6 +1441,10 @@ const filteredHistory = computed(() => {
 .form-group { display: flex; flex-direction: column; gap: 4px; }
 .garantia-grid { display: flex; flex-wrap: wrap; gap: 12px; }
 .garantia-grid .form-group { flex: 1 1 140px; }
+.placa-input-row { display: flex; gap: 8px; align-items: center; }
+.placa-input-row .form-input { flex: 1 1 auto; }
+.btn-buscar-placa { white-space: nowrap; flex-shrink: 0; }
+.moto-encontrada { font-size: 13px; color: #2ECC71; margin: -4px 0 4px; }
 .form-group.grow { flex: 1; min-width: 0; }
 .qty-group { width: 80px; }
 .form-group label { font-size: 11px; font-weight: 700; color: var(--text-secondary); }
