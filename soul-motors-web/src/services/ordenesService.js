@@ -327,6 +327,72 @@ export const ordenesService = {
     }
   },
 
+  // Controla el cronómetro de la orden (accion: 'INICIAR' | 'PAUSAR'). Solo el
+  // mecánico asignado puede operarlo; el backend acumula tiempoTrabajadoMin y lo
+  // devuelve en el OrdenTecnicoDto.
+  async cronometroOrdenTecnico(ordenId, accion) {
+    try {
+      const { data } = await api.patch(`/ordenes/${ordenId}/cronometro`, { accion })
+      return data?.data && typeof data.data === 'object' ? data.data : data
+    } catch (err) {
+      throw new Error(extraerMensajeErrorApi(err, 'No se pudo actualizar el cronómetro.'))
+    }
+  },
+
+  // Persiste el checklist técnico (chk*) junto con la garantía de la orden.
+  // POST /ordenes/{id}/garantia (autorizado para el mecánico asignado). El backend
+  // exige los 5 chk en true y kmLimiteCobertura >= kmEntrega; diasCobertura por
+  // defecto 30 si se omite.
+  async emitirGarantiaTecnico(ordenId, payload = {}) {
+    try {
+      const { data } = await api.post(`/ordenes/${ordenId}/garantia`, {
+        kmEntrega: payload.kmEntrega,
+        diasCobertura: payload.diasCobertura ?? null,
+        kmLimiteCobertura: payload.kmLimiteCobertura,
+        chkTorqueSeguridad: Boolean(payload.chkTorqueSeguridad),
+        chkFrenosTransmision: Boolean(payload.chkFrenosTransmision),
+        chkSistemaElectrico: Boolean(payload.chkSistemaElectrico),
+        chkEstanqueidadEmpaques: Boolean(payload.chkEstanqueidadEmpaques),
+        chkPruebaRutaAprobada: Boolean(payload.chkPruebaRutaAprobada),
+        seriesLotesPiezas: payload.seriesLotesPiezas ?? null,
+        observacionesTecnicas: payload.observacionesTecnicas ?? null
+      })
+      return data?.data && typeof data.data === 'object' ? data.data : data
+    } catch (err) {
+      throw new Error(extraerMensajeErrorApi(err, 'No se pudo certificar la garantía.'))
+    }
+  },
+
+  // Crea una orden real desde el panel del mecánico (BUG-06). POST /ordenes está
+  // autorizado para MECANICO y usa el contrato real CrearOrdenRequest:
+  // vehiculoId + mecanicoAsignadoId + descripcionIngreso (+ costoManoObra opcional).
+  // Recupera el certificado de garantía + checklist de la orden. GET /garantia.
+  // Devuelve null si la orden aún no tiene certificado (404), para tratarlo como
+  // checklist vacío sin romper la carga.
+  async obtenerGarantiaTecnico(ordenId) {
+    try {
+      const { data } = await api.get(`/ordenes/${ordenId}/garantia`)
+      return data?.data && typeof data.data === 'object' ? data.data : data
+    } catch (err) {
+      if (err?.response?.status === 404) return null
+      throw new Error(extraerMensajeErrorApi(err, 'No se pudo obtener la garantía de la orden.'))
+    }
+  },
+
+  async crearOrdenTecnico({ vehiculoId, mecanicoAsignadoId, descripcionIngreso, costoManoObra = 0 }) {
+    try {
+      const { data } = await api.post('/ordenes', {
+        vehiculoId,
+        mecanicoAsignadoId,
+        descripcionIngreso,
+        costoManoObra: Math.max(0, Number(costoManoObra) || 0)
+      })
+      return data?.data && typeof data.data === 'object' ? data.data : data
+    } catch (err) {
+      throw new Error(extraerMensajeErrorApi(err, 'No se pudo registrar la orden.'))
+    }
+  },
+
   async crearOrden(payload) {
     const estadoNormalizado = normalizarEstadoOrden(payload.estado)
     const estadoFinal = ESTADOS_ORDEN_VALIDOS.includes(estadoNormalizado) ? estadoNormalizado : 'PENDIENTE'
