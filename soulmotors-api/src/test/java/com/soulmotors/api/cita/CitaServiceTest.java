@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -71,26 +72,12 @@ class CitaServiceTest {
     void setUp() {
         ReflectionTestUtils.setField(citaService, "entityManager", entityManager);
 
-        vendedor = BeanUtils.instantiateClass(Usuario.class);
-        ReflectionTestUtils.setField(vendedor, "id", 7L);
-        ReflectionTestUtils.setField(vendedor, "nombre", "Vendedor Test");
-        ReflectionTestUtils.setField(vendedor, "correo", "vendedor@soulmotors.co");
-        ReflectionTestUtils.setField(vendedor, "rol", Rol.VENDEDOR);
-        ReflectionTestUtils.setField(vendedor, "activo", true);
+        vendedor = crearUsuario(7L, "Vendedor Test", "vendedor@soulmotors.co", Rol.VENDEDOR);
+        autenticar(vendedor);
 
-        SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken(
-                        "vendedor@soulmotors.co",
-                        "token",
-                        List.of(new SimpleGrantedAuthority("ROLE_VENDEDOR"))
-                )
-        );
-
-        lenient().when(usuarioRepository.findByCorreoOrUsername("vendedor@soulmotors.co"))
-                .thenReturn(Optional.of(vendedor));
         lenient().when(entityManager.createNativeQuery("SELECT set_config('app.current_user_id', :uid, true)"))
                 .thenReturn(nativeQuery);
-        lenient().when(nativeQuery.setParameter("uid", "7")).thenReturn(nativeQuery);
+        lenient().when(nativeQuery.setParameter(any(String.class), any())).thenReturn(nativeQuery);
         lenient().when(nativeQuery.getSingleResult()).thenReturn("7");
     }
 
@@ -99,12 +86,33 @@ class CitaServiceTest {
         SecurityContextHolder.clearContext();
     }
 
+    private Usuario crearUsuario(Long id, String nombre, String correo, Rol rol) {
+        Usuario u = BeanUtils.instantiateClass(Usuario.class);
+        ReflectionTestUtils.setField(u, "id", id);
+        ReflectionTestUtils.setField(u, "nombre", nombre);
+        ReflectionTestUtils.setField(u, "correo", correo);
+        ReflectionTestUtils.setField(u, "rol", rol);
+        ReflectionTestUtils.setField(u, "activo", true);
+        lenient().when(usuarioRepository.findByCorreoOrUsername(correo)).thenReturn(Optional.of(u));
+        return u;
+    }
+
+    private void autenticar(Usuario u) {
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(
+                        u.getCorreo(),
+                        "token",
+                        List.of(new SimpleGrantedAuthority("ROLE_" + u.getRol().name()))
+                )
+        );
+    }
+
     @Test
-    void crear_conDatosValidos_normalizaPlacaYRegistraActor() {
+    void crear_conVehiculoVinculado_autocompletaDatosRealesYFuerzaEstadoProgramada() {
         Cliente cliente = new Cliente("1001234567", "Carlos Pérez", "3001112233");
         ReflectionTestUtils.setField(cliente, "id", 10L);
 
-        Vehiculo vehiculo = new Vehiculo(cliente, "abc12d", "Yamaha", "FZ 25");
+        Vehiculo vehiculo = new Vehiculo(cliente, "abc-12d", "Yamaha", "FZ 25");
         ReflectionTestUtils.setField(vehiculo, "id", 20L);
 
         when(clienteRepository.findById(10L)).thenReturn(Optional.of(cliente));
@@ -121,9 +129,9 @@ class CitaServiceTest {
                 null,
                 LocalDate.of(2026, 12, 15),
                 LocalTime.of(9, 30),
-                "Yamaha FZ 25",
-                "abc12d",
                 null,
+                null,
+                "COMPLETADA",
                 "Cambio de aceite"
         );
 
@@ -133,6 +141,7 @@ class CitaServiceTest {
         assertEquals(10L, res.clienteId());
         assertEquals("Carlos Pérez", res.clienteNombre());
         assertEquals(20L, res.vehiculoId());
+        assertEquals("Yamaha FZ 25", res.moto());
         assertEquals("ABC12D", res.placa());
         assertEquals("09:30", res.hora());
         assertEquals("PROGRAMADA", res.estado());
@@ -169,29 +178,129 @@ class CitaServiceTest {
     }
 
     @Test
-    void cambiarEstado_citaCompletadaACancelada_lanzaConflicto() {
+    void crear_placaConFormatoInvalido_lanzaIllegalArgument() {
+        Cliente cliente = new Cliente("1001234567", "Carlos Pérez", "3001112233");
+        ReflectionTestUtils.setField(cliente, "id", 10L);
+        when(clienteRepository.findById(10L)).thenReturn(Optional.of(cliente));
+
+        CitaRequest req = new CitaRequest(
+                10L,
+                null,
+                "Carlos Pérez",
+                LocalDate.of(2026, 12, 15),
+                LocalTime.of(10, 0),
+                "Yamaha FZ 25",
+                "INVALIDA",
+                null,
+                null
+        );
+
+        assertThrows(IllegalArgumentException.class, () -> citaService.crear(req));
+    }
+
+    @Test
+    void gerente_intentandoCrearActualizarOCambiarEstado_lanzaAccessDenied() {
+        Usuario gerente = crearUsuario(3L, "Gerente", "gerente@soulmotors.co", Rol.GERENTE);
+        autenticar(gerente);
+
+        CitaRequest req = new CitaRequest(
+                10L,
+                null,
+                "Carlos Pérez",
+                LocalDate.of(2026, 12, 15),
+                LocalTime.of(11, 0),
+                "Yamaha MT-03",
+                "PQR78F",
+                null,
+                null
+        );
+
+        assertThrows(AccessDeniedException.class, () -> citaService.crear(req));
+        assertThrows(AccessDeniedException.class, () -> citaService.actualizar(50L, req));
+        assertThrows(AccessDeniedException.class,
+                () -> citaService.cambiarEstado(50L, new ActualizarEstadoCitaRequest("CONFIRMADA", null)));
+    }
+
+    @Test
+    void mecanico_puedePasarAEnAtencionYCompletada_peroNoCancelarNiEditar() {
+        Usuario mecanico = crearUsuario(4L, "Mecánico", "mecanico@soulmotors.co", Rol.MECANICO);
+        autenticar(mecanico);
+
         Cliente cliente = new Cliente("1001234567", "Carlos Pérez", "3001112233");
         ReflectionTestUtils.setField(cliente, "id", 10L);
 
         Cita cita = new Cita(
-                cliente,
-                null,
-                "Carlos Pérez",
-                LocalDate.of(2026, 12, 14),
-                LocalTime.of(8, 0),
-                "Pulsar NS200",
-                "MNO45E",
-                EstadoCita.COMPLETADA,
-                null
+                cliente, null, "Carlos Pérez", LocalDate.of(2026, 12, 15),
+                LocalTime.of(9, 0), "Yamaha FZ 25", "ABC12D", EstadoCita.CONFIRMADA, null
         );
         ReflectionTestUtils.setField(cita, "id", 50L);
 
-        when(citaRepository.findConDetalleById(50L)).thenReturn(Optional.of(cita));
+        when(citaRepository.findByIdForUpdate(50L)).thenReturn(Optional.of(cita));
+        when(citaRepository.saveAndFlush(any(Cita.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        assertThrows(
-                ConflictoException.class,
-                () -> citaService.cambiarEstado(50L, new ActualizarEstadoCitaRequest("CANCELADA", "Cliente no asistió"))
+        assertThrows(AccessDeniedException.class,
+                () -> citaService.cambiarEstado(50L, new ActualizarEstadoCitaRequest("CANCELADA", "No vino")));
+
+        CitaDto enAtencion = citaService.cambiarEstado(50L, new ActualizarEstadoCitaRequest("EN_ATENCION", "En bahía 1"));
+        assertEquals("EN_ATENCION", enAtencion.estado());
+
+        CitaDto completada = citaService.cambiarEstado(50L, new ActualizarEstadoCitaRequest("COMPLETADA", "Listo"));
+        assertEquals("COMPLETADA", completada.estado());
+        verify(citaRepository, never()).findConDetalleById(50L);
+    }
+
+    @Test
+    void actualizar_viaPut_respetaMaquinaDeEstadosYBloqueoPesimista() {
+        Cliente cliente = new Cliente("1001234567", "Carlos Pérez", "3001112233");
+        ReflectionTestUtils.setField(cliente, "id", 10L);
+
+        Cita citaCompletada = new Cita(
+                cliente, null, "Carlos Pérez", LocalDate.of(2026, 12, 14),
+                LocalTime.of(8, 0), "Pulsar NS200", "MNO45E", EstadoCita.COMPLETADA, null
         );
+        ReflectionTestUtils.setField(citaCompletada, "id", 50L);
+
+        when(citaRepository.findByIdForUpdate(50L)).thenReturn(Optional.of(citaCompletada));
+        when(clienteRepository.findById(10L)).thenReturn(Optional.of(cliente));
+
+        CitaRequest req = new CitaRequest(
+                10L, null, "Carlos Pérez", LocalDate.of(2026, 12, 14),
+                LocalTime.of(8, 0), "Pulsar NS200", "MNO45E", "PROGRAMADA", null
+        );
+
+        assertThrows(ConflictoException.class, () -> citaService.actualizar(50L, req));
+        verify(citaRepository).findByIdForUpdate(50L);
+    }
+
+    @Test
+    void eliminar_citaCompletadaPorAdmin_lanzaConflictoParaPreservarHistorial() {
+        Usuario admin = crearUsuario(1L, "Admin", "admin@soulmotors.co", Rol.ADMINISTRADOR);
+        autenticar(admin);
+
+        Cliente cliente = new Cliente("1001234567", "Carlos Pérez", "3001112233");
+        ReflectionTestUtils.setField(cliente, "id", 10L);
+
+        Cita citaCompletada = new Cita(
+                cliente, null, "Carlos Pérez", LocalDate.of(2026, 12, 14),
+                LocalTime.of(8, 0), "Pulsar NS200", "MNO45E", EstadoCita.COMPLETADA, null
+        );
+        ReflectionTestUtils.setField(citaCompletada, "id", 50L);
+
+        when(citaRepository.findByIdForUpdate(50L)).thenReturn(Optional.of(citaCompletada));
+
+        assertThrows(ConflictoException.class, () -> citaService.eliminar(50L));
+        verify(citaRepository, never()).delete(any());
+    }
+
+    @Test
+    void listar_conFechaYClienteIdCombinados_usaConsultaCombinada() {
+        LocalDate fecha = LocalDate.of(2026, 12, 15);
+        when(citaRepository.findByFechaAndClienteIdOrderByHoraAscIdAsc(fecha, 10L)).thenReturn(List.of());
+
+        List<CitaDto> res = citaService.listar(fecha, 10L);
+
+        assertEquals(0, res.size());
+        verify(citaRepository).findByFechaAndClienteIdOrderByHoraAscIdAsc(fecha, 10L);
     }
 
     @Test

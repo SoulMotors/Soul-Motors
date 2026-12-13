@@ -35,6 +35,7 @@ public class CitaController {
     }
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'VENDEDOR', 'MECANICO', 'GERENTE')")
     public List<CitaDto> listar(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fecha,
             @RequestParam(required = false) Long clienteId) {
@@ -42,25 +43,26 @@ public class CitaController {
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'VENDEDOR', 'MECANICO', 'GERENTE')")
     public CitaDto obtener(@PathVariable Long id) {
         return service.obtener(id);
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'VENDEDOR', 'GERENTE')")
+    @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'VENDEDOR')")
     public ResponseEntity<CitaDto> crear(@Valid @RequestBody CitaRequest req) {
         CitaDto creada = service.crear(req);
         return ResponseEntity.created(URI.create("/api/citas/" + creada.id())).body(creada);
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'VENDEDOR', 'GERENTE')")
+    @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'VENDEDOR')")
     public CitaDto actualizar(@PathVariable Long id, @Valid @RequestBody CitaRequest req) {
         return service.actualizar(id, req);
     }
 
     @PatchMapping("/{id}/estado")
-    @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'VENDEDOR', 'MECANICO', 'GERENTE')")
+    @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'VENDEDOR', 'MECANICO')")
     public CitaDto cambiarEstado(@PathVariable Long id, @Valid @RequestBody ActualizarEstadoCitaRequest req) {
         return service.cambiarEstado(id, req);
     }

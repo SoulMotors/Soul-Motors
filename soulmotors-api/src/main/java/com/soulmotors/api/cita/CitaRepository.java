@@ -6,6 +6,11 @@ import java.util.Optional;
 
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import jakarta.persistence.LockModeType;
 
 public interface CitaRepository extends JpaRepository<Cita, Long> {
 
@@ -19,5 +24,12 @@ public interface CitaRepository extends JpaRepository<Cita, Long> {
     List<Cita> findByClienteIdOrderByFechaDescHoraDescIdDesc(Long clienteId);
 
     @EntityGraph(attributePaths = {"cliente", "vehiculo"})
+    List<Cita> findByFechaAndClienteIdOrderByHoraAscIdAsc(LocalDate fecha, Long clienteId);
+
+    @EntityGraph(attributePaths = {"cliente", "vehiculo"})
     Optional<Cita> findConDetalleById(Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT c FROM Cita c WHERE c.id = :id")
+    Optional<Cita> findByIdForUpdate(@Param("id") Long id);
 }

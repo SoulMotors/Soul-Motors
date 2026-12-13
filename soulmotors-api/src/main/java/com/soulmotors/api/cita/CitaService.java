@@ -3,6 +3,8 @@ package com.soulmotors.api.cita;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
@@ -21,6 +23,7 @@ import com.soulmotors.api.common.NoEncontradoException;
 import com.soulmotors.api.common.Normalizar;
 import com.soulmotors.api.moto.Vehiculo;
 import com.soulmotors.api.moto.VehiculoRepository;
+import com.soulmotors.api.usuario.Rol;
 import com.soulmotors.api.usuario.Usuario;
 import com.soulmotors.api.usuario.UsuarioRepository;
 
@@ -29,6 +32,12 @@ import jakarta.persistence.PersistenceContext;
 
 @Service
 public class CitaService {
+
+    private static final Pattern PATRON_PLACA = Pattern.compile("^[A-Z]{3}[0-9]{2}[A-Z0-9]$");
+    private static final Set<EstadoCita> ESTADOS_DESTINO_MECANICO = Set.of(
+            EstadoCita.EN_ATENCION,
+            EstadoCita.COMPLETADA
+    );
 
     private final CitaRepository citaRepository;
     private final ClienteRepository clienteRepository;
@@ -51,7 +60,9 @@ public class CitaService {
     @Transactional(readOnly = true)
     public List<CitaDto> listar(LocalDate fecha, Long clienteId) {
         List<Cita> lista;
-        if (fecha != null) {
+        if (fecha != null && clienteId != null) {
+            lista = citaRepository.findByFechaAndClienteIdOrderByHoraAscIdAsc(fecha, clienteId);
+        } else if (fecha != null) {
             lista = citaRepository.findByFechaOrderByHoraAscIdAsc(fecha);
         } else if (clienteId != null) {
             lista = citaRepository.findByClienteIdOrderByFechaDescHoraDescIdDesc(clienteId);
@@ -63,12 +74,13 @@ public class CitaService {
 
     @Transactional(readOnly = true)
     public CitaDto obtener(Long id) {
-        return CitaDto.from(buscarCita(id));
+        return CitaDto.from(buscarCitaDetalle(id));
     }
 
     @Transactional
     public CitaDto crear(CitaRequest req) {
         Usuario actor = obtenerUsuarioAutenticadoRequerido();
+        verificarPermisoEscrituraGeneral(actor);
         registrarActorEnSesionBd(actor);
 
         Cliente cliente = clienteRepository.findById(req.clienteId())
@@ -76,11 +88,11 @@ public class CitaService {
 
         Vehiculo vehiculo = resolverVehiculo(req.vehiculoId(), cliente.getId());
         String clienteNombre = resolverClienteNombre(req.cliente(), cliente);
-        String moto = Normalizar.texto(req.moto());
-        String placa = normalizarPlaca(req.placa());
-        EstadoCita estado = parsearEstado(req.estado(), EstadoCita.PROGRAMADA);
+        String moto = resolverMoto(req.moto(), vehiculo);
+        String placa = resolverPlaca(req.placa(), vehiculo);
         String observaciones = Normalizar.opcional(req.observaciones());
 
+        // Toda cita creada ordinariamente inicia siempre en PROGRAMADA
         Cita cita = new Cita(
                 cliente,
                 vehiculo,
@@ -89,7 +101,7 @@ public class CitaService {
                 req.hora(),
                 moto,
                 placa,
-                estado,
+                EstadoCita.PROGRAMADA,
                 observaciones
         );
 
@@ -99,23 +111,28 @@ public class CitaService {
     @Transactional
     public CitaDto actualizar(Long id, CitaRequest req) {
         Usuario actor = obtenerUsuarioAutenticadoRequerido();
+        verificarPermisoEscrituraGeneral(actor);
         registrarActorEnSesionBd(actor);
 
-        Cita cita = buscarCita(id);
+        Cita cita = buscarCitaParaActualizar(id);
         Cliente cliente = clienteRepository.findById(req.clienteId())
                 .orElseThrow(() -> new NoEncontradoException("No existe el cliente con id " + req.clienteId()));
 
         Vehiculo vehiculo = resolverVehiculo(req.vehiculoId(), cliente.getId());
+
+        if (req.estado() != null && !req.estado().isBlank()) {
+            EstadoCita nuevoEstado = parsearEstado(req.estado(), cita.getEstado());
+            validarTransicionEstado(cita.getEstado(), nuevoEstado, actor);
+            cita.setEstado(nuevoEstado);
+        }
+
         cita.setCliente(cliente);
         cita.setVehiculo(vehiculo);
         cita.setClienteNombre(resolverClienteNombre(req.cliente(), cliente));
         cita.setFecha(req.fecha());
         cita.setHora(req.hora());
-        cita.setMoto(Normalizar.texto(req.moto()));
-        cita.setPlaca(normalizarPlaca(req.placa()));
-        if (req.estado() != null && !req.estado().isBlank()) {
-            cita.setEstado(parsearEstado(req.estado(), cita.getEstado()));
-        }
+        cita.setMoto(resolverMoto(req.moto(), vehiculo));
+        cita.setPlaca(resolverPlaca(req.placa(), vehiculo));
         if (req.observaciones() != null) {
             cita.setObservaciones(Normalizar.opcional(req.observaciones()));
         }
@@ -126,13 +143,14 @@ public class CitaService {
     @Transactional
     public CitaDto cambiarEstado(Long id, ActualizarEstadoCitaRequest req) {
         Usuario actor = obtenerUsuarioAutenticadoRequerido();
+        if (actor.getRol() == Rol.GERENTE) {
+            throw new AccessDeniedException("El rol GERENTE tiene permisos de solo lectura sobre citas.");
+        }
         registrarActorEnSesionBd(actor);
 
-        Cita cita = buscarCita(id);
+        Cita cita = buscarCitaParaActualizar(id);
         EstadoCita nuevoEstado = parsearEstado(req.estado(), null);
-        if (cita.getEstado() == EstadoCita.COMPLETADA && nuevoEstado == EstadoCita.CANCELADA) {
-            throw new ConflictoException("No se puede cancelar una cita que ya fue COMPLETADA.");
-        }
+        validarTransicionEstado(cita.getEstado(), nuevoEstado, actor);
 
         cita.setEstado(nuevoEstado);
         if (req.observaciones() != null) {
@@ -145,16 +163,63 @@ public class CitaService {
     @Transactional
     public void eliminar(Long id) {
         Usuario actor = obtenerUsuarioAutenticadoRequerido();
+        if (actor.getRol() != Rol.ADMINISTRADOR) {
+            throw new AccessDeniedException("Solo el rol ADMINISTRADOR puede eliminar citas.");
+        }
         registrarActorEnSesionBd(actor);
 
-        Cita cita = buscarCita(id);
+        Cita cita = buscarCitaParaActualizar(id);
+        if (cita.getEstado() == EstadoCita.COMPLETADA || cita.getEstado() == EstadoCita.EN_ATENCION) {
+            throw new ConflictoException(
+                    "No se puede eliminar una cita en estado " + cita.getEstado().name() + " para preservar el historial operativo.");
+        }
+
         citaRepository.delete(cita);
         citaRepository.flush();
     }
 
-    private Cita buscarCita(Long id) {
+    private Cita buscarCitaDetalle(Long id) {
         return citaRepository.findConDetalleById(id)
                 .orElseThrow(() -> new NoEncontradoException("No existe la cita con id " + id));
+    }
+
+    private Cita buscarCitaParaActualizar(Long id) {
+        return citaRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new NoEncontradoException("No existe la cita con id " + id));
+    }
+
+    private static void verificarPermisoEscrituraGeneral(Usuario actor) {
+        if (actor.getRol() != Rol.ADMINISTRADOR && actor.getRol() != Rol.VENDEDOR) {
+            throw new AccessDeniedException("El rol " + actor.getRol() + " no tiene permisos para crear o editar datos de citas.");
+        }
+    }
+
+    private static void validarTransicionEstado(EstadoCita actual, EstadoCita nuevo, Usuario actor) {
+        if (actual == nuevo) {
+            return;
+        }
+        if (actual == EstadoCita.COMPLETADA || actual == EstadoCita.CANCELADA) {
+            throw new ConflictoException("No se puede modificar el estado de una cita que ya está " + actual.name() + ".");
+        }
+
+        boolean transicionValida = switch (actual) {
+            case PROGRAMADA -> nuevo == EstadoCita.CONFIRMADA
+                    || nuevo == EstadoCita.EN_ATENCION
+                    || nuevo == EstadoCita.CANCELADA;
+            case CONFIRMADA -> nuevo == EstadoCita.EN_ATENCION
+                    || nuevo == EstadoCita.CANCELADA;
+            case EN_ATENCION -> nuevo == EstadoCita.COMPLETADA
+                    || nuevo == EstadoCita.CANCELADA;
+            case COMPLETADA, CANCELADA -> false;
+        };
+
+        if (!transicionValida) {
+            throw new ConflictoException("Transición de estado inválida de " + actual.name() + " a " + nuevo.name() + ".");
+        }
+
+        if (actor.getRol() == Rol.MECANICO && !ESTADOS_DESTINO_MECANICO.contains(nuevo)) {
+            throw new AccessDeniedException("El rol MECANICO solo puede cambiar citas a EN_ATENCION o COMPLETADA.");
+        }
     }
 
     private Vehiculo resolverVehiculo(Long vehiculoId, Long clienteId) {
@@ -170,16 +235,51 @@ public class CitaService {
     }
 
     private static String resolverClienteNombre(String nombrePayload, Cliente cliente) {
+        String nombreReal = Normalizar.texto(cliente.getNombre());
         String limpio = Normalizar.opcional(nombrePayload);
-        if (limpio != null) {
-            return limpio;
+        if (limpio != null && !limpio.equalsIgnoreCase(nombreReal)) {
+            throw new ConflictoException("El nombre del cliente no coincide con el cliente seleccionado.");
         }
-        return Normalizar.texto(cliente.getNombre());
+        return nombreReal;
     }
 
-    private static String normalizarPlaca(String placa) {
-        String limpia = Normalizar.texto(placa);
-        return limpia != null ? limpia.toUpperCase(Locale.ROOT) : null;
+    private static String resolverMoto(String motoPayload, Vehiculo vehiculo) {
+        if (vehiculo != null) {
+            String motoVehiculo = Normalizar.texto(vehiculo.getMarca() + " " + vehiculo.getModelo());
+            String limpio = Normalizar.opcional(motoPayload);
+            if (limpio != null && !limpio.equalsIgnoreCase(motoVehiculo)) {
+                throw new ConflictoException("La motocicleta indicada no coincide con el vehículo registrado vinculado.");
+            }
+            return motoVehiculo;
+        }
+        String motoTexto = Normalizar.texto(motoPayload);
+        if (motoTexto == null || motoTexto.isBlank()) {
+            throw new IllegalArgumentException("La descripción de la moto es obligatoria.");
+        }
+        return motoTexto;
+    }
+
+    private static String resolverPlaca(String placaPayload, Vehiculo vehiculo) {
+        if (vehiculo != null) {
+            String placaVehiculo = normalizarYValidarPlaca(vehiculo.getPlaca());
+            String limpio = Normalizar.opcional(placaPayload);
+            if (limpio != null) {
+                String placaNormalizada = normalizarYValidarPlaca(limpio);
+                if (!placaNormalizada.equals(placaVehiculo)) {
+                    throw new ConflictoException("La placa indicada no coincide con la del vehículo registrado vinculado.");
+                }
+            }
+            return placaVehiculo;
+        }
+        return normalizarYValidarPlaca(placaPayload);
+    }
+
+    private static String normalizarYValidarPlaca(String placaRaw) {
+        String limpia = Normalizar.placa(placaRaw);
+        if (limpia == null || !PATRON_PLACA.matcher(limpia).matches()) {
+            throw new IllegalArgumentException("Formato de placa inválido (ej: ABC12D o ABC123).");
+        }
+        return limpia;
     }
 
     private static EstadoCita parsearEstado(String estadoRaw, EstadoCita valorPorDefecto) {
