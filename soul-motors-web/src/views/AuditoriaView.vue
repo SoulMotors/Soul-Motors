@@ -732,7 +732,7 @@ onUnmounted(() => {
 
 .au-subtitle {
   margin: 0;
-  color: #cbd5e1;
+  color: var(--text-secondary);
   font-size: 13px;
 }
 
@@ -894,19 +894,19 @@ onUnmounted(() => {
   gap: 8px;
   font-size: 12px;
   font-weight: 600;
-  color: #cbd5e1;
+  color: var(--text-secondary);
   margin-bottom: 14px;
 }
 
 .au-meta strong {
-  color: #ffffff;
+  color: var(--text-primary);
   font-weight: 700;
 }
 
 .au-vacio {
   padding: 32px 16px;
   text-align: center;
-  color: #cbd5e1;
+  color: var(--text-secondary);
   font-size: 13px;
   font-weight: 500;
 }
@@ -924,14 +924,14 @@ onUnmounted(() => {
 .au-tabla th,
 .au-tabla td {
   padding: 13px 12px;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  border-bottom: 1px solid var(--border-color);
   text-align: left;
   vertical-align: middle;
 }
 
 .au-tabla th {
   font-size: 11px;
-  color: #cbd5e1;
+  color: var(--text-secondary);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -948,14 +948,14 @@ onUnmounted(() => {
 }
 
 .fecha-principal {
-  color: #f8fafc;
+  color: var(--text-primary);
   font-weight: 700;
   font-size: 13px;
   line-height: 1.3;
 }
 
 .hora-secundaria {
-  color: #cbd5e1;
+  color: var(--text-secondary);
   font-weight: 600;
   font-size: 12px;
   line-height: 1.3;
@@ -977,14 +977,14 @@ onUnmounted(() => {
 
 .usuario-nombre {
   font-weight: 700;
-  color: #f8fafc;
+  color: var(--text-primary);
   font-size: 13px;
   line-height: 1.3;
 }
 
 .usuario-meta {
   display: inline-block;
-  color: #cbd5e1;
+  color: var(--text-secondary);
   font-weight: 600;
   font-size: 12px;
   margin-top: 2px;
@@ -995,7 +995,7 @@ onUnmounted(() => {
   background: transparent;
   border: none;
   padding: 0;
-  color: #f8fafc;
+  color: var(--text-primary);
   font-size: 13px;
   font-weight: 700;
   white-space: nowrap;
@@ -1009,7 +1009,7 @@ onUnmounted(() => {
   font-weight: 700;
   letter-spacing: 0.02em;
   background: var(--input-bg);
-  color: #e2e8f0;
+  color: var(--text-primary);
   border: 1px solid var(--border-color);
 }
 
@@ -1047,7 +1047,7 @@ onUnmounted(() => {
   line-height: 1.45;
   font-size: 13px;
   font-weight: 600;
-  color: #f1f5f9;
+  color: var(--text-primary);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -1099,14 +1099,14 @@ onUnmounted(() => {
   margin: 0 0 4px;
   font-size: 16px;
   font-weight: 700;
-  color: #ffffff;
+  color: var(--text-primary);
 }
 
 .au-modal-sub {
   margin: 0;
   font-size: 12px;
   font-weight: 600;
-  color: #cbd5e1;
+  color: var(--text-secondary);
 }
 
 .au-detalle-tabla {
@@ -1142,4 +1142,13 @@ onUnmounted(() => {
 .au-dt-ant { color: var(--text-secondary); }
 .au-dt-nuevo { color: #4ade80; font-weight: 600; }
 .light .au-dt-nuevo { color: #15803d; }
+
+/* Legibilidad en tema claro: oscurecer los acentos usados como texto sobre tintes claros. */
+.light .au-badge { color: #b91c1c; }
+.light .au-badge.online { color: #15803d; }
+.light .pill.insert { color: #15803d; }
+.light .pill.update,
+.light .pill.reasignar,
+.light .pill.transferir { color: #1d4ed8; }
+.light .col-id { color: #dc2626; }
 </style>
