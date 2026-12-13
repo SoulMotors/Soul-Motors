@@ -31,6 +31,40 @@ const normalizarFecha = (valor) => {
   return hoyISO()
 }
 
+// Estados de cita definidos por el backend (EstadoCita del PR #65).
+export const ESTADOS_CITA = ['PROGRAMADA', 'CONFIRMADA', 'EN_ATENCION', 'COMPLETADA', 'CANCELADA']
+
+const normalizarEstadoCita = (valor) => {
+  const e = String(valor || '').trim().toUpperCase()
+  return ESTADOS_CITA.includes(e) ? e : 'PROGRAMADA'
+}
+
+const idNumericoONull = (valor) => {
+  if (valor === null || valor === undefined || valor === '') return null
+  const n = Number(valor)
+  return Number.isInteger(n) ? n : null
+}
+
+// Traduce un error HTTP del backend a un mensaje claro. Nunca se simula éxito:
+// el mensaje refleja el status real (400/403/404/409) y, si viene, el del backend.
+const extraerErrorCita = (err, fallback) => {
+  const resp = err?.response
+  const data = resp?.data
+  const msgBackend = data?.mensaje || data?.message || data?.error || (typeof data === 'string' ? data : '')
+  switch (resp?.status) {
+    case 400:
+      return msgBackend || 'Datos inválidos: revisa los campos obligatorios de la cita.'
+    case 403:
+      return msgBackend || 'No tienes permiso para realizar esta acción sobre las citas.'
+    case 404:
+      return msgBackend || 'La cita solicitada no existe o fue eliminada.'
+    case 409:
+      return msgBackend || 'Conflicto: la operación no es válida para el estado actual de la cita.'
+    default:
+      return msgBackend || err?.message || fallback
+  }
+}
+
 export function normalizarCita(raw, index = 0) {
   const fuente = raw?.cita && typeof raw.cita === 'object' ? raw.cita : raw || {}
   const clienteObj = fuente?.cliente && typeof fuente.cliente === 'object' ? fuente.cliente : null
@@ -43,6 +77,8 @@ export function normalizarCita(raw, index = 0) {
 
   return {
     id: fuente?.id ?? raw?.id ?? null,
+    clienteId: idNumericoONull(fuente?.clienteId ?? clienteObj?.id),
+    vehiculoId: idNumericoONull(fuente?.vehiculoId),
     date: normalizarFecha(fechaCruda),
     time24: normalizarHora(horaCruda),
     cliente: String(
@@ -55,6 +91,8 @@ export function normalizarCita(raw, index = 0) {
     ).trim(),
     moto: String(fuente?.moto || fuente?.vehiculo || fuente?.modeloMoto || '—').trim(),
     placa: String(fuente?.placa || fuente?.placaMoto || '—').trim().toUpperCase(),
+    estado: normalizarEstadoCita(fuente?.estado),
+    observaciones: String(fuente?.observaciones || '').trim(),
     raw: fuente
   }
 }
@@ -70,9 +108,14 @@ function extraerListaCitas(data) {
 }
 
 // Sin respaldo en localStorage ni citas de demostración: las citas se leen del
-// backend. Si la API falla, el error se propaga para que la vista lo muestre.
+// backend. Si la API falla, el error se propaga (con mensaje según el status).
 export async function listarCitas() {
-  const { data } = await api.get('/citas')
+  let data
+  try {
+    ({ data } = await api.get('/citas'))
+  } catch (err) {
+    throw new Error(extraerErrorCita(err, 'No se pudo cargar la agenda de citas.'))
+  }
   const listaApi = extraerListaCitas(data)
   // Respuesta con formato inesperado: es un error, no una agenda vacía.
   if (!Array.isArray(listaApi)) {
@@ -86,26 +129,32 @@ export async function listarCitas() {
   return citas
 }
 
-// Crea la cita contra el backend. No se simula éxito: si la API falla, el error
-// se propaga y la vista lo informa (nada se guarda localmente como "creado").
+// Crea la cita contra el backend (POST /citas). No se simula éxito: si la API falla,
+// el error se propaga con un mensaje acorde al status. El contrato del backend exige
+// clienteId; vehiculoId es opcional (se envía cuando la moto está registrada).
 export async function crearCita(payload) {
-  // Datos enviados. No se genera ningún id ficticio: el id lo asigna el backend.
-  const enviado = {
-    date: payload?.date || hoyISO(),
-    time24: payload?.time24 || '09:00',
+  const clienteId = idNumericoONull(payload?.clientId ?? payload?.clienteId)
+  if (clienteId === null) {
+    throw new Error('Selecciona un cliente registrado: el backend requiere su identificador.')
+  }
+  const vehiculoId = idNumericoONull(payload?.vehiculoId)
+  const cuerpo = {
+    clienteId,
     cliente: payload?.cliente || 'Cliente',
+    fecha: payload?.date || hoyISO(),
+    hora: payload?.time24 || '09:00',
     moto: payload?.moto || '—',
     placa: payload?.placa || '—'
   }
+  if (vehiculoId !== null) cuerpo.vehiculoId = vehiculoId
+  if (payload?.observaciones) cuerpo.observaciones = payload.observaciones
 
-  const { data } = await api.post('/citas', {
-    clienteId: payload?.clientId ? Number(payload.clientId) || payload.clientId : null,
-    cliente: enviado.cliente,
-    fecha: enviado.date,
-    hora: enviado.time24,
-    moto: enviado.moto,
-    placa: enviado.placa
-  })
+  let data
+  try {
+    ({ data } = await api.post('/citas', cuerpo))
+  } catch (err) {
+    throw new Error(extraerErrorCita(err, 'No se pudo agendar la cita.'))
+  }
 
   const rawResp = data?.data && typeof data.data === 'object' ? data.data : data
   const creada = normalizarCita(rawResp && typeof rawResp === 'object' ? rawResp : {})
@@ -115,10 +164,30 @@ export async function crearCita(payload) {
   }
   return {
     ...creada,
-    date: creada.date || enviado.date,
-    time24: creada.time24 || enviado.time24,
-    cliente: creada.cliente || enviado.cliente,
-    moto: creada.moto || enviado.moto,
-    placa: creada.placa || enviado.placa
+    date: creada.date || cuerpo.fecha,
+    time24: creada.time24 || cuerpo.hora,
+    cliente: creada.cliente || cuerpo.cliente,
+    moto: creada.moto || cuerpo.moto,
+    placa: creada.placa || cuerpo.placa,
+    vehiculoId: creada.vehiculoId ?? vehiculoId
   }
+}
+
+// Cambia el estado de la cita (PATCH /citas/{id}/estado). Permitido por el backend a
+// ADMINISTRADOR, VENDEDOR y MECANICO. Devuelve la cita normalizada del backend.
+export async function cambiarEstadoCita(id, estado, observaciones = '') {
+  const citaId = idNumericoONull(id)
+  if (citaId === null) throw new Error('No se pudo identificar la cita a actualizar.')
+  const nuevoEstado = normalizarEstadoCita(estado)
+  const cuerpo = { estado: nuevoEstado }
+  if (observaciones) cuerpo.observaciones = observaciones
+
+  let data
+  try {
+    ({ data } = await api.patch(`/citas/${citaId}/estado`, cuerpo))
+  } catch (err) {
+    throw new Error(extraerErrorCita(err, 'No se pudo actualizar el estado de la cita.'))
+  }
+  const rawResp = data?.data && typeof data.data === 'object' ? data.data : data
+  return normalizarCita(rawResp && typeof rawResp === 'object' ? rawResp : {})
 }

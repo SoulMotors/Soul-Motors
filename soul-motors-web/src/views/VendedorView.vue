@@ -164,12 +164,12 @@
               <small class="cita-date-sub">{{ fmtDate(c.date) }}</small>
             </div>
             <div class="big-main"><h4>{{ c.cliente }}</h4><span class="big-sub">{{ c.moto }} · {{ fmtDate(c.date) }}</span></div>
-            <div class="big-end"><strong class="plate">{{ c.placa }}</strong><span class="status-pill">Agendado</span></div>
+            <div class="big-end"><strong class="plate">{{ c.placa }}</strong><span :class="['status-pill', citaEstadoClass(c)]">{{ citaEstadoLabel(c) }}</span></div>
           </div>
         </div>
         <div v-else class="big-grid">
           <div v-for="c in filteredCitas" :key="c.id" class="big-card clickable" tabindex="0" @click="selectedCita = c" @keydown.enter="selectedCita = c">
-            <span class="status-pill right">Agendado</span>
+            <span :class="['status-pill right', citaEstadoClass(c)]">{{ citaEstadoLabel(c) }}</span>
             <span class="big-time-lg">{{ formatHour(c.time24) }}</span>
             <span class="big-chip">{{ fmtDate(c.date) }}</span>
             <h4>{{ c.cliente }}</h4>
@@ -237,8 +237,18 @@
         <div><span>Teléfono</span><strong>{{ citaClientPhone(selectedCita) }}</strong></div>
         <div><span>Moto</span><strong>{{ selectedCita.moto }}</strong></div>
         <div><span>Placa</span><strong>{{ selectedCita.placa }}</strong></div>
-        <div><span>Estado</span><strong class="mm-green">Agendado</strong></div>
-        <div><span>Motivo</span><strong>Mantenimiento preventivo</strong></div>
+        <div><span>Estado</span><strong :class="citaEstadoClass(selectedCita)">{{ citaEstadoLabel(selectedCita) }}</strong></div>
+        <div v-if="selectedCita.observaciones"><span>Observaciones</span><strong>{{ selectedCita.observaciones }}</strong></div>
+      </div>
+      <p v-if="citaDetalleError" class="form-error">{{ citaDetalleError }}</p>
+      <div v-if="transicionesCita(selectedCita).length" class="cita-acciones">
+        <button
+          v-for="t in transicionesCita(selectedCita)"
+          :key="t.estado"
+          class="btn-action"
+          :disabled="cambiandoEstadoCita"
+          @click="cambiarEstadoDeCita(selectedCita, t.estado)"
+        >{{ cambiandoEstadoCita ? 'Guardando…' : t.label }}</button>
       </div>
     </BigModal>
 
@@ -408,8 +418,9 @@
               <option v-for="m in motosClienteCita" :key="m.id" :value="m.id">{{ m.label }} · {{ m.placa }}</option>
             </select>
           </div>
-          <div class="form-group"><label>Moto</label><input v-model="citaForm.moto" type="text" maxlength="60" placeholder="Ej: Pulsar NS 200" class="form-input" /></div>
-          <div class="form-group"><label>Placa</label><input v-model="citaForm.placa" type="text" maxlength="10" placeholder="Ej: ABC12D" class="form-input" /></div>
+          <div class="form-group"><label>Moto</label><input v-model="citaForm.moto" type="text" maxlength="60" placeholder="Ej: Pulsar NS 200" class="form-input" :readonly="!!citaForm.vehiculoId" /></div>
+          <div class="form-group"><label>Placa</label><input v-model="citaForm.placa" type="text" maxlength="10" placeholder="Ej: ABC12D" class="form-input" :readonly="!!citaForm.vehiculoId" /></div>
+          <p v-if="citaForm.vehiculoId" class="cita-hint">Vinculada al vehículo registrado seleccionado; para escribir otra moto, elige “Otra / escribir manualmente”.</p>
           <p v-if="citaError" class="form-error">{{ citaError }}</p>
           <div class="modal-actions">
             <button type="button" class="btn-cancel" @click="showCitaModal = false">Cancelar</button>
@@ -444,9 +455,12 @@ import {
 } from '../services/ventasService'
 import {
   listarCitas,
-  crearCita
+  crearCita,
+  cambiarEstadoCita,
+  ESTADOS_CITA
 } from '../services/citasService'
 import { listarMotosCliente, agregarMotoCliente, placaValida, enriquecerClientesConMotos } from '../services/clienteService'
+import { obtenerRolActual, normalizarRol } from '../utils/authRol'
 
 defineProps({ isDarkMode: Boolean })
 defineEmits(['change-view', 'toggle-theme'])
@@ -971,11 +985,11 @@ const citaClientPhone = (c) => (clients.value.find(x => (x.name || x.nombre) ===
 
 const showCitaModal = ref(false)
 const citaError = ref('')
-const citaForm = ref({ clientId: '', date: todayISO(), time24: '09:00', moto: '', placa: '' })
+const citaForm = ref({ clientId: '', date: todayISO(), time24: '09:00', moto: '', placa: '', vehiculoId: null })
 const motosClienteCita = ref([])
 const citaMotoSel = ref('')
 const openCitaModal = () => {
-  citaForm.value = { clientId: '', date: todayISO(), time24: '09:00', moto: '', placa: '' }
+  citaForm.value = { clientId: '', date: todayISO(), time24: '09:00', moto: '', placa: '', vehiculoId: null }
   motosClienteCita.value = []
   citaMotoSel.value = ''
   citaError.value = ''
@@ -984,13 +998,21 @@ const openCitaModal = () => {
 const aplicarMotoSeleccionada = () => {
   const m = motosClienteCita.value.find(x => String(x.id) === String(citaMotoSel.value))
   if (m) {
+    // Moto registrada: se fija el vehiculoId y se copian moto y placa del vehículo,
+    // de modo que la descripción y la placa correspondan al vehículo seleccionado.
+    const vid = Number(m.raw?.id ?? m.id)
+    citaForm.value.vehiculoId = Number.isInteger(vid) ? vid : null
     citaForm.value.moto = m.label
     citaForm.value.placa = m.placa
+  } else {
+    // "Otra / escribir manualmente": sin vehículo registrado vinculado.
+    citaForm.value.vehiculoId = null
   }
 }
 const fillCitaFromClient = async () => {
   citaMotoSel.value = ''
   motosClienteCita.value = []
+  citaForm.value.vehiculoId = null
   const c = clients.value.find(x => String(x.id) === String(citaForm.value.clientId))
   if (!c) return
   citaForm.value.moto = c.moto || ''
@@ -1000,6 +1022,52 @@ const fillCitaFromClient = async () => {
   if (motos.length) {
     citaMotoSel.value = motos[0].id
     aplicarMotoSeleccionada()
+  }
+}
+
+// --- Estados de la cita (EstadoCita del backend, PR #65) ---
+const CITA_ESTADO_LABEL = {
+  PROGRAMADA: 'Programada', CONFIRMADA: 'Confirmada', EN_ATENCION: 'En atención',
+  COMPLETADA: 'Completada', CANCELADA: 'Cancelada'
+}
+const CITA_ESTADO_CLASS = {
+  PROGRAMADA: 'cita-st-prog', CONFIRMADA: 'cita-st-conf', EN_ATENCION: 'cita-st-aten',
+  COMPLETADA: 'cita-st-comp', CANCELADA: 'cita-st-canc'
+}
+const citaEstado = (c) => (ESTADOS_CITA.includes(c?.estado) ? c.estado : 'PROGRAMADA')
+const citaEstadoLabel = (c) => CITA_ESTADO_LABEL[citaEstado(c)]
+const citaEstadoClass = (c) => CITA_ESTADO_CLASS[citaEstado(c)]
+
+// Transiciones ofrecidas en la UI; el backend valida la regla real y sus permisos.
+const CITA_TRANSICIONES = {
+  PROGRAMADA: [{ estado: 'CONFIRMADA', label: 'Confirmar' }, { estado: 'CANCELADA', label: 'Cancelar' }],
+  CONFIRMADA: [{ estado: 'EN_ATENCION', label: 'Iniciar atención' }, { estado: 'CANCELADA', label: 'Cancelar' }],
+  EN_ATENCION: [{ estado: 'COMPLETADA', label: 'Completar' }],
+  COMPLETADA: [],
+  CANCELADA: []
+}
+// PATCH /citas/{id}/estado solo lo permite el backend a ADMINISTRADOR, VENDEDOR y MECANICO.
+const puedeCambiarEstadoCita = ['ADMINISTRADOR', 'VENDEDOR', 'MECANICO'].includes(normalizarRol(obtenerRolActual()))
+const transicionesCita = (c) => (puedeCambiarEstadoCita ? (CITA_TRANSICIONES[citaEstado(c)] || []) : [])
+const cambiandoEstadoCita = ref(false)
+const citaDetalleError = ref('')
+watch(selectedCita, () => { citaDetalleError.value = '' })
+const cambiarEstadoDeCita = async (c, estado) => {
+  if (!c || cambiandoEstadoCita.value) return
+  cambiandoEstadoCita.value = true
+  citaDetalleError.value = ''
+  try {
+    const actualizada = await cambiarEstadoCita(c.id, estado)
+    const idx = citas.value.findIndex(x => String(x.id) === String(c.id))
+    if (idx >= 0) citas.value[idx] = { ...citas.value[idx], ...actualizada }
+    if (selectedCita.value && String(selectedCita.value.id) === String(c.id)) {
+      selectedCita.value = { ...selectedCita.value, ...actualizada }
+    }
+    showToast(`Cita: ${CITA_ESTADO_LABEL[actualizada.estado] || 'estado actualizado'}.`)
+  } catch (err) {
+    citaDetalleError.value = err?.message || 'No se pudo actualizar el estado de la cita.'
+  } finally {
+    cambiandoEstadoCita.value = false
   }
 }
 const saveCita = async () => {
@@ -1017,6 +1085,7 @@ const saveCita = async () => {
   try {
     const creada = await crearCita({
       clientId: client.id,
+      vehiculoId: f.vehiculoId,
       date: f.date,
       time24: f.time24,
       cliente: client.name || client.nombre,
@@ -1279,6 +1348,20 @@ const saveCita = async () => {
 .status-pill.right {
   align-self: flex-end;
 }
+
+/* Estados de cita (PR #65) */
+.status-pill.cita-st-prog { background: rgba(52, 152, 219, 0.15); color: #3498DB; }
+.status-pill.cita-st-conf { background: rgba(155, 89, 182, 0.15); color: #9B59B6; }
+.status-pill.cita-st-aten { background: rgba(241, 196, 15, 0.18); color: #B7950B; }
+.status-pill.cita-st-comp { background: rgba(46, 204, 113, 0.15); color: #2ECC71; }
+.status-pill.cita-st-canc { background: rgba(231, 76, 60, 0.15); color: #E74C3C; }
+.cita-st-prog { color: #3498DB; }
+.cita-st-conf { color: #9B59B6; }
+.cita-st-aten { color: #B7950B; }
+.cita-st-comp { color: #2ECC71; }
+.cita-st-canc { color: #E74C3C; }
+.cita-acciones { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.cita-hint { font-size: 12px; color: var(--text-secondary); margin: -4px 0 4px; }
 
 .plate {
   color: #E67E22;
