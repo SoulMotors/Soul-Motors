@@ -358,6 +358,7 @@ import GarantiaChecklistModal from '../components/GarantiaChecklistModal.vue'
 import SolicitudPiezasModal from '../components/SolicitudPiezasModal.vue'
 import { ordenesService, calcularTotalOrden } from '../services/ordenesService'
 import { obtenerRolActual } from '../utils/authRol'
+import { navItemsPorRol } from '../config/navItems'
 
 defineProps({ isDarkMode: Boolean })
 const emit = defineEmits(['change-view', 'toggle-theme'])
@@ -371,15 +372,7 @@ watch(() => route.fullPath, refrescarRol, { immediate: true })
 const esMecanico = computed(() => rolActual.value === 'MECANICO')
 const esAdministrador = computed(() => rolActual.value === 'ADMINISTRADOR')
 
-const navItems = [
-  { key: 'ordenes', label: 'Órdenes', icon: ClipboardList },
-  { key: 'finanzas', label: 'Finanzas', icon: DollarSign },
-  { key: 'inventario', label: 'Inventario', icon: Package },
-  { key: 'trabajadores', label: 'Trabajadores', icon: Users },
-  { key: 'auditoria', label: 'Auditoría', icon: LayoutDashboard },
-  { key: 'dashboard-bi', label: 'Dashboard BI', icon: LayoutDashboard },
-  { key: 'proveedores', label: 'Proveedores', icon: Package }
-]
+const navItems = computed(() => navItemsPorRol(rolActual.value))
 
 const handleNavigate = (key) => {
   dropdownAbierto.value = null

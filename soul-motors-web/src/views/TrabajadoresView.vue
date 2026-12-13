@@ -230,6 +230,7 @@ import {
   desvincularTrabajador
 } from '../services/trabajadoresService'
 import { normalizarRol, obtenerRolActual } from '../utils/authRol'
+import { navItemsPorRol } from '../config/navItems'
 
 defineProps({ isDarkMode: Boolean })
 defineEmits(['change-view', 'toggle-theme'])
@@ -244,26 +245,7 @@ watch(() => route.fullPath, refrescarRol, { immediate: true })
 const esAdminTrabajadores = computed(() => rolActualTrabajadores.value === 'ADMINISTRADOR')
 const esGerenteTrabajadores = computed(() => rolActualTrabajadores.value === 'GERENTE')
 
-const navItems = computed(() => {
-  const base = [
-    { key: 'ordenes', label: 'Órdenes', icon: ClipboardList },
-    esAdminTrabajadores.value
-      ? { key: 'admin', label: 'Finanzas', icon: LayoutDashboard }
-      : { key: 'gerente', label: 'Gerencia', icon: LayoutDashboard },
-    { key: 'inventario', label: 'Inventario', icon: Package },
-    { key: 'trabajadores', label: 'Trabajadores', icon: Users }
-  ]
-
-  if (esAdminTrabajadores.value || esGerenteTrabajadores.value) {
-    base.push(
-      { key: 'auditoria', label: 'Auditoría', icon: LayoutDashboard },
-      { key: 'dashboard-bi', label: 'Dashboard BI', icon: LayoutDashboard },
-      { key: 'proveedores', label: 'Proveedores', icon: Package }
-    )
-  }
-
-  return base
-})
+const navItems = computed(() => navItemsPorRol(rolActualTrabajadores.value))
 
 const searchQuery = ref('')
 const activeMenuId = ref(null)

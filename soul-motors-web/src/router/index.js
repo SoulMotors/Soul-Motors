@@ -16,7 +16,7 @@ import { normalizarRol, obtenerRolActual, obtenerRutaPorRol } from '../utils/aut
 const routes = [
   { path: '/', redirect: '/login' },
   { path: '/login', component: LoginView, meta: { public: true } },
-  { path: '/admin', component: AdminView, meta: { roles: ['ADMINISTRADOR', 'GERENTE'] } },
+  { path: '/admin', component: AdminView, meta: { roles: ['ADMINISTRADOR'] } },
   { path: '/gerente', component: GerenteView, meta: { roles: ['GERENTE', 'ADMINISTRADOR'] } },
   {
     path: '/finanzas',

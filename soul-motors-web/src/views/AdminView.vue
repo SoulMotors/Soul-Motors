@@ -776,6 +776,8 @@ import { listarInventario } from '../services/inventarioService'
 import { obtenerEstadoCaja, registrarMovimientoCaja } from '../services/finanzasService'
 import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
+import { navItemsPorRol } from '../config/navItems'
+import { obtenerRolActual, normalizarRol } from '../utils/authRol'
 import { ClipboardList, LayoutDashboard, List, LayoutGrid, KeyRound } from 'lucide-vue-next'
 import {
   Users, Search, DollarSign, TrendingDown, Settings, Eye, Edit3, UserPlus, UserMinus, X,
@@ -794,17 +796,9 @@ const emit = defineEmits(['change-view', 'toggle-theme'])
 
 const route = useRoute()
 
-const navItems = [
-  { key: 'ordenes', label: 'Órdenes', icon: ClipboardList },
-  { key: 'finanzas', label: 'Finanzas', icon: DollarSign },
-  { key: 'inventario', label: 'Inventario', icon: Package },
-  { key: 'trabajadores', label: 'Trabajadores', icon: Users },
-  { key: 'clientes', label: 'Clientes', icon: UserPlus },
-  { key: 'credenciales', label: 'Credenciales', icon: KeyRound },
-  { key: 'auditoria', label: 'Auditoría', icon: LayoutDashboard },
-  { key: 'dashboard-bi', label: 'Dashboard BI', icon: LayoutDashboard },
-  { key: 'proveedores', label: 'Proveedores', icon: Package }
-]
+// Menú por rol (centralizado). Si un gerente llega a /admin, no verá los
+// accesos exclusivos de administrador (Clientes/Credenciales).
+const navItems = computed(() => navItemsPorRol(normalizarRol(obtenerRolActual())))
 
 const activeSection = ref('finanzas')
 const apartadoFinanzas = ref('gerencial')
