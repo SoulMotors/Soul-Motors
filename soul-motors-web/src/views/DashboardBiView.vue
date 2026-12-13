@@ -200,7 +200,9 @@ const handleNavigate = (key) => {
     return
   }
   if (key === 'inventario' || key === 'trabajadores') {
-    router.push({ path: '/admin', query: { seccion: key } }).catch(() => {})
+    // Rutas independientes (con guard por rol); nunca el panel /admin, para no
+    // llevar al gerente al menú administrativo.
+    router.push(`/${key}`).catch(() => {})
   }
 }
 
