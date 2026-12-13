@@ -156,7 +156,7 @@ void actualizarManoObraEnOrdenYaPagadaLanzaConflictoException() {
     OrdenTrabajo ordenPagada = new OrdenTrabajo();
     ReflectionTestUtils.setField(ordenPagada, "id", 19L);
     ReflectionTestUtils.setField(ordenPagada, "estado", EstadoOrden.FINALIZADA);
-    when(ordenRepo.findById(19L)).thenReturn(Optional.of(ordenPagada));
+    when(ordenRepo.findByIdForUpdate(19L)).thenReturn(Optional.of(ordenPagada));
 
     Query qPago = mock(Query.class);
     when(qPago.setParameter("id", 19L)).thenReturn(qPago);
@@ -169,6 +169,7 @@ void actualizarManoObraEnOrdenYaPagadaLanzaConflictoException() {
             () -> detalleService.actualizarManoObra(19L, req));
     assertTrue(ex.getMessage().contains("ya tiene un pago registrado"));
     verify(ordenRepo, never()).save(any());
+    verify(ordenRepo, never()).findById(any());
 }
 
 private void configurarEscenarioOrdenFinalizada(

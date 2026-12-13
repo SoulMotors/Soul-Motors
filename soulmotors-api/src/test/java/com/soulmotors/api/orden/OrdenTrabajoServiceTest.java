@@ -1,6 +1,7 @@
 package com.soulmotors.api.orden;
 
 import com.soulmotors.api.common.ConflictoException;
+import com.soulmotors.api.common.NoEncontradoException;
 import com.soulmotors.api.garantia.GarantiaOrdenRepository;
 import com.soulmotors.api.moto.Vehiculo;
 import com.soulmotors.api.moto.VehiculoRepository;
@@ -100,6 +101,109 @@ class OrdenTrabajoServiceTest {
         assertEquals(3, resultado.cantidadPiezas());
         assertEquals(5, resultado.checklistCompletados());
         assertEquals(Long.valueOf(2L), resultado.mecanicoAsignadoId());
+    }
+
+    @Test
+    void avanzarEstado_deFinalizadaAEntregada_sinPagoRegistrado_lanzaConflicto() {
+        autenticar("admin");
+        OrdenTrabajo orden = crearOrden(19L, EstadoOrden.FINALIZADA);
+        when(usuarioRepository.findByCorreoOrUsername("admin")).thenReturn(Optional.of(admin));
+        when(ordenRepository.findByIdForUpdate(19L)).thenReturn(Optional.of(orden));
+        when(garantiaRepository.existsByOrdenId(19L)).thenReturn(true);
+        when(ordenRepository.tienePagoRegistrado(19L)).thenReturn(false);
+
+        ConflictoException ex = assertThrows(
+                ConflictoException.class,
+                () -> ordenTrabajoService.avanzarEstado(19L, null)
+        );
+
+        assertTrue(ex.getMessage().contains("registrar el pago"));
+        verify(ordenRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void avanzarEstado_deFinalizadaAEntregada_conGarantiaYPago_entregaOrden() {
+        autenticar("admin");
+        OrdenTrabajo orden = crearOrden(19L, EstadoOrden.FINALIZADA);
+        when(usuarioRepository.findByCorreoOrUsername("admin")).thenReturn(Optional.of(admin));
+        when(ordenRepository.findByIdForUpdate(19L)).thenReturn(Optional.of(orden));
+        when(garantiaRepository.existsByOrdenId(19L)).thenReturn(true);
+        when(ordenRepository.tienePagoRegistrado(19L)).thenReturn(true);
+        when(ordenRepository.contarPiezasActivas(19L)).thenReturn(1);
+        when(ordenRepository.saveAndFlush(any(OrdenTrabajo.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        OrdenTrabajoDto resultado = ordenTrabajoService.avanzarEstado(19L, null);
+
+        assertEquals(EstadoOrden.ENTREGADA, resultado.estado());
+    }
+
+    @Test
+    void avanzarEstado_modificarManoObraEnOrdenPagada_lanzaConflicto() {
+        autenticar("admin");
+        OrdenTrabajo orden = crearOrden(19L, EstadoOrden.FINALIZADA);
+        AvanzarEstadoRequest req = mock(AvanzarEstadoRequest.class);
+        when(req.costoManoObra()).thenReturn(new BigDecimal("60000"));
+        when(usuarioRepository.findByCorreoOrUsername("admin")).thenReturn(Optional.of(admin));
+        when(ordenRepository.findByIdForUpdate(19L)).thenReturn(Optional.of(orden));
+        when(ordenRepository.tienePagoRegistrado(19L)).thenReturn(true);
+
+        ConflictoException ex = assertThrows(
+                ConflictoException.class,
+                () -> ordenTrabajoService.avanzarEstado(19L, req)
+        );
+
+        assertTrue(ex.getMessage().contains("pago registrado"));
+        verify(ordenRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void retrocederEstado_enOrdenPagada_lanzaConflictoSinFallback() {
+        autenticar("admin");
+        OrdenTrabajo orden = crearOrden(19L, EstadoOrden.FINALIZADA);
+        when(usuarioRepository.findByCorreoOrUsername("admin")).thenReturn(Optional.of(admin));
+        when(ordenRepository.findByIdForUpdate(19L)).thenReturn(Optional.of(orden));
+        when(ordenRepository.tienePagoRegistrado(19L)).thenReturn(true);
+
+        ConflictoException ex = assertThrows(
+                ConflictoException.class,
+                () -> ordenTrabajoService.retrocederEstado(19L)
+        );
+
+        assertTrue(ex.getMessage().contains("pago registrado"));
+        verify(ordenRepository, never()).findById(any());
+        verify(ordenRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void cancelar_enOrdenPagada_lanzaConflictoSinFallback() {
+        autenticar("admin");
+        OrdenTrabajo orden = crearOrden(19L, EstadoOrden.FINALIZADA);
+        CancelarOrdenRequest req = mock(CancelarOrdenRequest.class);
+        when(req.motivoCancelacion()).thenReturn("Cliente desiste");
+        when(usuarioRepository.findByCorreoOrUsername("admin")).thenReturn(Optional.of(admin));
+        when(ordenRepository.findByIdForUpdate(19L)).thenReturn(Optional.of(orden));
+        when(ordenRepository.tienePagoRegistrado(19L)).thenReturn(true);
+
+        ConflictoException ex = assertThrows(
+                ConflictoException.class,
+                () -> ordenTrabajoService.cancelar(19L, req)
+        );
+
+        assertTrue(ex.getMessage().contains("pago registrado"));
+        verify(ordenRepository, never()).findById(any());
+        verify(ordenRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void avanzarEstado_cuandoOrdenNoExiste_noHaceFallbackAFindById() {
+        when(ordenRepository.findByIdForUpdate(999L)).thenReturn(Optional.empty());
+
+        assertThrows(
+                NoEncontradoException.class,
+                () -> ordenTrabajoService.avanzarEstado(999L, null)
+        );
+
+        verify(ordenRepository, never()).findById(any());
     }
 
     @Test

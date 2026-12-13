@@ -42,4 +42,12 @@ public interface OrdenTrabajoRepository extends JpaRepository<OrdenTrabajo, Long
               AND d.estado_solicitud IN ('SOLICITADA', 'APROBADA')
             """, nativeQuery = true)
     int contarPiezasActivas(@Param("ordenId") Long ordenId);
+
+    @Query(value = """
+            SELECT EXISTS(
+                SELECT 1 FROM pago p
+                WHERE p.orden_id = :ordenId
+            )
+            """, nativeQuery = true)
+    boolean tienePagoRegistrado(@Param("ordenId") Long ordenId);
 }

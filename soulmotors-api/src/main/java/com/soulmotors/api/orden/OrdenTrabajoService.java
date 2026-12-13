@@ -1,4 +1,4 @@
-package com.soulmotors.api.orden;
+ package com.soulmotors.api.orden;
 
 import com.soulmotors.api.common.ConflictoException;
 import com.soulmotors.api.common.NoEncontradoException;
@@ -275,6 +275,9 @@ public class OrdenTrabajoService {
                 if (actual != null && actual.getRol() != Rol.ADMINISTRADOR) {
                     throw new AccessDeniedException("Solo un ADMINISTRADOR puede modificar el costo de mano de obra.");
                 }
+                if (ordenRepository.tienePagoRegistrado(orden.getId())) {
+                    throw new ConflictoException("No se puede modificar el costo de mano de obra de una orden que ya tiene un pago registrado.");
+                }
                 BigDecimal manoObraAnterior = orden.getCostoManoObra() != null ? orden.getCostoManoObra() : BigDecimal.ZERO;
                 BigDecimal totalActual = orden.getTotalOrden() != null ? orden.getTotalOrden() : BigDecimal.ZERO;
                 BigDecimal totalPiezas = totalActual.subtract(manoObraAnterior).max(BigDecimal.ZERO);
@@ -306,6 +309,9 @@ public class OrdenTrabajoService {
                 if (!garantiaRepository.existsByOrdenId(orden.getId())) {
                     throw new ConflictoException("Debe emitir el certificado de garantía antes de entregar la orden.");
                 }
+                if (!ordenRepository.tienePagoRegistrado(orden.getId())) {
+                    throw new ConflictoException("Debe registrar el pago de la orden antes de marcarla como ENTREGADA.");
+                }
                 yield EstadoOrden.ENTREGADA;
             }
             default -> throw new ConflictoException("Transición de estado no permitida desde " + orden.getEstado());
@@ -323,7 +329,7 @@ public class OrdenTrabajoService {
         }
         registrarActorEnSesionBd(actual);
 
-        OrdenTrabajo orden = buscarOrden(id);
+        OrdenTrabajo orden = buscarOrdenConBloqueo(id);
         EstadoOrden anterior = switch (orden.getEstado()) {
             case FINALIZADA -> EstadoOrden.EN_PROCESO;
             case EN_PROCESO -> EstadoOrden.PENDIENTE;
@@ -332,6 +338,10 @@ public class OrdenTrabajoService {
             case ENTREGADA -> throw new ConflictoException("No se puede retroceder una orden que ya fue ENTREGADA.");
             case CANCELADA -> throw new ConflictoException("No se puede retroceder una orden que ya fue CANCELADA.");
         };
+
+        if (ordenRepository.tienePagoRegistrado(orden.getId())) {
+            throw new ConflictoException("No se puede retroceder una orden que ya tiene un pago registrado.");
+        }
 
         orden.setEstado(anterior);
         return mapearDtoConConteos(ordenRepository.saveAndFlush(orden), false);
@@ -349,12 +359,15 @@ public class OrdenTrabajoService {
             throw new ConflictoException("El motivo de cancelación es obligatorio.");
         }
 
-        OrdenTrabajo orden = buscarOrden(id);
+        OrdenTrabajo orden = buscarOrdenConBloqueo(id);
         if (orden.getEstado() == EstadoOrden.CANCELADA) {
             throw new ConflictoException("La orden ya se encuentra CANCELADA.");
         }
         if (orden.getEstado() == EstadoOrden.ENTREGADA) {
             throw new ConflictoException("No se puede cancelar una orden que ya fue ENTREGADA.");
+        }
+        if (ordenRepository.tienePagoRegistrado(orden.getId())) {
+            throw new ConflictoException("No se puede cancelar una orden que ya tiene un pago registrado.");
         }
 
         orden.setEstado(EstadoOrden.CANCELADA);
@@ -398,7 +411,6 @@ public class OrdenTrabajoService {
 
     private OrdenTrabajo buscarOrdenConBloqueo(Long id) {
         return ordenRepository.findByIdForUpdate(id)
-                .or(() -> ordenRepository.findById(id))
                 .orElseThrow(() -> new NoEncontradoException("No existe la orden de trabajo con id=" + id));
     }
 
