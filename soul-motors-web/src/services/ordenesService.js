@@ -366,6 +366,19 @@ export const ordenesService = {
   // Crea una orden real desde el panel del mecánico (BUG-06). POST /ordenes está
   // autorizado para MECANICO y usa el contrato real CrearOrdenRequest:
   // vehiculoId + mecanicoAsignadoId + descripcionIngreso (+ costoManoObra opcional).
+  // Recupera el certificado de garantía + checklist de la orden. GET /garantia.
+  // Devuelve null si la orden aún no tiene certificado (404), para tratarlo como
+  // checklist vacío sin romper la carga.
+  async obtenerGarantiaTecnico(ordenId) {
+    try {
+      const { data } = await api.get(`/ordenes/${ordenId}/garantia`)
+      return data?.data && typeof data.data === 'object' ? data.data : data
+    } catch (err) {
+      if (err?.response?.status === 404) return null
+      throw new Error(extraerMensajeErrorApi(err, 'No se pudo obtener la garantía de la orden.'))
+    }
+  },
+
   async crearOrdenTecnico({ vehiculoId, mecanicoAsignadoId, descripcionIngreso, costoManoObra = 0 }) {
     try {
       const { data } = await api.post('/ordenes', {

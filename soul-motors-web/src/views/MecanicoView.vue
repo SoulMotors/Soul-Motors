@@ -741,6 +741,11 @@ const sincronizarTiempo = (o, dto) => {
   const min = Number(dto?.tiempoTrabajadoMin)
   if (Number.isFinite(min) && min >= 0) o.realSec = min * 60
 }
+// LocalDateTime del backend ("2026-12-13T10:30:00") -> ms. Respaldo: ahora.
+const parseFechaMs = (iso) => {
+  const t = new Date(iso).getTime()
+  return Number.isFinite(t) ? t : Date.now()
+}
 const toggleTimer = async (o) => {
   if (!o || isClosed(o) || cronometrando.value) return
 
@@ -757,25 +762,31 @@ const toggleTimer = async (o) => {
   const estabaCorriendo = Boolean(o.startedAt)
   try {
     if (estabaCorriendo) {
-      pauseTimer(o)
-      sincronizarTiempo(o, await ordenesService.cronometroOrdenTecnico(o.id, 'PAUSAR'))
+      // PAUSAR: se confirma en el backend ANTES de reflejarlo en la UI. Si la
+      // petición falla, el cronómetro sigue corriendo (no se altera el estado local).
+      const dto = await ordenesService.cronometroOrdenTecnico(o.id, 'PAUSAR')
+      o.startedAt = null
+      sincronizarTiempo(o, dto)
     } else {
       // El backend no pausa otras órdenes por sí solo: pausamos las activas del
-      // mecánico (local y en backend) antes de iniciar esta.
+      // mecánico y confirmamos cada pausa. Si una pausa real NO se confirma, se
+      // aborta y NO se inicia esta orden.
       for (const x of myOrders.value) {
         if (x === o || !x.startedAt) continue
-        pauseTimer(x)
         if (x.fromBackend) {
-          try {
-            sincronizarTiempo(x, await ordenesService.cronometroOrdenTecnico(x.id, 'PAUSAR'))
-          } catch { /* best-effort: la otra orden queda pausada localmente */ }
+          const dtoX = await ordenesService.cronometroOrdenTecnico(x.id, 'PAUSAR')
+          x.startedAt = null
+          sincronizarTiempo(x, dtoX)
+        } else {
+          pauseTimer(x)
         }
       }
+      // INICIAR: solo tras confirmarlo el backend se marca como corriendo en la UI.
+      const dto = await ordenesService.cronometroOrdenTecnico(o.id, 'INICIAR')
+      sincronizarTiempo(o, dto)
       o.startedAt = Date.now()
-      await ordenesService.cronometroOrdenTecnico(o.id, 'INICIAR')
     }
   } catch (err) {
-    if (!estabaCorriendo) pauseTimer(o) // revierte el arranque optimista
     orderError.value = err?.message || 'No se pudo actualizar el cronómetro.'
   } finally {
     cronometrando.value = false
@@ -865,7 +876,12 @@ const openManage = (id) => {
   orderError.value = ''
   garantiaError.value = ''
   const o = orders.value.find(x => x.id === id)
-  garantiaForm.value = { kmEntrega: o?.km ?? '', diasCobertura: '', kmLimiteCobertura: '' }
+  // Prefill con la garantía ya certificada si existe; si no, km de ingreso.
+  garantiaForm.value = {
+    kmEntrega: o?.garantia?.kmEntrega ?? o?.km ?? '',
+    diasCobertura: o?.garantia?.diasCobertura ?? '',
+    kmLimiteCobertura: o?.garantia?.kmLimiteCobertura ?? ''
+  }
 }
 
 // Persiste el checklist técnico (los 5 chk) junto con la garantía de la orden real.
@@ -875,20 +891,27 @@ const emitirGarantia = async (o) => {
     garantiaError.value = 'Completa el checklist técnico (los 5 parámetros) antes de certificar la garantía.'
     return
   }
-  const kmEntrega = Number(garantiaForm.value.kmEntrega)
-  const kmLimite = Number(garantiaForm.value.kmLimiteCobertura)
+  const kmEntregaRaw = String(garantiaForm.value.kmEntrega ?? '').trim()
+  const kmLimiteRaw = String(garantiaForm.value.kmLimiteCobertura ?? '').trim()
   const diasRaw = String(garantiaForm.value.diasCobertura ?? '').trim()
+  const kmEntrega = Number(kmEntregaRaw)
+  const kmLimite = Number(kmLimiteRaw)
   const dias = diasRaw === '' ? null : Number(diasRaw)
-  if (!Number.isFinite(kmEntrega) || kmEntrega < 0) {
-    garantiaError.value = 'Indica un kilometraje de entrega válido.'
+  const esEnteroNoNegativo = (n) => Number.isInteger(n) && n >= 0
+  if (kmEntregaRaw === '' || !esEnteroNoNegativo(kmEntrega)) {
+    garantiaError.value = 'El km de entrega es obligatorio y debe ser un entero válido.'
     return
   }
-  if (!Number.isFinite(kmLimite) || kmLimite < kmEntrega) {
+  if (kmLimiteRaw === '' || !esEnteroNoNegativo(kmLimite)) {
+    garantiaError.value = 'El km límite de cobertura es obligatorio y debe ser un entero válido.'
+    return
+  }
+  if (kmLimite < kmEntrega) {
     garantiaError.value = 'El km límite de cobertura debe ser mayor o igual al km de entrega.'
     return
   }
-  if (dias !== null && (!Number.isFinite(dias) || dias <= 0)) {
-    garantiaError.value = 'Los días de cobertura deben ser mayores a 0.'
+  if (dias !== null && (!Number.isInteger(dias) || dias <= 0)) {
+    garantiaError.value = 'Los días de cobertura deben ser un entero mayor a 0.'
     return
   }
 
@@ -937,10 +960,18 @@ const advanceOrder = async (o) => {
   // Con backend: se persiste con /avanzar; el backend calcula y confirma el estado.
   avanzandoOrden.value = true
   try {
+    // P1.5 (mitigación frontend): si el cronómetro sigue activo al finalizar, se
+    // detiene y persiste en el backend antes de avanzar, para no perder el tiempo
+    // trabajado. La detención definitiva al FINALIZAR queda por coordinar con Backend 1.
+    if (next === 'FINALIZADA' && o.startedAt) {
+      const dtoPausa = await ordenesService.cronometroOrdenTecnico(o.id, 'PAUSAR')
+      o.startedAt = null
+      sincronizarTiempo(o, dtoPausa)
+    }
     const actualizada = await ordenesService.avanzarOrdenTecnico(o.id)
     const estadoBackend = actualizada?.estado
     o.estado = estadoBackend ? normalizarEstadoInterno(estadoBackend) : next
-    if (normalizarEstadoInterno(o.estado) === 'FINALIZADA') pauseTimer(o)
+    if (normalizarEstadoInterno(o.estado) === 'FINALIZADA') o.startedAt = null
     showToast(`${o.code} pasó a ${estadoLabel(o.estado)}.`)
   } catch (err) {
     orderError.value = err?.message || 'No se pudo actualizar el estado de la orden.'
@@ -1090,23 +1121,22 @@ const saveRepair = async () => {
     guardandoRepair.value = true
     repairError.value = ''
     try {
-      await ordenesService.crearOrdenTecnico({
+      const creada = await ordenesService.crearOrdenTecnico({
         vehiculoId: motoEncontrada.value.id,
         mecanicoAsignadoId,
         descripcionIngreso: f.servicio.trim(),
         costoManoObra: 0
       })
-      const placa = f.placa.trim().toUpperCase()
+      const nuevoId = creada?.id ?? null // id real devuelto por POST /ordenes
       const iniciarCronometro = f.startTimer
       showRepairModal.value = false
       motoEncontrada.value = null
       await cargarOrdenes() // recarga las órdenes reales para que aparezca la nueva
       activeTab.value = 'ordenes'
       showToast('Orden registrada a tu nombre.')
-      if (iniciarCronometro) {
-        const nueva = orders.value
-          .filter((o) => normalizarPlaca(o.placa) === normalizarPlaca(placa))
-          .sort((a, b) => Number(b.id) - Number(a.id))[0]
+      if (iniciarCronometro && nuevoId != null) {
+        // Se usa el id devuelto por el backend, no una búsqueda por placa.
+        const nueva = orders.value.find((o) => String(o.id) === String(nuevoId))
         if (nueva) await toggleTimer(nueva)
       }
     } catch (err) {
@@ -1197,15 +1227,38 @@ const mapearOrdenTecnico = (dto) => ({
   km: Number(dto.kilometrajeIngreso) || 0,
   estado: normalizarEstadoInterno(dto.estado),
   realSec: Math.max(0, Number(dto.tiempoTrabajadoMin) || 0) * 60,
-  startedAt: null,
+  // Reconstruye el cronómetro real: si el backend lo marca activo, se reanuda desde
+  // cronometroInicioAt (el tiempo acumulado ya va en tiempoTrabajadoMin/realSec).
+  startedAt: dto.cronometroActivo ? parseFechaMs(dto.cronometroInicioAt) : null,
   checklist: emptyChecklist(),
   notas: '',
   fecha: String(dto.creadoAt || '').slice(0, 10) || 'Hoy',
   actualizadoAtRaw: dto.actualizadoAt || dto.creadoAt || null,
   piezas: [],
+  garantia: null,
   fromBackend: true,
   detallesError: false
 })
+
+// Vuelca el certificado de garantía (GET /garantia) sobre la orden: checklist,
+// observaciones y datos de cobertura, para que persistan al recargar.
+const aplicarGarantiaAOrden = (o, g) => {
+  if (!g) return
+  o.checklist = {
+    torque: Boolean(g.chkTorqueSeguridad),
+    frenos: Boolean(g.chkFrenosTransmision),
+    electrico: Boolean(g.chkSistemaElectrico),
+    estanqueidad: Boolean(g.chkEstanqueidadEmpaques),
+    ruta: Boolean(g.chkPruebaRutaAprobada)
+  }
+  if (g.observacionesTecnicas) o.notas = g.observacionesTecnicas
+  o.garantia = {
+    kmEntrega: g.kmEntrega ?? null,
+    kmLimiteCobertura: g.kmLimiteCobertura ?? null,
+    diasCobertura: g.diasCobertura ?? null,
+    certificada: g.estadoGarantia === 'VIGENTE'
+  }
+}
 
 const cargarOrdenes = async () => {
   // Modo demo (sin sesión API): se conservan las órdenes de ejemplo.
@@ -1225,6 +1278,10 @@ const cargarOrdenes = async () => {
       } catch {
         o.detallesError = true // el error de detalle se muestra con opción de reintentar
       }
+      try {
+        // Recupera el checklist certificado y los datos de garantía (GET /garantia).
+        aplicarGarantiaAOrden(o, await ordenesService.obtenerGarantiaTecnico(o.id))
+      } catch { /* best-effort: sin garantía aún o error puntual => checklist vacío */ }
     }))
     // Con sesión autenticada mandan SIEMPRE los datos reales (aunque la lista sea vacía):
     // nunca se conservan mocks, para no chocar con IDs de órdenes reales.

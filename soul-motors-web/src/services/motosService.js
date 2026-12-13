@@ -13,7 +13,9 @@ export const motosService = {
       const { data } = await api.get('/motos', { params: { placa, page: 0, size } })
       const payload = data?.data && typeof data.data === 'object' ? data.data : data
       if (Array.isArray(payload)) return payload
-      return Array.isArray(payload?.contenido) ? payload.contenido : []
+      if (payload && Array.isArray(payload.contenido)) return payload.contenido
+      // Forma inesperada: no es una búsqueda vacía, es una respuesta incompatible.
+      throw new Error('La respuesta de /motos no tiene el formato esperado.')
     } catch (err) {
       throw new Error(extraerMensajeErrorApi(err, 'No se pudo buscar la moto por placa.'))
     }
