@@ -1,4 +1,4 @@
-﻿<template>  //  "prueba"
+﻿<template>
   <AppShell
     :isDarkMode="isDarkMode"
     :navItems="navItems"
@@ -214,7 +214,9 @@ import { consultarAuditoria, listarTablasAuditadas } from '../services/auditoria
 import { normalizarRol, obtenerRolActual } from '../utils/authRol'
 import { navItemsPorRol } from '../config/navItems'
 
-defineProps({ isDarkMode: Boolean })
+// userEmail lo pasa App.vue a todas las vistas; se declara para que AppShell sea el
+// único nodo raíz y la prop no quede como atributo suelto (evita los [Vue warn]).
+defineProps({ isDarkMode: Boolean, userEmail: String })
 const emit = defineEmits(['change-view', 'toggle-theme'])
 
 const router = useRouter()
