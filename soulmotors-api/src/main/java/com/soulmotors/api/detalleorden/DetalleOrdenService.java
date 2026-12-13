@@ -7,6 +7,7 @@ import com.soulmotors.api.inventario.repository.PiezaRepository;
 import com.soulmotors.api.orden.EstadoOrden;
 import com.soulmotors.api.orden.OrdenTrabajo;
 import com.soulmotors.api.orden.OrdenTrabajoRepository;
+import com.soulmotors.api.usuario.Rol;
 import com.soulmotors.api.usuario.Usuario;
 import com.soulmotors.api.usuario.UsuarioRepository;
 import jakarta.persistence.EntityManager;
@@ -56,7 +57,7 @@ public class DetalleOrdenService {
     @Transactional
     public DetalleOrdenDto solicitarPieza(Long ordenId, SolicitarPiezaRequest request) {
         OrdenTrabajo orden = buscarOrdenConBloqueo(ordenId);
-        validarTitularidadMecanico(orden);
+        Usuario actual = validarTitularidadMecanico(orden);
 
         if (orden.getEstado() == EstadoOrden.FINALIZADA
                 || orden.getEstado() == EstadoOrden.ENTREGADA
@@ -70,7 +71,9 @@ public class DetalleOrdenService {
         }
 
         boolean cubiertoPorGarantia = Boolean.TRUE.equals(request.cubiertoPorGarantia());
-        if (cubiertoPorGarantia && !esAdministrador() && orden.getOrdenPadreGarantia() == null) {
+        if (cubiertoPorGarantia
+                && actual.getRol() != Rol.ADMINISTRADOR
+                && orden.getOrdenPadreGarantia() == null) {
             throw new ConflictoException(
                     "Solo un administrador o una orden de reingreso por garantía puede marcar piezas cubiertas por garantía.");
         }
@@ -91,6 +94,9 @@ public class DetalleOrdenService {
 
     @Transactional
     public DetalleOrdenDto aprobarPieza(Long ordenId, Long detalleId, String identificadorAdmin) {
+        if (identificadorAdmin == null || identificadorAdmin.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Usuario no autenticado");
+        }
         Usuario admin = usuarioRepository.findByCorreoOrUsername(identificadorAdmin)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Usuario no encontrado"));
 
@@ -195,34 +201,28 @@ public class DetalleOrdenService {
         return Boolean.TRUE.equals(yaPagada);
     }
 
-    private void validarTitularidadMecanico(OrdenTrabajo orden) {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null || !auth.isAuthenticated()
-                || auth.getName() == null || auth.getName().isBlank()
-                || "anonymousUser".equalsIgnoreCase(auth.getName())) {
-            return;
-        }
-
-        boolean esMecanico = auth.getAuthorities().stream()
-                .anyMatch(a -> a.getAuthority().equals("ROLE_MECANICO"));
-
-        if (esMecanico) {
-            Usuario actual = usuarioRepository.findByCorreoOrUsername(auth.getName())
-                    .orElseThrow(() -> new AccessDeniedException(
-                            "No se pudo verificar la identidad del usuario autenticado."));
-
+    private Usuario validarTitularidadMecanico(OrdenTrabajo orden) {
+        Usuario actual = obtenerUsuarioAutenticadoRequerido();
+        if (actual.getRol() == Rol.MECANICO) {
             if (orden.getMecanicoAsignado() == null
                     || !actual.getId().equals(orden.getMecanicoAsignado().getId())) {
                 throw new AccessDeniedException(
                         "No tienes permiso para acceder a una orden que no está asignada a ti.");
             }
         }
+        return actual;
     }
 
-    private boolean esAdministrador() {
+    private Usuario obtenerUsuarioAutenticadoRequerido() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        return auth != null && auth.getAuthorities().stream()
-                .anyMatch(a -> a.getAuthority().equals("ROLE_ADMINISTRADOR"));
+        if (auth == null || !auth.isAuthenticated()
+                || auth.getName() == null || auth.getName().isBlank()
+                || "anonymousUser".equalsIgnoreCase(auth.getName())) {
+            throw new AccessDeniedException("Usuario no autenticado.");
+        }
+        return usuarioRepository.findByCorreoOrUsername(auth.getName())
+                .orElseThrow(() -> new AccessDeniedException(
+                        "No se pudo verificar la identidad del usuario autenticado."));
     }
 
     private ResumenCostosOrdenDto calcularResumen(OrdenTrabajo orden) {

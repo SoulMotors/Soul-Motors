@@ -130,6 +130,7 @@
           <button type="button" class="btn-retry" @click="cargarOrdenes">Reintentar</button>
         </div>
         <template v-else>
+        <p v-if="orderError" class="form-error ordenes-error" role="alert">{{ orderError }}</p>
         <p v-if="!filteredOrders.length" class="empty">{{ openOrders.length ? 'No hay órdenes que coincidan con la búsqueda.' : 'No tienes órdenes activas. Usa "Añadir reparación" para registrar una.' }}</p>
         <div class="orders-grid">
           <div v-for="o in filteredOrders" :key="o.id" class="order-card" tabindex="0" @click="openDetail(o.id)" @keydown.enter="openDetail(o.id)">
@@ -152,7 +153,7 @@
             <div class="order-footer">
               <span class="checklist-progress"><CheckSquare :size="14" /> Checklist {{ checklistDoneCount(o) }}/{{ checklistItems.length }}</span>
               <div class="order-actions">
-                <button class="btn-icon" :disabled="isClosed(o)" :aria-label="o.startedAt ? 'Pausar cronómetro' : 'Iniciar cronómetro'" @click.stop="toggleTimer(o)">
+                <button class="btn-icon" :disabled="isClosed(o) || cronometrando || avanzandoOrden" :aria-label="o.startedAt ? 'Pausar cronómetro' : 'Iniciar cronómetro'" @click.stop="toggleTimer(o)">
                   <Pause v-if="o.startedAt" :size="14" /><Play v-else :size="14" />
                 </button>
                 <button class="btn-action" @click.stop="openManage(o.id)">Gestionar</button>
@@ -250,7 +251,7 @@
         <div class="timer-row">
           <strong class="timer-big">{{ formatDuration(elapsedSec(manageOrder)) }}</strong>
           <span class="timer-est">{{ Math.round(timePercent(manageOrder)) }}% de la jornada (8 h)</span>
-          <button class="btn-timer" :disabled="isClosed(manageOrder)" @click="toggleTimer(manageOrder)">
+          <button class="btn-timer" :disabled="isClosed(manageOrder) || cronometrando || avanzandoOrden" @click="toggleTimer(manageOrder)">
             <Pause v-if="manageOrder.startedAt" :size="14" /><Play v-else :size="14" /><span>{{ manageOrder.startedAt ? 'Pausar' : 'Iniciar' }}</span>
           </button>
         </div>
@@ -271,6 +272,40 @@
             <small>{{ item.desc }}</small>
           </span>
         </label>
+      </div>
+
+      <div v-if="manageOrder.fromBackend" class="section-box">
+        <div class="section-title"><ShieldCheck :size="14" /> Certificación de garantía</div>
+        <p v-if="manageOrder.garantiaError" class="form-error">
+          No se pudo recuperar la garantía de esta orden; el checklist puede estar incompleto. No es seguro certificar: reintenta al recargar.
+        </p>
+        <p v-else-if="manageOrder.garantia" class="moto-encontrada">
+          ✓ Garantía ya registrada{{ manageOrder.garantia.estado ? ` (${manageOrder.garantia.estado})` : '' }}. Para modificarla, coordínalo con el administrador.
+        </p>
+        <template v-else>
+          <div class="garantia-grid">
+            <div class="form-group">
+              <label>Km de entrega</label>
+              <input v-model="garantiaForm.kmEntrega" type="number" min="0" class="form-input" />
+            </div>
+            <div class="form-group">
+              <label>Km límite de cobertura</label>
+              <input v-model="garantiaForm.kmLimiteCobertura" type="number" min="0" class="form-input" />
+            </div>
+            <div class="form-group">
+              <label>Días de cobertura (opcional)</label>
+              <input v-model="garantiaForm.diasCobertura" type="number" min="1" class="form-input" placeholder="30" />
+            </div>
+          </div>
+          <p v-if="garantiaError" class="form-error">{{ garantiaError }}</p>
+          <button
+            class="btn-mini"
+            :disabled="checklistDoneCount(manageOrder) < checklistItems.length || emitiendoGarantia"
+            @click="emitirGarantia(manageOrder)"
+          >
+            {{ emitiendoGarantia ? 'Certificando…' : 'Certificar garantía y guardar checklist' }}
+          </button>
+        </template>
       </div>
 
       <div class="section-box">
@@ -296,7 +331,7 @@
       <p v-if="orderError" class="form-error">{{ orderError }}</p>
       <template #footer>
         <span class="hint-text">{{ nextEstado(manageOrder) ? 'Siguiente paso: ' + estadoLabel(nextEstado(manageOrder)) : 'La entrega al cliente la registra Caja o el Administrador.' }}</span>
-        <button class="btn-primary" :disabled="!nextEstado(manageOrder) || avanzandoOrden" @click="advanceOrder(manageOrder)">{{ avanzandoOrden ? 'Guardando…' : advanceLabel(manageOrder) }}</button>
+        <button class="btn-primary" :disabled="!puedeAvanzar(manageOrder) || avanzandoOrden || cronometrando" @click="advanceOrder(manageOrder)">{{ avanzandoOrden ? 'Guardando…' : advanceLabel(manageOrder) }}</button>
       </template>
     </BigModal>
 
@@ -312,14 +347,25 @@
           <div class="form-row">
             <div class="form-group grow">
               <label>Placa *</label>
-              <input
-                v-model="repairForm.placa"
-                type="text"
-                maxlength="7"
-                placeholder="Ej: ABC-123"
-                class="form-input"
-                @input="sanitizarPlacaReparacion"
-              />
+              <div class="placa-input-row">
+                <input
+                  v-model="repairForm.placa"
+                  type="text"
+                  maxlength="7"
+                  placeholder="Ej: ABC-123"
+                  class="form-input"
+                  @input="sanitizarPlacaReparacion"
+                />
+                <button
+                  v-if="enSesion"
+                  type="button"
+                  class="btn-mini btn-buscar-placa"
+                  :disabled="buscandoMoto"
+                  @click="buscarMotoPorPlaca"
+                >
+                  {{ buscandoMoto ? 'Buscando…' : 'Buscar vehículo' }}
+                </button>
+              </div>
             </div>
             <div class="form-group grow">
               <label>Moto *</label>
@@ -329,9 +375,17 @@
                 maxlength="45"
                 placeholder="Ej: Yamaha FZ 25"
                 class="form-input"
+                :readonly="enSesion && !!motoEncontrada"
               />
             </div>
           </div>
+
+          <p v-if="enSesion && motoEncontrada" class="moto-encontrada">
+            ✓ Vehículo registrado:
+            <strong>{{ [motoEncontrada.marca, motoEncontrada.modelo].filter(Boolean).join(' ') || '—' }}</strong>
+            · Cliente: {{ motoEncontrada.clienteNombre || '—' }}
+          </p>
+          <p v-else-if="enSesion" class="hint-text">Busca la placa para vincular el vehículo registrado (requerido para crear la orden real).</p>
 
           <div class="form-group">
             <label>Cliente (opcional)</label>
@@ -341,6 +395,7 @@
               maxlength="60"
               placeholder="Nombre del cliente"
               class="form-input"
+              :readonly="enSesion && !!motoEncontrada"
               @input="sanitizarClienteReparacion"
             />
           </div>
@@ -393,7 +448,9 @@
           </label>
 
           <p v-if="repairError" class="form-error" role="alert">{{ repairError }}</p>
-          <button type="button" class="btn-save" @click="saveRepair">Registrar reparación</button>
+          <button type="button" class="btn-save" :disabled="guardandoRepair" @click="saveRepair">
+            {{ guardandoRepair ? 'Registrando…' : 'Registrar reparación' }}
+          </button>
           <p class="hint-text">La orden queda a tu nombre en estado Diagnóstico.</p>
         </div>
       </div>
@@ -459,6 +516,7 @@ import ProductDetailModal from '../components/ProductDetailModal.vue'
 import BigModal from '../components/BigModal.vue'
 import { listarPiezasTaller } from '../services/inventarioService'
 import { ordenesService } from '../services/ordenesService'
+import { motosService } from '../services/motosService'
 import { obtenerUsuarioActual } from '../utils/authRol'
 
 const props = defineProps({ isDarkMode: Boolean, userEmail: { type: String, default: '' } })
@@ -659,7 +717,15 @@ const nextEstado = (o) => {
 const advanceLabel = (o) => {
   const n = nextEstado(o)
   if (!n) return normalizarEstadoInterno(o.estado) === 'FINALIZADA' ? 'Esperando entrega' : 'Orden cerrada'
+  if (o.fromBackend && normalizarEstadoInterno(o.estado) === 'DIAGNOSTICO') return 'El administrador debe pasarla a Pendiente'
   return n === 'FINALIZADA' ? 'Marcar como finalizada' : `Pasar a ${estadoLabel(n)}`
+}
+// El backend solo permite a un ADMINISTRADOR pasar de DIAGNOSTICO a PENDIENTE, así que
+// el mecánico no puede avanzar una orden real (fromBackend) que esté en DIAGNOSTICO.
+const puedeAvanzar = (o) => {
+  if (!nextEstado(o)) return false
+  if (o.fromBackend && normalizarEstadoInterno(o.estado) === 'DIAGNOSTICO') return false
+  return true
 }
 const checklistDoneCount = (o) => {
   if (!o?.checklist || typeof o.checklist !== 'object') return 0
@@ -689,11 +755,67 @@ const pauseTimer = (o) => {
   o.realSec += Math.max(0, (Date.now() - o.startedAt) / 1000)
   o.startedAt = null
 }
-const toggleTimer = (o) => {
-  if (isClosed(o)) return
-  if (o.startedAt) { pauseTimer(o); return }
-  myOrders.value.forEach(x => { if (x !== o) pauseTimer(x) })
-  o.startedAt = Date.now()
+const cronometrando = ref(false)
+const sincronizarTiempo = (o, dto) => {
+  const min = Number(dto?.tiempoTrabajadoMin)
+  if (Number.isFinite(min) && min >= 0) o.realSec = min * 60
+}
+// LocalDateTime del backend ("2026-12-13T10:30:00") -> ms. Respaldo: ahora.
+const parseFechaMs = (iso) => {
+  const t = new Date(iso).getTime()
+  return Number.isFinite(t) ? t : Date.now()
+}
+// Devuelve true si la operación (iniciar/pausar) se aplicó con éxito; false en
+// cualquier caso contrario (retorno anticipado, orden inválida o error de backend),
+// para que quien lo invoque pueda avisar al usuario.
+const toggleTimer = async (o) => {
+  // No se solapa con el avance/finalización de la orden.
+  if (!o || isClosed(o) || cronometrando.value || avanzandoOrden.value) return false
+
+  // Modo demo (orden de ejemplo, sin backend): cronómetro solo en memoria.
+  if (!o.fromBackend) {
+    if (o.startedAt) { pauseTimer(o); return true }
+    myOrders.value.forEach(x => { if (x !== o) pauseTimer(x) })
+    o.startedAt = Date.now()
+    return true
+  }
+
+  cronometrando.value = true
+  orderError.value = ''
+  const estabaCorriendo = Boolean(o.startedAt)
+  try {
+    if (estabaCorriendo) {
+      // PAUSAR: se confirma en el backend ANTES de reflejarlo en la UI. Si la
+      // petición falla, el cronómetro sigue corriendo (no se altera el estado local).
+      const dto = await ordenesService.cronometroOrdenTecnico(o.id, 'PAUSAR')
+      o.startedAt = null
+      sincronizarTiempo(o, dto)
+    } else {
+      // El backend no pausa otras órdenes por sí solo: pausamos las activas del
+      // mecánico y confirmamos cada pausa. Si una pausa real NO se confirma, se
+      // aborta y NO se inicia esta orden.
+      for (const x of myOrders.value) {
+        if (x === o || !x.startedAt) continue
+        if (x.fromBackend) {
+          const dtoX = await ordenesService.cronometroOrdenTecnico(x.id, 'PAUSAR')
+          x.startedAt = null
+          sincronizarTiempo(x, dtoX)
+        } else {
+          pauseTimer(x)
+        }
+      }
+      // INICIAR: solo tras confirmarlo el backend se marca como corriendo en la UI.
+      const dto = await ordenesService.cronometroOrdenTecnico(o.id, 'INICIAR')
+      sincronizarTiempo(o, dto)
+      o.startedAt = Date.now()
+    }
+    return true
+  } catch (err) {
+    orderError.value = err?.message || 'No se pudo actualizar el cronómetro.'
+    return false
+  } finally {
+    cronometrando.value = false
+  }
 }
 
 const countByEstado = (e) => myOrders.value.filter(o => normalizarEstadoInterno(o.estado) === normalizarEstadoInterno(e)).length
@@ -770,17 +892,106 @@ const orderError = ref('')
 const detailOrder = computed(() => myOrders.value.find(o => o.id === detailOrderId.value) || null)
 const manageOrder = computed(() => myOrders.value.find(o => o.id === manageOrderId.value) || null)
 const openDetail = (id) => { detailOrderId.value = id }
-const openManage = (id) => { detailOrderId.value = null; manageOrderId.value = id; orderError.value = '' }
+const garantiaForm = ref({ kmEntrega: '', diasCobertura: '', kmLimiteCobertura: '' })
+const garantiaError = ref('')
+const emitiendoGarantia = ref(false)
+const openManage = (id) => {
+  detailOrderId.value = null
+  manageOrderId.value = id
+  orderError.value = ''
+  garantiaError.value = ''
+  const o = orders.value.find(x => x.id === id)
+  // Prefill con la garantía ya certificada si existe; si no, km de ingreso.
+  garantiaForm.value = {
+    kmEntrega: o?.garantia?.kmEntrega ?? o?.km ?? '',
+    diasCobertura: o?.garantia?.diasCobertura ?? '',
+    kmLimiteCobertura: o?.garantia?.kmLimiteCobertura ?? ''
+  }
+}
+
+// Persiste el checklist técnico (los 5 chk) junto con la garantía de la orden real.
+const emitirGarantia = async (o) => {
+  if (!o || emitiendoGarantia.value) return
+  // No es seguro certificar si no se pudo consultar la garantía existente.
+  if (o.garantiaError) {
+    garantiaError.value = 'No se pudo consultar la garantía de esta orden; no es seguro certificar. Reintenta al recargar.'
+    return
+  }
+  // Evita recertificar: si ya existe una garantía (en cualquier estado: VIGENTE, VENCIDA,
+  // RECLAMADA, ANULADA_POR_MANIPULACION) el backend reiniciaría su estado/vencimiento.
+  if (o.garantia) {
+    garantiaError.value = `Esta orden ya tiene una garantía registrada${o.garantia.estado ? ` (${o.garantia.estado})` : ''}. Para modificarla, coordínalo con el administrador.`
+    return
+  }
+  if (checklistDoneCount(o) < checklistItems.length) {
+    garantiaError.value = 'Completa el checklist técnico (los 5 parámetros) antes de certificar la garantía.'
+    return
+  }
+  const kmEntregaRaw = String(garantiaForm.value.kmEntrega ?? '').trim()
+  const kmLimiteRaw = String(garantiaForm.value.kmLimiteCobertura ?? '').trim()
+  const diasRaw = String(garantiaForm.value.diasCobertura ?? '').trim()
+  const kmEntrega = Number(kmEntregaRaw)
+  const kmLimite = Number(kmLimiteRaw)
+  const dias = diasRaw === '' ? null : Number(diasRaw)
+  const esEnteroNoNegativo = (n) => Number.isInteger(n) && n >= 0
+  if (kmEntregaRaw === '' || !esEnteroNoNegativo(kmEntrega)) {
+    garantiaError.value = 'El km de entrega es obligatorio y debe ser un entero válido.'
+    return
+  }
+  if (kmLimiteRaw === '' || !esEnteroNoNegativo(kmLimite)) {
+    garantiaError.value = 'El km límite de cobertura es obligatorio y debe ser un entero válido.'
+    return
+  }
+  if (kmLimite < kmEntrega) {
+    garantiaError.value = 'El km límite de cobertura debe ser mayor o igual al km de entrega.'
+    return
+  }
+  if (dias !== null && (!Number.isInteger(dias) || dias <= 0)) {
+    garantiaError.value = 'Los días de cobertura deben ser un entero mayor a 0.'
+    return
+  }
+
+  emitiendoGarantia.value = true
+  garantiaError.value = ''
+  try {
+    const dto = await ordenesService.emitirGarantiaTecnico(o.id, {
+      kmEntrega,
+      kmLimiteCobertura: kmLimite,
+      diasCobertura: dias,
+      chkTorqueSeguridad: o.checklist.torque,
+      chkFrenosTransmision: o.checklist.frenos,
+      chkSistemaElectrico: o.checklist.electrico,
+      chkEstanqueidadEmpaques: o.checklist.estanqueidad,
+      chkPruebaRutaAprobada: o.checklist.ruta,
+      observacionesTecnicas: o.notas || null
+    })
+    // Refleja localmente lo persistido (checklist + datos de garantía) y la marca de certificada.
+    aplicarGarantiaAOrden(o, dto)
+    o.garantia = o.garantia || {}
+    o.garantia.certificada = true
+    o.garantiaError = false
+    showToast(`Garantía certificada para ${o.code}.`)
+  } catch (err) {
+    garantiaError.value = err?.message || 'No se pudo certificar la garantía.'
+  } finally {
+    emitiendoGarantia.value = false
+  }
+}
 
 const avanzandoOrden = ref(false)
 const advanceOrder = async (o) => {
   const next = nextEstado(o)
   if (!next) return
+  if (!puedeAvanzar(o)) {
+    orderError.value = 'El administrador debe pasar la orden de Diagnóstico a Pendiente.'
+    return
+  }
   if (next === 'FINALIZADA' && checklistDoneCount(o) < checklistItems.length) {
     orderError.value = 'Completa todo el checklist técnico (incluida la prueba de ruta) antes de finalizar.'
     return
   }
-  if (avanzandoOrden.value) return
+  // No se solapa con el cronómetro: una sola operación de orden a la vez.
+  if (avanzandoOrden.value || cronometrando.value) return
   orderError.value = ''
 
   // Modo demo (órdenes de ejemplo, sin backend): avance solo local.
@@ -794,10 +1005,18 @@ const advanceOrder = async (o) => {
   // Con backend: se persiste con /avanzar; el backend calcula y confirma el estado.
   avanzandoOrden.value = true
   try {
+    // P1.5 (mitigación frontend): si el cronómetro sigue activo al finalizar, se
+    // detiene y persiste en el backend antes de avanzar, para no perder el tiempo
+    // trabajado. La detención definitiva al FINALIZAR queda por coordinar con Backend 1.
+    if (next === 'FINALIZADA' && o.startedAt) {
+      const dtoPausa = await ordenesService.cronometroOrdenTecnico(o.id, 'PAUSAR')
+      o.startedAt = null
+      sincronizarTiempo(o, dtoPausa)
+    }
     const actualizada = await ordenesService.avanzarOrdenTecnico(o.id)
     const estadoBackend = actualizada?.estado
     o.estado = estadoBackend ? normalizarEstadoInterno(estadoBackend) : next
-    if (normalizarEstadoInterno(o.estado) === 'FINALIZADA') pauseTimer(o)
+    if (normalizarEstadoInterno(o.estado) === 'FINALIZADA') o.startedAt = null
     showToast(`${o.code} pasó a ${estadoLabel(o.estado)}.`)
   } catch (err) {
     orderError.value = err?.message || 'No se pudo actualizar el estado de la orden.'
@@ -810,11 +1029,23 @@ const showRepairModal = ref(false)
 const repairError = ref('')
 const defaultRepair = () => ({ placa: '', moto: '', cliente: '', servicio: '', prioridad: 'Media', km: '', startTimer: false })
 const repairForm = ref(defaultRepair())
-const openRepairModal = () => { repairForm.value = defaultRepair(); repairError.value = ''; showRepairModal.value = true }
+// Con sesión autenticada la orden se crea en el backend (requiere vincular un
+// vehículo registrado); sin sesión se conserva el modo demo local.
+const enSesion = computed(() => Boolean(localStorage.getItem('sm_token')))
+const buscandoMoto = ref(false)
+const guardandoRepair = ref(false)
+const motoEncontrada = ref(null)
+const openRepairModal = () => {
+  repairForm.value = defaultRepair()
+  repairError.value = ''
+  motoEncontrada.value = null
+  showRepairModal.value = true
+}
 
 const cerrarModalReparacion = () => {
   showRepairModal.value = false
   repairError.value = ''
+  motoEncontrada.value = null
 }
 
 const sanitizarPlacaReparacion = () => {
@@ -826,6 +1057,38 @@ const sanitizarPlacaReparacion = () => {
     limpio = `${limpio.slice(0, 3)}-${limpio.slice(3)}`
   }
   repairForm.value.placa = limpio
+  motoEncontrada.value = null // al cambiar la placa se invalida el vehículo vinculado
+}
+
+const normalizarPlaca = (p) => String(p || '').replace(/[\s-]/g, '').toUpperCase()
+
+// Busca en /motos la placa escrita y vincula el vehículo registrado (su id es el
+// vehiculoId que exige POST /ordenes). Autocompleta moto y cliente desde el registro.
+const buscarMotoPorPlaca = async () => {
+  repairError.value = ''
+  motoEncontrada.value = null
+  const placa = (repairForm.value.placa || '').trim().toUpperCase()
+  if (!/^[A-Z]{3}-(\d{3}|\d{2}[A-Z])$/.test(placa)) {
+    repairError.value = 'Ingresa una placa válida (ej: ABC-123) para buscar el vehículo.'
+    return
+  }
+  buscandoMoto.value = true
+  try {
+    const motos = await motosService.buscarPorPlaca(placa)
+    const exacta = motos.find((m) => normalizarPlaca(m.placa) === normalizarPlaca(placa))
+    if (!exacta) {
+      repairError.value = `No hay un vehículo registrado con la placa ${placa}. Pídele a recepción que lo registre antes de crear la orden.`
+      return
+    }
+    motoEncontrada.value = exacta
+    const descripcionMoto = [exacta.marca, exacta.modelo].filter(Boolean).join(' ').trim()
+    if (descripcionMoto) repairForm.value.moto = descripcionMoto
+    if (exacta.clienteNombre) repairForm.value.cliente = exacta.clienteNombre
+  } catch (err) {
+    repairError.value = err?.message || 'No se pudo buscar el vehículo por placa.'
+  } finally {
+    buscandoMoto.value = false
+  }
 }
 
 const sanitizarClienteReparacion = () => {
@@ -883,10 +1146,58 @@ const validarFormularioReparacion = () => {
   return true
 }
 
-const saveRepair = () => {
+const saveRepair = async () => {
+  if (guardandoRepair.value) return
   if (!validarFormularioReparacion()) return
   const f = repairForm.value
-  // Orden creada localmente (el formulario no aporta vehiculoId para POST /ordenes).
+
+  // --- BUG-06: con sesión autenticada se crea una orden REAL vía POST /ordenes ---
+  if (enSesion.value) {
+    const usuario = obtenerUsuarioActual()
+    const mecanicoAsignadoId = usuario?.id
+    if (!mecanicoAsignadoId) {
+      repairError.value = 'No se pudo identificar tu usuario. Vuelve a iniciar sesión.'
+      return
+    }
+    if (!motoEncontrada.value?.id || normalizarPlaca(motoEncontrada.value.placa) !== normalizarPlaca(f.placa)) {
+      repairError.value = 'Usa “Buscar vehículo” para vincular la placa a un vehículo registrado antes de registrar la orden.'
+      return
+    }
+    guardandoRepair.value = true
+    repairError.value = ''
+    try {
+      const creada = await ordenesService.crearOrdenTecnico({
+        vehiculoId: motoEncontrada.value.id,
+        mecanicoAsignadoId,
+        descripcionIngreso: f.servicio.trim(),
+        costoManoObra: 0
+      })
+      const nuevoId = creada?.id ?? null // id real devuelto por POST /ordenes
+      const iniciarCronometro = f.startTimer
+      showRepairModal.value = false
+      motoEncontrada.value = null
+      await cargarOrdenes() // recarga las órdenes reales para que aparezca la nueva
+      activeTab.value = 'ordenes'
+      showToast('Orden registrada a tu nombre.')
+      if (iniciarCronometro) {
+        // La orden YA se creó. Se intenta iniciar el cronómetro con el id devuelto por el
+        // backend; toggleTimer informa si pudo o no. Cualquier caso en que no inicie (sin
+        // id, orden no ubicada, retorno anticipado o error) se notifica al usuario.
+        const nueva = nuevoId != null ? orders.value.find((o) => String(o.id) === String(nuevoId)) : null
+        const cronometroIniciado = nueva ? await toggleTimer(nueva) : false
+        if (!cronometroIniciado) {
+          showToast('La orden se creó, pero el cronómetro no se pudo iniciar. Inícialo desde la orden.')
+        }
+      }
+    } catch (err) {
+      repairError.value = err?.message || 'No se pudo registrar la orden.'
+    } finally {
+      guardandoRepair.value = false
+    }
+    return
+  }
+
+  // --- Modo demo (sin sesión API): orden local, como antes ---
   // Id y código claramente locales, nunca numéricos, para no confundirse con una orden real
   // ni chocar con su id; no se marca fromBackend, así nunca se trata como orden del backend.
   const nuevoId = `local-${Date.now()}`
@@ -966,15 +1277,40 @@ const mapearOrdenTecnico = (dto) => ({
   km: Number(dto.kilometrajeIngreso) || 0,
   estado: normalizarEstadoInterno(dto.estado),
   realSec: Math.max(0, Number(dto.tiempoTrabajadoMin) || 0) * 60,
-  startedAt: null,
+  // Reconstruye el cronómetro real: si el backend lo marca activo, se reanuda desde
+  // cronometroInicioAt (el tiempo acumulado ya va en tiempoTrabajadoMin/realSec).
+  startedAt: dto.cronometroActivo ? parseFechaMs(dto.cronometroInicioAt) : null,
   checklist: emptyChecklist(),
   notas: '',
   fecha: String(dto.creadoAt || '').slice(0, 10) || 'Hoy',
   actualizadoAtRaw: dto.actualizadoAt || dto.creadoAt || null,
   piezas: [],
+  garantia: null,
+  garantiaError: false,
   fromBackend: true,
   detallesError: false
 })
+
+// Vuelca el certificado de garantía (GET /garantia) sobre la orden: checklist,
+// observaciones y datos de cobertura, para que persistan al recargar.
+const aplicarGarantiaAOrden = (o, g) => {
+  if (!g) return
+  o.checklist = {
+    torque: Boolean(g.chkTorqueSeguridad),
+    frenos: Boolean(g.chkFrenosTransmision),
+    electrico: Boolean(g.chkSistemaElectrico),
+    estanqueidad: Boolean(g.chkEstanqueidadEmpaques),
+    ruta: Boolean(g.chkPruebaRutaAprobada)
+  }
+  if (g.observacionesTecnicas) o.notas = g.observacionesTecnicas
+  o.garantia = {
+    kmEntrega: g.kmEntrega ?? null,
+    kmLimiteCobertura: g.kmLimiteCobertura ?? null,
+    diasCobertura: g.diasCobertura ?? null,
+    estado: g.estadoGarantia ?? null,
+    certificada: g.estadoGarantia === 'VIGENTE'
+  }
+}
 
 const cargarOrdenes = async () => {
   // Modo demo (sin sesión API): se conservan las órdenes de ejemplo.
@@ -993,6 +1329,15 @@ const cargarOrdenes = async () => {
         o.detallesError = false
       } catch {
         o.detallesError = true // el error de detalle se muestra con opción de reintentar
+      }
+      try {
+        // Recupera el checklist certificado y los datos de garantía (GET /garantia).
+        // 404 = sin certificado aún (checklist vacío, sin error); otro fallo => se marca
+        // garantiaError para avisarlo en el modal en vez de mostrar un checklist vacío silencioso.
+        aplicarGarantiaAOrden(o, await ordenesService.obtenerGarantiaTecnico(o.id))
+        o.garantiaError = false
+      } catch {
+        o.garantiaError = true
       }
     }))
     // Con sesión autenticada mandan SIEMPRE los datos reales (aunque la lista sea vacía):
@@ -1208,6 +1553,13 @@ const filteredHistory = computed(() => {
 .modal-body { display: flex; flex-direction: column; gap: 12px; }
 .form-row { display: flex; gap: 10px; }
 .form-group { display: flex; flex-direction: column; gap: 4px; }
+.garantia-grid { display: flex; flex-wrap: wrap; gap: 12px; }
+.garantia-grid .form-group { flex: 1 1 140px; }
+.placa-input-row { display: flex; gap: 8px; align-items: center; }
+.placa-input-row .form-input { flex: 1 1 auto; }
+.btn-buscar-placa { white-space: nowrap; flex-shrink: 0; }
+.moto-encontrada { font-size: 13px; color: #2ECC71; margin: -4px 0 4px; }
+.ordenes-error { margin: 0 0 12px; }
 .form-group.grow { flex: 1; min-width: 0; }
 .qty-group { width: 80px; }
 .form-group label { font-size: 11px; font-weight: 700; color: var(--text-secondary); }
