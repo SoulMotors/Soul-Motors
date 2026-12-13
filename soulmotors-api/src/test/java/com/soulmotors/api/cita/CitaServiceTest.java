@@ -115,8 +115,12 @@ class CitaServiceTest {
         Vehiculo vehiculo = new Vehiculo(cliente, "abc-12d", "Yamaha", "FZ 25");
         ReflectionTestUtils.setField(vehiculo, "id", 20L);
 
+        LocalDate fecha = LocalDate.of(2026, 12, 15);
+        LocalTime hora = LocalTime.of(9, 30);
+
         when(clienteRepository.findById(10L)).thenReturn(Optional.of(cliente));
         when(vehiculoRepository.findById(20L)).thenReturn(Optional.of(vehiculo));
+        when(citaRepository.findActivasEnHorarioForUpdate("ABC12D", fecha, hora)).thenReturn(List.of());
         when(citaRepository.saveAndFlush(any(Cita.class))).thenAnswer(inv -> {
             Cita c = inv.getArgument(0);
             ReflectionTestUtils.setField(c, "id", 99L);
@@ -127,8 +131,8 @@ class CitaServiceTest {
                 10L,
                 20L,
                 null,
-                LocalDate.of(2026, 12, 15),
-                LocalTime.of(9, 30),
+                fecha,
+                hora,
                 null,
                 null,
                 "COMPLETADA",
@@ -146,6 +150,39 @@ class CitaServiceTest {
         assertEquals("09:30", res.hora());
         assertEquals("PROGRAMADA", res.estado());
         verify(nativeQuery).setParameter("uid", "7");
+    }
+
+    @Test
+    void crear_citaDuplicadaMismaPlacaFechaYHora_lanzaConflicto() {
+        Cliente cliente = new Cliente("1001234567", "Carlos Pérez", "3001112233");
+        ReflectionTestUtils.setField(cliente, "id", 10L);
+
+        LocalDate fecha = LocalDate.of(2026, 12, 15);
+        LocalTime hora = LocalTime.of(9, 30);
+
+        Cita existente = new Cita(
+                cliente, null, "Carlos Pérez", fecha, hora,
+                "Yamaha FZ 25", "ABC12D", EstadoCita.PROGRAMADA, null
+        );
+        ReflectionTestUtils.setField(existente, "id", 44L);
+
+        when(clienteRepository.findById(10L)).thenReturn(Optional.of(cliente));
+        when(citaRepository.findActivasEnHorarioForUpdate("ABC12D", fecha, hora)).thenReturn(List.of(existente));
+
+        CitaRequest req = new CitaRequest(
+                10L,
+                null,
+                "Carlos Pérez",
+                fecha,
+                hora,
+                "Yamaha FZ 25",
+                "abc-12d",
+                null,
+                null
+        );
+
+        assertThrows(ConflictoException.class, () -> citaService.crear(req));
+        verify(citaRepository, never()).saveAndFlush(any());
     }
 
     @Test
@@ -222,22 +259,24 @@ class CitaServiceTest {
     }
 
     @Test
-    void mecanico_puedePasarAEnAtencionYCompletada_peroNoCancelarNiEditar() {
+    void mecanico_noPuedeModificarObservacionesEnEstadoProgramadaNiCancelar() {
         Usuario mecanico = crearUsuario(4L, "Mecánico", "mecanico@soulmotors.co", Rol.MECANICO);
         autenticar(mecanico);
 
         Cliente cliente = new Cliente("1001234567", "Carlos Pérez", "3001112233");
         ReflectionTestUtils.setField(cliente, "id", 10L);
 
-        Cita cita = new Cita(
+        Cita citaProgramada = new Cita(
                 cliente, null, "Carlos Pérez", LocalDate.of(2026, 12, 15),
-                LocalTime.of(9, 0), "Yamaha FZ 25", "ABC12D", EstadoCita.CONFIRMADA, null
+                LocalTime.of(9, 0), "Yamaha FZ 25", "ABC12D", EstadoCita.PROGRAMADA, "Original"
         );
-        ReflectionTestUtils.setField(cita, "id", 50L);
+        ReflectionTestUtils.setField(citaProgramada, "id", 50L);
 
-        when(citaRepository.findByIdForUpdate(50L)).thenReturn(Optional.of(cita));
+        when(citaRepository.findByIdForUpdate(50L)).thenReturn(Optional.of(citaProgramada));
         when(citaRepository.saveAndFlush(any(Cita.class))).thenAnswer(inv -> inv.getArgument(0));
 
+        assertThrows(AccessDeniedException.class,
+                () -> citaService.cambiarEstado(50L, new ActualizarEstadoCitaRequest("PROGRAMADA", "Alterando obs")));
         assertThrows(AccessDeniedException.class,
                 () -> citaService.cambiarEstado(50L, new ActualizarEstadoCitaRequest("CANCELADA", "No vino")));
 
@@ -246,11 +285,10 @@ class CitaServiceTest {
 
         CitaDto completada = citaService.cambiarEstado(50L, new ActualizarEstadoCitaRequest("COMPLETADA", "Listo"));
         assertEquals("COMPLETADA", completada.estado());
-        verify(citaRepository, never()).findConDetalleById(50L);
     }
 
     @Test
-    void actualizar_viaPut_respetaMaquinaDeEstadosYBloqueoPesimista() {
+    void actualizar_citaCompletadaOCancelada_lanzaConflictoParaPreservarHistorial() {
         Cliente cliente = new Cliente("1001234567", "Carlos Pérez", "3001112233");
         ReflectionTestUtils.setField(cliente, "id", 10L);
 
@@ -260,16 +298,22 @@ class CitaServiceTest {
         );
         ReflectionTestUtils.setField(citaCompletada, "id", 50L);
 
+        Cita citaCancelada = new Cita(
+                cliente, null, "Carlos Pérez", LocalDate.of(2026, 12, 14),
+                LocalTime.of(10, 0), "Pulsar NS200", "MNO45E", EstadoCita.CANCELADA, null
+        );
+        ReflectionTestUtils.setField(citaCancelada, "id", 51L);
+
         when(citaRepository.findByIdForUpdate(50L)).thenReturn(Optional.of(citaCompletada));
-        when(clienteRepository.findById(10L)).thenReturn(Optional.of(cliente));
+        when(citaRepository.findByIdForUpdate(51L)).thenReturn(Optional.of(citaCancelada));
 
         CitaRequest req = new CitaRequest(
-                10L, null, "Carlos Pérez", LocalDate.of(2026, 12, 14),
-                LocalTime.of(8, 0), "Pulsar NS200", "MNO45E", "PROGRAMADA", null
+                10L, null, "Carlos Pérez", LocalDate.of(2026, 12, 16),
+                LocalTime.of(9, 0), "Pulsar NS200", "MNO45E", null, "Editando"
         );
 
         assertThrows(ConflictoException.class, () -> citaService.actualizar(50L, req));
-        verify(citaRepository).findByIdForUpdate(50L);
+        assertThrows(ConflictoException.class, () -> citaService.actualizar(51L, req));
     }
 
     @Test

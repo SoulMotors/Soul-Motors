@@ -1,6 +1,7 @@
 package com.soulmotors.api.cita;
 
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -32,4 +33,18 @@ public interface CitaRepository extends JpaRepository<Cita, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT c FROM Cita c WHERE c.id = :id")
     Optional<Cita> findByIdForUpdate(@Param("id") Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT c FROM Cita c
+            WHERE UPPER(c.placa) = :placa
+              AND c.fecha = :fecha
+              AND c.hora = :hora
+              AND c.estado <> com.soulmotors.api.cita.EstadoCita.CANCELADA
+            """)
+    List<Cita> findActivasEnHorarioForUpdate(
+            @Param("placa") String placa,
+            @Param("fecha") LocalDate fecha,
+            @Param("hora") LocalTime hora
+    );
 }

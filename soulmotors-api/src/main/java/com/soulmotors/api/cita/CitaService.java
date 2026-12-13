@@ -1,6 +1,7 @@
 package com.soulmotors.api.cita;
 
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -34,7 +35,7 @@ import jakarta.persistence.PersistenceContext;
 public class CitaService {
 
     private static final Pattern PATRON_PLACA = Pattern.compile("^[A-Z]{3}[0-9]{2}[A-Z0-9]$");
-    private static final Set<EstadoCita> ESTADOS_DESTINO_MECANICO = Set.of(
+    private static final Set<EstadoCita> ESTADOS_PERMITIDOS_MECANICO = Set.of(
             EstadoCita.EN_ATENCION,
             EstadoCita.COMPLETADA
     );
@@ -92,7 +93,8 @@ public class CitaService {
         String placa = resolverPlaca(req.placa(), vehiculo);
         String observaciones = Normalizar.opcional(req.observaciones());
 
-        // Toda cita creada ordinariamente inicia siempre en PROGRAMADA
+        validarDisponibilidadVehiculo(placa, req.fecha(), req.hora(), null);
+
         Cita cita = new Cita(
                 cliente,
                 vehiculo,
@@ -115,10 +117,16 @@ public class CitaService {
         registrarActorEnSesionBd(actor);
 
         Cita cita = buscarCitaParaActualizar(id);
+        verificarHistorialEditable(cita);
+
         Cliente cliente = clienteRepository.findById(req.clienteId())
                 .orElseThrow(() -> new NoEncontradoException("No existe el cliente con id " + req.clienteId()));
 
         Vehiculo vehiculo = resolverVehiculo(req.vehiculoId(), cliente.getId());
+        String moto = resolverMoto(req.moto(), vehiculo);
+        String placa = resolverPlaca(req.placa(), vehiculo);
+
+        validarDisponibilidadVehiculo(placa, req.fecha(), req.hora(), cita.getId());
 
         if (req.estado() != null && !req.estado().isBlank()) {
             EstadoCita nuevoEstado = parsearEstado(req.estado(), cita.getEstado());
@@ -131,8 +139,8 @@ public class CitaService {
         cita.setClienteNombre(resolverClienteNombre(req.cliente(), cliente));
         cita.setFecha(req.fecha());
         cita.setHora(req.hora());
-        cita.setMoto(resolverMoto(req.moto(), vehiculo));
-        cita.setPlaca(resolverPlaca(req.placa(), vehiculo));
+        cita.setMoto(moto);
+        cita.setPlaca(placa);
         if (req.observaciones() != null) {
             cita.setObservaciones(Normalizar.opcional(req.observaciones()));
         }
@@ -188,6 +196,23 @@ public class CitaService {
                 .orElseThrow(() -> new NoEncontradoException("No existe la cita con id " + id));
     }
 
+    private void validarDisponibilidadVehiculo(String placa, LocalDate fecha, LocalTime hora, Long citaIdExcluir) {
+        List<Cita> existentes = citaRepository.findActivasEnHorarioForUpdate(placa, fecha, hora);
+        boolean hayDuplicada = existentes.stream()
+                .anyMatch(c -> citaIdExcluir == null || !c.getId().equals(citaIdExcluir));
+        if (hayDuplicada) {
+            throw new ConflictoException(
+                    "Ya existe una cita activa para la placa " + placa + " el " + fecha + " a las " + hora + ".");
+        }
+    }
+
+    private static void verificarHistorialEditable(Cita cita) {
+        if (cita.getEstado() == EstadoCita.COMPLETADA || cita.getEstado() == EstadoCita.CANCELADA) {
+            throw new ConflictoException(
+                    "No se pueden modificar los datos de una cita en estado " + cita.getEstado().name() + ".");
+        }
+    }
+
     private static void verificarPermisoEscrituraGeneral(Usuario actor) {
         if (actor.getRol() != Rol.ADMINISTRADOR && actor.getRol() != Rol.VENDEDOR) {
             throw new AccessDeniedException("El rol " + actor.getRol() + " no tiene permisos para crear o editar datos de citas.");
@@ -195,6 +220,9 @@ public class CitaService {
     }
 
     private static void validarTransicionEstado(EstadoCita actual, EstadoCita nuevo, Usuario actor) {
+        if (actor.getRol() == Rol.MECANICO && !ESTADOS_PERMITIDOS_MECANICO.contains(nuevo)) {
+            throw new AccessDeniedException("El rol MECANICO solo puede operar sobre estados EN_ATENCION o COMPLETADA.");
+        }
         if (actual == nuevo) {
             return;
         }
@@ -215,10 +243,6 @@ public class CitaService {
 
         if (!transicionValida) {
             throw new ConflictoException("Transición de estado inválida de " + actual.name() + " a " + nuevo.name() + ".");
-        }
-
-        if (actor.getRol() == Rol.MECANICO && !ESTADOS_DESTINO_MECANICO.contains(nuevo)) {
-            throw new AccessDeniedException("El rol MECANICO solo puede cambiar citas a EN_ATENCION o COMPLETADA.");
         }
     }
 
