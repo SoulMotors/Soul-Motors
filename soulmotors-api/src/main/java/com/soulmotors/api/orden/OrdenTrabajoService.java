@@ -1,4 +1,4 @@
-package com.soulmotors.api.orden;
+ package com.soulmotors.api.orden;
 
 import com.soulmotors.api.common.ConflictoException;
 import com.soulmotors.api.common.NoEncontradoException;
@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -29,6 +30,8 @@ import java.util.Set;
 
 @Service
 public class OrdenTrabajoService {
+
+    private static final long LOCK_CRONOMETRO_NAMESPACE = 71_001_000_000L;
 
     private final OrdenTrabajoRepository ordenRepository;
     private final VehiculoRepository vehiculoRepository;
@@ -51,7 +54,7 @@ public class OrdenTrabajoService {
     @Transactional(readOnly = true)
     public List<OrdenTrabajoDto> listar(EstadoOrden estado) {
         Usuario actual = obtenerUsuarioAutenticado();
-        boolean esMecanico = actual != null && actual.getRol() == Rol.MECANICO;
+        boolean esMecanico = actual.getRol() == Rol.MECANICO;
         List<OrdenTrabajo> ordenes;
 
         if (esMecanico) {
@@ -70,9 +73,6 @@ public class OrdenTrabajoService {
     @Transactional(readOnly = true)
     public List<OrdenTecnicoDto> listarMisOrdenesTecnico(String q, Boolean soloActivas) {
         Usuario actual = obtenerUsuarioAutenticado();
-        if (actual == null) {
-            throw new AccessDeniedException("Usuario no autenticado.");
-        }
 
         List<OrdenTrabajo> ordenes = (actual.getRol() == Rol.MECANICO)
                 ? ordenRepository.findByMecanicoAsignadoIdOrderByCreadoAtDesc(actual.getId())
@@ -95,27 +95,35 @@ public class OrdenTrabajoService {
 
     @Transactional(readOnly = true)
     public OrdenTrabajoDto obtenerPorId(Long id) {
-        OrdenTrabajo orden = buscarOrden(id);
-        validarAccesoLecturaMecanico(orden);
         Usuario actual = obtenerUsuarioAutenticado();
-        boolean esMecanico = actual != null && actual.getRol() == Rol.MECANICO;
-        return mapearDtoConConteos(orden, esMecanico);
+        OrdenTrabajo orden = buscarOrden(id);
+        validarAccesoLecturaMecanico(orden, actual);
+        return mapearDtoConConteos(orden, actual.getRol() == Rol.MECANICO);
     }
 
     @Transactional(readOnly = true)
     public OrdenTecnicoDto obtenerDetalleTecnico(Long id) {
+        Usuario actual = obtenerUsuarioAutenticado();
         OrdenTrabajo orden = buscarOrden(id);
-        validarAccesoLecturaMecanico(orden);
+        validarAccesoLecturaMecanico(orden, actual);
         return OrdenTecnicoDto.from(orden);
     }
 
     @Transactional
     public OrdenTrabajoDto crear(CrearOrdenRequest req) {
         Usuario actual = obtenerUsuarioAutenticado();
-        boolean esMecanico = actual != null && actual.getRol() == Rol.MECANICO;
+        boolean esMecanico = actual.getRol() == Rol.MECANICO;
 
-        if (esMecanico && !actual.getId().equals(req.mecanicoAsignadoId())) {
-            throw new AccessDeniedException("Un mecánico solo puede crear órdenes asignadas a sí mismo.");
+        if (esMecanico) {
+            if (!actual.getId().equals(req.mecanicoAsignadoId())) {
+                throw new AccessDeniedException("Un mecánico solo puede crear órdenes asignadas a sí mismo.");
+            }
+            if (req.costoManoObra() != null && req.costoManoObra().compareTo(BigDecimal.ZERO) > 0) {
+                throw new AccessDeniedException("Un mecánico no tiene permiso para definir el costo de mano de obra.");
+            }
+            if (req.vendedorId() != null) {
+                throw new AccessDeniedException("Un mecánico no tiene permiso para asignar un vendedor a la orden.");
+            }
         }
 
         registrarActorEnSesionBd(actual);
@@ -144,16 +152,20 @@ public class OrdenTrabajoService {
         orden.setKilometrajeIngreso(req.kilometrajeIngreso());
         orden.setViabilidadTecnica(Boolean.TRUE);
 
-        BigDecimal manoObra = req.costoManoObra() != null ? req.costoManoObra() : BigDecimal.ZERO;
+        BigDecimal manoObra = esMecanico
+                ? BigDecimal.ZERO
+                : (req.costoManoObra() != null ? req.costoManoObra() : BigDecimal.ZERO);
         orden.setCostoManoObra(manoObra);
         orden.setTotalOrden(manoObra);
 
-        if (req.vendedorId() != null) {
-            Usuario vendedor = usuarioRepository.findById(req.vendedorId())
-                    .orElseThrow(() -> new NoEncontradoException("No existe el usuario vendedor con id=" + req.vendedorId()));
-            orden.setVendedor(vendedor);
-        } else if (actual != null) {
-            orden.setVendedor(actual);
+        if (!esMecanico) {
+            if (req.vendedorId() != null) {
+                Usuario vendedor = usuarioRepository.findById(req.vendedorId())
+                        .orElseThrow(() -> new NoEncontradoException("No existe el usuario vendedor con id=" + req.vendedorId()));
+                orden.setVendedor(vendedor);
+            } else {
+                orden.setVendedor(actual);
+            }
         }
 
         if (req.ordenPadreGarantiaId() != null) {
@@ -169,11 +181,17 @@ public class OrdenTrabajoService {
 
     @Transactional
     public OrdenTecnicoDto gestionarCronometro(Long id, CronometroRequest req) {
-        OrdenTrabajo orden = buscarOrden(id);
         Usuario actual = obtenerUsuarioAutenticado();
+        String accion = req.accion().trim().toUpperCase(Locale.ROOT);
+
+        if ("INICIAR".equals(accion)) {
+            serializarCronometroPorMecanico(id);
+        }
+
+        OrdenTrabajo orden = buscarOrdenConBloqueo(id);
         registrarActorEnSesionBd(actual);
 
-        if (actual != null && actual.getRol() == Rol.MECANICO
+        if (actual.getRol() == Rol.MECANICO
                 && !orden.getMecanicoAsignado().getId().equals(actual.getId())) {
             throw new AccessDeniedException("Solo el mecánico asignado puede controlar el cronómetro de esta orden.");
         }
@@ -181,19 +199,29 @@ public class OrdenTrabajoService {
             throw new ConflictoException("No se puede modificar el cronómetro de una orden cerrada (" + orden.getEstado() + ").");
         }
 
-        String accion = req.accion().trim().toUpperCase(Locale.ROOT);
-        LocalDateTime ahora = LocalDateTime.now();
+        LocalDateTime ahoraUtc = ahoraUtc();
 
         if ("INICIAR".equals(accion)) {
             if (orden.getEstado() == EstadoOrden.FINALIZADA) {
                 throw new ConflictoException("No se puede iniciar el cronómetro en una orden FINALIZADA.");
             }
+            if (orden.getMecanicoAsignado() != null && orden.getMecanicoAsignado().getId() != null) {
+                List<OrdenTrabajo> otrasActivas = ordenRepository.findOtrasActivasConCronometroForUpdate(
+                        orden.getMecanicoAsignado().getId(), orden.getId()
+                );
+                if (otrasActivas != null) {
+                    for (OrdenTrabajo otra : otrasActivas) {
+                        detenerCronometroSiActivo(otra, ahoraUtc);
+                        ordenRepository.save(otra);
+                    }
+                }
+            }
             if (!Boolean.TRUE.equals(orden.getCronometroActivo())) {
                 orden.setCronometroActivo(Boolean.TRUE);
-                orden.setCronometroInicioAt(ahora);
+                orden.setCronometroInicioAt(ahoraUtc);
             }
         } else if ("PAUSAR".equals(accion)) {
-            detenerCronometroSiActivo(orden, ahora);
+            detenerCronometroSiActivo(orden, ahoraUtc);
         } else {
             throw new ConflictoException("Acción de cronómetro inválida. Use INICIAR o PAUSAR.");
         }
@@ -204,12 +232,12 @@ public class OrdenTrabajoService {
     @Transactional
     public OrdenTrabajoDto reasignarMecanico(Long id, Long nuevoMecanicoId) {
         Usuario actual = obtenerUsuarioAutenticado();
-        if (actual != null && actual.getRol() != Rol.ADMINISTRADOR) {
+        if (actual.getRol() != Rol.ADMINISTRADOR) {
             throw new AccessDeniedException("Solo un ADMINISTRADOR puede reasignar el mecánico de una orden.");
         }
         registrarActorEnSesionBd(actual);
 
-        OrdenTrabajo orden = buscarOrden(id);
+        OrdenTrabajo orden = buscarOrdenConBloqueo(id);
         if (orden.getEstado() == EstadoOrden.ENTREGADA || orden.getEstado() == EstadoOrden.CANCELADA) {
             throw new ConflictoException("No se puede reasignar mecánico en una orden " + orden.getEstado() + ".");
         }
@@ -219,6 +247,10 @@ public class OrdenTrabajoService {
 
         if (!nuevoMecanico.isActivo() || nuevoMecanico.getRol() != Rol.MECANICO) {
             throw new ConflictoException("El empleado seleccionado debe tener rol MECANICO y estar activo.");
+        }
+
+        if (orden.getMecanicoAsignado() == null || !orden.getMecanicoAsignado().getId().equals(nuevoMecanico.getId())) {
+            detenerCronometroSiActivo(orden, ahoraUtc());
         }
 
         orden.setMecanicoAsignado(nuevoMecanico);
@@ -258,16 +290,16 @@ public class OrdenTrabajoService {
 
     @Transactional
     public OrdenTrabajoDto avanzarEstado(Long id, AvanzarEstadoRequest req) {
-        OrdenTrabajo orden = buscarOrdenConBloqueo(id);
         Usuario actual = obtenerUsuarioAutenticado();
-        boolean esMecanico = actual != null && actual.getRol() == Rol.MECANICO;
+        boolean esMecanico = actual.getRol() == Rol.MECANICO;
+        OrdenTrabajo orden = buscarOrdenConBloqueo(id);
         registrarActorEnSesionBd(actual);
 
         if (orden.getEstado() == EstadoOrden.ENTREGADA || orden.getEstado() == EstadoOrden.CANCELADA) {
             throw new ConflictoException("La orden está en estado " + orden.getEstado() + " y es de solo lectura.");
         }
 
-        if (actual != null && actual.getRol() == Rol.MECANICO) {
+        if (esMecanico) {
             if (!orden.getMecanicoAsignado().getId().equals(actual.getId())) {
                 throw new AccessDeniedException("Solo puedes gestionar las órdenes asignadas a tu usuario.");
             }
@@ -284,7 +316,7 @@ public class OrdenTrabajoService {
                 orden.setViabilidadTecnica(req.viabilidadTecnica());
             }
             if (req.costoManoObra() != null) {
-                if (actual != null && actual.getRol() != Rol.ADMINISTRADOR) {
+                if (actual.getRol() != Rol.ADMINISTRADOR) {
                     throw new AccessDeniedException("Solo un ADMINISTRADOR puede modificar el costo de mano de obra.");
                 }
                 if (ordenRepository.tienePagoRegistrado(orden.getId())) {
@@ -330,7 +362,7 @@ public class OrdenTrabajoService {
         };
 
         if (siguiente == EstadoOrden.FINALIZADA || siguiente == EstadoOrden.ENTREGADA) {
-            detenerCronometroSiActivo(orden, LocalDateTime.now());
+            detenerCronometroSiActivo(orden, ahoraUtc());
         }
 
         orden.setEstado(siguiente);
@@ -340,7 +372,7 @@ public class OrdenTrabajoService {
     @Transactional
     public OrdenTrabajoDto retrocederEstado(Long id) {
         Usuario actual = obtenerUsuarioAutenticado();
-        if (actual != null && actual.getRol() != Rol.ADMINISTRADOR) {
+        if (actual.getRol() != Rol.ADMINISTRADOR) {
             throw new AccessDeniedException("Solo un ADMINISTRADOR puede retroceder el estado de una orden.");
         }
         registrarActorEnSesionBd(actual);
@@ -366,7 +398,7 @@ public class OrdenTrabajoService {
     @Transactional
     public OrdenTrabajoDto cancelar(Long id, CancelarOrdenRequest req) {
         Usuario actual = obtenerUsuarioAutenticado();
-        if (actual != null && actual.getRol() != Rol.ADMINISTRADOR) {
+        if (actual.getRol() != Rol.ADMINISTRADOR) {
             throw new AccessDeniedException("Solo un ADMINISTRADOR puede cancelar una orden de trabajo.");
         }
         registrarActorEnSesionBd(actual);
@@ -386,18 +418,38 @@ public class OrdenTrabajoService {
             throw new ConflictoException("No se puede cancelar una orden que ya tiene un pago registrado.");
         }
 
-        detenerCronometroSiActivo(orden, LocalDateTime.now());
+        detenerCronometroSiActivo(orden, ahoraUtc());
         orden.setEstado(EstadoOrden.CANCELADA);
         orden.setMotivoCancelacion(req.motivoCancelacion().trim());
 
         return mapearDtoConConteos(ordenRepository.saveAndFlush(orden), false);
     }
 
-    private void detenerCronometroSiActivo(OrdenTrabajo orden, LocalDateTime ahora) {
+    private LocalDateTime ahoraUtc() {
+        return LocalDateTime.now(ZoneOffset.UTC);
+    }
+
+    private void serializarCronometroPorMecanico(Long ordenId) {
+        if (entityManager == null) {
+            return;
+        }
+        List<?> resultado = entityManager.createNativeQuery(
+                        "SELECT mecanico_asignado_id FROM orden_trabajo WHERE id = :id")
+                .setParameter("id", ordenId)
+                .getResultList();
+        if (!resultado.isEmpty() && resultado.get(0) instanceof Number mecId) {
+            entityManager.createNativeQuery(
+                            "SELECT 1 FROM (SELECT pg_advisory_xact_lock(:lockKey)) AS l")
+                    .setParameter("lockKey", LOCK_CRONOMETRO_NAMESPACE + mecId.longValue())
+                    .getSingleResult();
+        }
+    }
+
+    private void detenerCronometroSiActivo(OrdenTrabajo orden, LocalDateTime ahoraUtc) {
         if (Boolean.TRUE.equals(orden.getCronometroActivo())) {
             int acumulado = orden.getTiempoTrabajadoMin() != null ? orden.getTiempoTrabajadoMin() : 0;
             if (orden.getCronometroInicioAt() != null) {
-                long transcurrido = Math.max(0, Duration.between(orden.getCronometroInicioAt(), ahora).toMinutes());
+                long transcurrido = Math.max(0, Duration.between(orden.getCronometroInicioAt(), ahoraUtc).toMinutes());
                 acumulado += (int) transcurrido;
             }
             orden.setTiempoTrabajadoMin(acumulado);
@@ -496,19 +548,22 @@ public class OrdenTrabajoService {
                 .orElseThrow(() -> new NoEncontradoException("No existe la orden de trabajo con id=" + id));
     }
 
-    private void validarAccesoLecturaMecanico(OrdenTrabajo orden) {
-        Usuario actual = obtenerUsuarioAutenticado();
-        if (actual != null && actual.getRol() == Rol.MECANICO
-                && !orden.getMecanicoAsignado().getId().equals(actual.getId())) {
+    private void validarAccesoLecturaMecanico(OrdenTrabajo orden, Usuario actual) {
+        if (actual.getRol() == Rol.MECANICO
+                && (orden.getMecanicoAsignado() == null
+                || !orden.getMecanicoAsignado().getId().equals(actual.getId()))) {
             throw new AccessDeniedException("No tienes permiso para consultar una orden asignada a otro mecánico.");
         }
     }
 
     private Usuario obtenerUsuarioAutenticado() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null || !auth.isAuthenticated()) {
-            return null;
+        if (auth == null || !auth.isAuthenticated()
+                || auth.getName() == null || auth.getName().isBlank()
+                || "anonymousUser".equalsIgnoreCase(auth.getName())) {
+            throw new AccessDeniedException("Usuario no autenticado.");
         }
-        return usuarioRepository.findByCorreoOrUsername(auth.getName()).orElse(null);
+        return usuarioRepository.findByCorreoOrUsername(auth.getName())
+                .orElseThrow(() -> new AccessDeniedException("No se pudo verificar la identidad del usuario autenticado."));
     }
 }

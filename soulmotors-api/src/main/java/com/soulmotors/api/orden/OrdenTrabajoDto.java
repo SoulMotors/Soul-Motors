@@ -1,7 +1,9 @@
- package com.soulmotors.api.orden;
+package com.soulmotors.api.orden;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 
 public record OrdenTrabajoDto(
         Long id,
@@ -17,7 +19,7 @@ public record OrdenTrabajoDto(
         Integer kilometrajeIngreso,
         Integer tiempoTrabajadoMin,
         Boolean cronometroActivo,
-        LocalDateTime cronometroInicioAt,
+        OffsetDateTime cronometroInicioAt,
         String descripcionIngreso,
         Boolean viabilidadTecnica,
         BigDecimal costoManoObra,
@@ -43,6 +45,9 @@ public record OrdenTrabajoDto(
                 : null;
         Long mecId = o.getMecanicoAsignado() != null ? o.getMecanicoAsignado().getId() : null;
         String mecNombre = o.getMecanicoAsignado() != null ? o.getMecanicoAsignado().getNombre() : null;
+        OffsetDateTime inicioUtc = o.getCronometroInicioAt() != null
+                ? o.getCronometroInicioAt().atOffset(ZoneOffset.UTC)
+                : null;
 
         return new OrdenTrabajoDto(
                 o.getId(),
@@ -58,7 +63,7 @@ public record OrdenTrabajoDto(
                 o.getKilometrajeIngreso(),
                 o.getTiempoTrabajadoMin(),
                 o.getCronometroActivo(),
-                o.getCronometroInicioAt(),
+                inicioUtc,
                 o.getDescripcionIngreso(),
                 o.getViabilidadTecnica(),
                 ocultarMontos ? null : o.getCostoManoObra(),

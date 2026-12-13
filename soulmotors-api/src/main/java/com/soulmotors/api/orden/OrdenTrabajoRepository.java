@@ -15,6 +15,17 @@ public interface OrdenTrabajoRepository extends JpaRepository<OrdenTrabajo, Long
     @Query("SELECT o FROM OrdenTrabajo o WHERE o.id = :id")
     Optional<OrdenTrabajo> findByIdForUpdate(@Param("id") Long id);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT o FROM OrdenTrabajo o
+            WHERE o.mecanicoAsignado.id = :mecanicoId
+              AND o.cronometroActivo = true
+              AND o.id <> :ordenId
+            ORDER BY o.id ASC
+            """)
+    List<OrdenTrabajo> findOtrasActivasConCronometroForUpdate(@Param("mecanicoId") Long mecanicoId,
+                                                              @Param("ordenId") Long ordenId);
+
     List<OrdenTrabajo> findByMecanicoAsignadoIdOrderByCreadoAtDesc(Long mecanicoId);
 
     List<OrdenTrabajo> findByEstadoOrderByCreadoAtDesc(EstadoOrden estado);

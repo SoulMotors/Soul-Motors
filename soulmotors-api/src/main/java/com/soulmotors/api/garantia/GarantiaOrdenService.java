@@ -1,4 +1,4 @@
- package com.soulmotors.api.garantia;
+package com.soulmotors.api.garantia;
 
 import com.soulmotors.api.common.ConflictoException;
 import com.soulmotors.api.common.NoEncontradoException;
@@ -8,6 +8,7 @@ import com.soulmotors.api.orden.OrdenTrabajoRepository;
 import com.soulmotors.api.usuario.Rol;
 import com.soulmotors.api.usuario.Usuario;
 import com.soulmotors.api.usuario.UsuarioRepository;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -48,17 +49,23 @@ public class GarantiaOrdenService {
 
     @Transactional
     public GarantiaDto registrarChecklistYGarantia(Long ordenId, EmitirGarantiaRequest req) {
-        OrdenTrabajo orden = ordenRepository.findById(ordenId)
+        OrdenTrabajo orden = ordenRepository.findByIdForUpdate(ordenId)
                 .orElseThrow(() -> new NoEncontradoException("No existe la orden de trabajo con id=" + ordenId));
-
-        if (orden.getEstado() == EstadoOrden.ENTREGADA || orden.getEstado() == EstadoOrden.CANCELADA) {
-            throw new ConflictoException("No se puede modificar el checklist de una orden en estado " + orden.getEstado());
-        }
 
         validarTitularidadMecanico(
                 orden,
                 "Solo el mecánico asignado o un administrador puede registrar el checklist."
         );
+
+        if (orden.getEstado() == EstadoOrden.ENTREGADA || orden.getEstado() == EstadoOrden.CANCELADA) {
+            throw new ConflictoException("No se puede modificar el checklist de una orden en estado " + orden.getEstado());
+        }
+
+        if (garantiaRepository.existsByOrdenId(ordenId)) {
+            throw new ConflictoException(
+                    "La orden id=" + ordenId + " ya cuenta con un certificado de garantía registrado y no puede recertificarse."
+            );
+        }
 
         boolean todosAprobados = Boolean.TRUE.equals(req.chkTorqueSeguridad())
                 && Boolean.TRUE.equals(req.chkFrenosTransmision())
@@ -76,7 +83,7 @@ public class GarantiaOrdenService {
 
         int dias = (req.diasCobertura() != null) ? req.diasCobertura() : 30;
 
-        GarantiaOrden garantia = garantiaRepository.findByOrdenId(ordenId).orElseGet(GarantiaOrden::new);
+        GarantiaOrden garantia = new GarantiaOrden();
         garantia.setOrden(orden);
         garantia.setKmEntrega(req.kmEntrega());
         garantia.setDiasCobertura(dias);
@@ -91,7 +98,13 @@ public class GarantiaOrdenService {
         garantia.setObservacionesTecnicas(req.observacionesTecnicas());
         garantia.setEstadoGarantia(EstadoGarantia.VIGENTE);
 
-        return GarantiaDto.from(garantiaRepository.save(garantia));
+        try {
+            return GarantiaDto.from(garantiaRepository.saveAndFlush(garantia));
+        } catch (DataIntegrityViolationException ex) {
+            throw new ConflictoException(
+                    "La orden id=" + ordenId + " ya cuenta con un certificado de garantía registrado y no puede recertificarse."
+            );
+        }
     }
 
     @Transactional

@@ -1,5 +1,6 @@
 package com.soulmotors.api.garantia;
 
+import com.soulmotors.api.common.ConflictoException;
 import com.soulmotors.api.orden.EstadoOrden;
 import com.soulmotors.api.orden.OrdenTrabajo;
 import com.soulmotors.api.orden.OrdenTrabajoRepository;
@@ -14,6 +15,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.BeanUtils;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -94,16 +96,69 @@ class GarantiaOrdenServiceTest {
     void registrarChecklistYGarantia_cuandoUsuarioNoExisteEnBd_lanzaAccessDenied() {
         autenticar("desconocido");
         EmitirGarantiaRequest req = mock(EmitirGarantiaRequest.class);
-        when(ordenRepository.findById(13L)).thenReturn(Optional.of(orden));
+        when(ordenRepository.findByIdForUpdate(13L)).thenReturn(Optional.of(orden));
         when(usuarioRepository.findByCorreoOrUsername("desconocido")).thenReturn(Optional.empty());
 
         assertThrows(AccessDeniedException.class, () -> garantiaOrdenService.registrarChecklistYGarantia(13L, req));
-        verify(garantiaRepository, never()).save(any());
+        verify(garantiaRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void registrarChecklistYGarantia_cuandoYaExisteGarantia_impideRecertificacionConLock() {
+        autenticar("juan@soulmotors.com");
+        EmitirGarantiaRequest req = mock(EmitirGarantiaRequest.class);
+        when(ordenRepository.findByIdForUpdate(13L)).thenReturn(Optional.of(orden));
+        when(usuarioRepository.findByCorreoOrUsername("juan@soulmotors.com")).thenReturn(Optional.of(mecanicoAsignado));
+        when(garantiaRepository.existsByOrdenId(13L)).thenReturn(true);
+
+        ConflictoException ex = assertThrows(
+                ConflictoException.class,
+                () -> garantiaOrdenService.registrarChecklistYGarantia(13L, req)
+        );
+
+        assertTrue(ex.getMessage().contains("no puede recertificarse"));
+        verify(ordenRepository).findByIdForUpdate(13L);
+        verify(ordenRepository, never()).findById(any());
+        verify(garantiaRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void registrarChecklistYGarantia_enColisionConcurrente_lanzaConflicto() {
+        autenticar("juan@soulmotors.com");
+        EmitirGarantiaRequest req = mockRequestValido();
+
+        when(ordenRepository.findByIdForUpdate(13L)).thenReturn(Optional.of(orden));
+        when(usuarioRepository.findByCorreoOrUsername("juan@soulmotors.com")).thenReturn(Optional.of(mecanicoAsignado));
+        when(garantiaRepository.existsByOrdenId(13L)).thenReturn(false);
+        when(garantiaRepository.saveAndFlush(any(GarantiaOrden.class)))
+                .thenThrow(new DataIntegrityViolationException("duplicate key value violates unique constraint"));
+
+        ConflictoException ex = assertThrows(
+                ConflictoException.class,
+                () -> garantiaOrdenService.registrarChecklistYGarantia(13L, req)
+        );
+
+        assertTrue(ex.getMessage().contains("no puede recertificarse"));
     }
 
     @Test
     void registrarChecklistYGarantia_mecanicoAutenticadoPorCorreoEnOrdenPropia_guardaGarantia() {
         autenticar("juan@soulmotors.com");
+        EmitirGarantiaRequest req = mockRequestValido();
+
+        when(ordenRepository.findByIdForUpdate(13L)).thenReturn(Optional.of(orden));
+        when(usuarioRepository.findByCorreoOrUsername("juan@soulmotors.com")).thenReturn(Optional.of(mecanicoAsignado));
+        when(garantiaRepository.existsByOrdenId(13L)).thenReturn(false);
+        when(garantiaRepository.saveAndFlush(any(GarantiaOrden.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        GarantiaDto resultado = garantiaOrdenService.registrarChecklistYGarantia(13L, req);
+
+        assertEquals(EstadoGarantia.VIGENTE, resultado.estadoGarantia());
+        verify(ordenRepository).findByIdForUpdate(13L);
+        verify(garantiaRepository).saveAndFlush(any(GarantiaOrden.class));
+    }
+
+    private EmitirGarantiaRequest mockRequestValido() {
         EmitirGarantiaRequest req = mock(EmitirGarantiaRequest.class);
         when(req.chkTorqueSeguridad()).thenReturn(true);
         when(req.chkFrenosTransmision()).thenReturn(true);
@@ -113,16 +168,7 @@ class GarantiaOrdenServiceTest {
         when(req.kmEntrega()).thenReturn(15000);
         when(req.kmLimiteCobertura()).thenReturn(17000);
         when(req.diasCobertura()).thenReturn(30);
-
-        when(ordenRepository.findById(13L)).thenReturn(Optional.of(orden));
-        when(usuarioRepository.findByCorreoOrUsername("juan@soulmotors.com")).thenReturn(Optional.of(mecanicoAsignado));
-        when(garantiaRepository.findByOrdenId(13L)).thenReturn(Optional.empty());
-        when(garantiaRepository.save(any(GarantiaOrden.class))).thenAnswer(inv -> inv.getArgument(0));
-
-        GarantiaDto resultado = garantiaOrdenService.registrarChecklistYGarantia(13L, req);
-
-        assertEquals(EstadoGarantia.VIGENTE, resultado.estadoGarantia());
-        verify(garantiaRepository).save(any(GarantiaOrden.class));
+        return req;
     }
 
     private void autenticar(String principal) {

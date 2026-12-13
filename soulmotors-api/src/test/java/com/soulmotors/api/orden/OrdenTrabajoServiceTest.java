@@ -23,6 +23,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -76,6 +77,23 @@ class OrdenTrabajoServiceTest {
     }
 
     @Test
+    void listar_cuandoUsuarioAutenticadoNoExisteEnBd_lanzaAccessDenied() {
+        autenticar("desconocido@soulmotors.com");
+        when(usuarioRepository.findByCorreoOrUsername("desconocido@soulmotors.com")).thenReturn(Optional.empty());
+
+        assertThrows(AccessDeniedException.class, () -> ordenTrabajoService.listar(null));
+        verify(ordenRepository, never()).findAllByOrderByCreadoAtDesc();
+    }
+
+    @Test
+    void listar_sinAutenticacion_lanzaAccessDenied() {
+        SecurityContextHolder.clearContext();
+
+        assertThrows(AccessDeniedException.class, () -> ordenTrabajoService.listar(null));
+        verify(ordenRepository, never()).findAllByOrderByCreadoAtDesc();
+    }
+
+    @Test
     void crear_mecanicoAsignandoAOtroMecanico_lanzaAccessDenied() {
         CrearOrdenRequest req = new CrearOrdenRequest(
                 10L, 3L, null, null, "Cambio de kit de arrastre", BigDecimal.ZERO, "ALTA", 15000
@@ -87,9 +105,31 @@ class OrdenTrabajoServiceTest {
     }
 
     @Test
-    void crear_mecanicoAutoasignado_persistePrioridadYKilometrajeYOcultaMontos() {
+    void crear_mecanicoConCostoManoObraPositivo_lanzaAccessDenied() {
         CrearOrdenRequest req = new CrearOrdenRequest(
-                10L, 2L, null, null, "Mantenimiento general", new BigDecimal("50000"), "alta", 18450
+                10L, 2L, null, null, "Cambio de kit de arrastre", new BigDecimal("50000"), "ALTA", 15000
+        );
+        when(usuarioRepository.findByCorreoOrUsername("empleado1")).thenReturn(Optional.of(mecanico));
+
+        assertThrows(AccessDeniedException.class, () -> ordenTrabajoService.crear(req));
+        verify(ordenRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void crear_mecanicoAsignandoVendedor_lanzaAccessDenied() {
+        CrearOrdenRequest req = new CrearOrdenRequest(
+                10L, 2L, 1L, null, "Cambio de kit de arrastre", BigDecimal.ZERO, "MEDIA", 15000
+        );
+        when(usuarioRepository.findByCorreoOrUsername("empleado1")).thenReturn(Optional.of(mecanico));
+
+        assertThrows(AccessDeniedException.class, () -> ordenTrabajoService.crear(req));
+        verify(ordenRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void crear_mecanicoAutoasignado_persistePrioridadYKilometrajeSinVendedorNiMontos() {
+        CrearOrdenRequest req = new CrearOrdenRequest(
+                10L, 2L, null, null, "Mantenimiento general", BigDecimal.ZERO, "alta", 18450
         );
         when(usuarioRepository.findByCorreoOrUsername("empleado1")).thenReturn(Optional.of(mecanico));
         when(vehiculoRepository.findById(10L)).thenReturn(Optional.of(vehiculo));
@@ -106,6 +146,7 @@ class OrdenTrabajoServiceTest {
         assertEquals("ALTA", resultado.prioridad());
         assertEquals(18450, resultado.kilometrajeIngreso());
         assertEquals(2L, resultado.mecanicoAsignadoId());
+        assertNull(resultado.vendedorId());
         assertNull(resultado.costoManoObra());
         assertNull(resultado.totalOrden());
     }
@@ -129,7 +170,63 @@ class OrdenTrabajoServiceTest {
 
         assertEquals("MEDIA", resultado.prioridad());
         assertEquals(9200, resultado.kilometrajeIngreso());
+        assertEquals(1L, resultado.vendedorId());
         assertEquals(new BigDecimal("40000"), resultado.costoManoObra());
+    }
+
+    @Test
+    void gestionarCronometro_iniciar_tomaLockForUpdatePausaOtraOrdenActivaYExponeUtc() {
+        OrdenTrabajo ordenObjetivo = crearOrden(13L, EstadoOrden.EN_PROCESO);
+        OrdenTrabajo otraActiva = crearOrden(14L, EstadoOrden.EN_PROCESO);
+        otraActiva.setTiempoTrabajadoMin(10);
+        otraActiva.setCronometroActivo(Boolean.TRUE);
+        otraActiva.setCronometroInicioAt(LocalDateTime.now(ZoneOffset.UTC).minusMinutes(15));
+
+        CronometroRequest req = mock(CronometroRequest.class);
+        when(req.accion()).thenReturn("INICIAR");
+        when(usuarioRepository.findByCorreoOrUsername("empleado1")).thenReturn(Optional.of(mecanico));
+        when(ordenRepository.findByIdForUpdate(13L)).thenReturn(Optional.of(ordenObjetivo));
+        when(ordenRepository.findOtrasActivasConCronometroForUpdate(2L, 13L)).thenReturn(List.of(otraActiva));
+        when(ordenRepository.saveAndFlush(any(OrdenTrabajo.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        OrdenTecnicoDto resultado = ordenTrabajoService.gestionarCronometro(13L, req);
+
+        assertEquals(Boolean.TRUE, resultado.cronometroActivo());
+        assertNotNull(resultado.cronometroInicioAt());
+        assertEquals(ZoneOffset.UTC, resultado.cronometroInicioAt().getOffset());
+
+        assertEquals(Boolean.FALSE, otraActiva.getCronometroActivo());
+        assertNull(otraActiva.getCronometroInicioAt());
+        assertTrue(otraActiva.getTiempoTrabajadoMin() >= 25);
+
+        verify(ordenRepository).findByIdForUpdate(13L);
+        verify(ordenRepository, never()).findById(any());
+        verify(ordenRepository).save(otraActiva);
+    }
+
+    @Test
+    void reasignarMecanico_tomaLockForUpdateYDetieneCronometroActivo() {
+        autenticar("admin");
+        OrdenTrabajo orden = crearOrden(13L, EstadoOrden.EN_PROCESO);
+        orden.setTiempoTrabajadoMin(5);
+        orden.setCronometroActivo(Boolean.TRUE);
+        orden.setCronometroInicioAt(LocalDateTime.now(ZoneOffset.UTC).minusMinutes(10));
+
+        when(usuarioRepository.findByCorreoOrUsername("admin")).thenReturn(Optional.of(admin));
+        when(ordenRepository.findByIdForUpdate(13L)).thenReturn(Optional.of(orden));
+        when(usuarioRepository.findById(3L)).thenReturn(Optional.of(otroMecanico));
+        when(ordenRepository.contarPiezasActivas(13L)).thenReturn(0);
+        when(garantiaRepository.existsByOrdenId(13L)).thenReturn(false);
+        when(ordenRepository.saveAndFlush(any(OrdenTrabajo.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        OrdenTrabajoDto resultado = ordenTrabajoService.reasignarMecanico(13L, 3L);
+
+        assertEquals(3L, resultado.mecanicoAsignadoId());
+        assertEquals(Boolean.FALSE, resultado.cronometroActivo());
+        assertNull(resultado.cronometroInicioAt());
+        assertTrue(resultado.tiempoTrabajadoMin() >= 15);
+        verify(ordenRepository).findByIdForUpdate(13L);
+        verify(ordenRepository, never()).findById(any());
     }
 
     @Test
@@ -153,7 +250,7 @@ class OrdenTrabajoServiceTest {
         OrdenTrabajo orden = crearOrden(13L, EstadoOrden.EN_PROCESO);
         orden.setTiempoTrabajadoMin(15);
         orden.setCronometroActivo(Boolean.TRUE);
-        orden.setCronometroInicioAt(LocalDateTime.now().minusMinutes(20));
+        orden.setCronometroInicioAt(LocalDateTime.now(ZoneOffset.UTC).minusMinutes(20));
 
         when(usuarioRepository.findByCorreoOrUsername("empleado1")).thenReturn(Optional.of(mecanico));
         when(ordenRepository.findByIdForUpdate(13L)).thenReturn(Optional.of(orden));
@@ -197,7 +294,7 @@ class OrdenTrabajoServiceTest {
         OrdenTrabajo orden = crearOrden(19L, EstadoOrden.FINALIZADA);
         orden.setTiempoTrabajadoMin(10);
         orden.setCronometroActivo(Boolean.TRUE);
-        orden.setCronometroInicioAt(LocalDateTime.now().minusMinutes(5));
+        orden.setCronometroInicioAt(LocalDateTime.now(ZoneOffset.UTC).minusMinutes(5));
 
         when(usuarioRepository.findByCorreoOrUsername("admin")).thenReturn(Optional.of(admin));
         when(ordenRepository.findByIdForUpdate(19L)).thenReturn(Optional.of(orden));
@@ -277,7 +374,7 @@ class OrdenTrabajoServiceTest {
         OrdenTrabajo orden = crearOrden(20L, EstadoOrden.EN_PROCESO);
         orden.setTiempoTrabajadoMin(12);
         orden.setCronometroActivo(Boolean.TRUE);
-        orden.setCronometroInicioAt(LocalDateTime.now().minusMinutes(8));
+        orden.setCronometroInicioAt(LocalDateTime.now(ZoneOffset.UTC).minusMinutes(8));
 
         CancelarOrdenRequest req = mock(CancelarOrdenRequest.class);
         when(req.motivoCancelacion()).thenReturn("Cliente retira moto");
@@ -298,6 +395,7 @@ class OrdenTrabajoServiceTest {
 
     @Test
     void avanzarEstado_cuandoOrdenNoExiste_noHaceFallbackAFindById() {
+        when(usuarioRepository.findByCorreoOrUsername("empleado1")).thenReturn(Optional.of(mecanico));
         when(ordenRepository.findByIdForUpdate(999L)).thenReturn(Optional.empty());
 
         assertThrows(

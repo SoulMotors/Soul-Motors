@@ -1,6 +1,8 @@
 package com.soulmotors.api.orden;
 
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 
 public record OrdenTecnicoDto(
         Long id,
@@ -16,7 +18,7 @@ public record OrdenTecnicoDto(
         Integer kilometrajeIngreso,
         Integer tiempoTrabajadoMin,
         Boolean cronometroActivo,
-        LocalDateTime cronometroInicioAt,
+        OffsetDateTime cronometroInicioAt,
         String descripcionIngreso,
         Boolean viabilidadTecnica,
         LocalDateTime creadoAt,
@@ -38,6 +40,10 @@ public record OrdenTecnicoDto(
                     : 48;
         }
 
+        OffsetDateTime inicioUtc = o.getCronometroInicioAt() != null
+                ? o.getCronometroInicioAt().atOffset(ZoneOffset.UTC)
+                : null;
+
         return new OrdenTecnicoDto(
                 o.getId(),
                 o.getId() != null ? "#OT-" + o.getId() : null,
@@ -52,7 +58,7 @@ public record OrdenTecnicoDto(
                 o.getKilometrajeIngreso(),
                 o.getTiempoTrabajadoMin(),
                 o.getCronometroActivo(),
-                o.getCronometroInicioAt(),
+                inicioUtc,
                 o.getDescripcionIngreso(),
                 o.getViabilidadTecnica(),
                 o.getCreadoAt(),

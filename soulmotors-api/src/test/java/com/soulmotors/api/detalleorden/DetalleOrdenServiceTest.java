@@ -1,4 +1,4 @@
-package com.soulmotors.api.detalleorden;
+ package com.soulmotors.api.detalleorden;
 
 import com.soulmotors.api.common.ConflictoException;
 import com.soulmotors.api.inventario.repository.PiezaRepository;
@@ -72,6 +72,24 @@ class DetalleOrdenServiceTest {
     @AfterEach
     void tearDown() {
         SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void listarPorOrden_sinAutenticacion_lanzaAccessDeniedYNoOmiteValidacion() {
+        SecurityContextHolder.clearContext();
+        when(ordenRepository.findById(13L)).thenReturn(Optional.of(orden));
+
+        assertThrows(AccessDeniedException.class, () -> detalleOrdenService.listarPorOrden(13L));
+        verify(detalleRepository, never()).findByOrdenIdOrderByCreadoAtAsc(any());
+    }
+
+    @Test
+    void listarPorOrden_usuarioAnonimo_lanzaAccessDenied() {
+        autenticarConRol("anonymousUser", "ROLE_ANONYMOUS");
+        when(ordenRepository.findById(13L)).thenReturn(Optional.of(orden));
+
+        assertThrows(AccessDeniedException.class, () -> detalleOrdenService.listarPorOrden(13L));
+        verify(detalleRepository, never()).findByOrdenIdOrderByCreadoAtAsc(any());
     }
 
     @Test
