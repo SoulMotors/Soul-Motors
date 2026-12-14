@@ -505,6 +505,7 @@
 
 <script setup>
 import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
+import { useRoute } from 'vue-router'
 import {
   ClipboardList, Package, History, Wrench, Timer, PackageSearch, PackagePlus, Search, List, LayoutGrid,
   PlusCircle, Plus, X, Play, Pause, CheckSquare, ShieldCheck, Check, Clock
@@ -530,6 +531,15 @@ const navItems = [
 ]
 const activeTab = ref('ordenes')
 const irATab = (key) => { if (key !== 'mis-tareas') activeTab.value = key }
+
+// BUG-05: al entrar desde Mis Tareas (u otro origen) con ?tab=repuestos|historial se
+// abre directamente esa sección en lugar de quedarse en "Mis órdenes".
+const route = useRoute()
+const TABS_DIRECTOS = ['ordenes', 'repuestos', 'historial']
+onMounted(() => {
+  const tab = String(route.query.tab || '')
+  if (TABS_DIRECTOS.includes(tab)) activeTab.value = tab
+})
 const tabs = {
   ordenes: { title: 'Mis Órdenes de Trabajo', sub: 'Ordenadas por prioridad: solo ves las reparaciones asignadas a ti', placeholder: 'Buscar placa, moto o servicio...' },
   repuestos: { title: 'Consulta Rápida de Repuestos', sub: 'Existencias en bodega. Las solicitudes las aprueba el Administrador', placeholder: 'Buscar repuesto...' },

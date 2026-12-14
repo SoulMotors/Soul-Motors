@@ -268,6 +268,7 @@ import { useRouter } from 'vue-router';
 import { ClipboardList, CheckSquare, Package, History } from 'lucide-vue-next';
 import AppShell from '../components/AppShell.vue';
 import { obtenerRolActual } from '../utils/authRol';
+import { navItemsPorRol } from '../config/navItems';
 import {
   avanzarTareaEstado,
   cancelarTarea,
@@ -311,20 +312,42 @@ const formTarea = ref({
 
 const rolActual = computed(() => String(obtenerRolActual() || '').toUpperCase());
 const esAdmin = computed(() => rolActual.value === 'ADMINISTRADOR');
+const esMecanico = computed(() => rolActual.value === 'MECANICO');
 const router = useRouter();
 
-// BUG-05: Mis Tareas ahora vive dentro de AppShell con el menú del mecánico, de modo
-// que el sidebar no desaparece y se puede regresar a "Mis órdenes" sin la flecha Atrás.
+// BUG-05: Mis Tareas vive dentro de AppShell. El menú se adapta al ROL autenticado:
+// el mecánico ve su bandeja (órdenes/repuestos/historial) y el administrador (que
+// también accede a /mis-tareas) ve su menú estándar, sin perder Clientes/Credenciales.
 defineProps({ isDarkMode: Boolean });
 defineEmits(['change-view', 'toggle-theme']);
-const navItems = [
+const navItemsMecanico = [
   { key: 'ordenes', label: 'Mis órdenes', icon: ClipboardList },
   { key: 'mis-tareas', label: 'Mis Tareas', icon: CheckSquare },
   { key: 'repuestos', label: 'Repuestos', icon: Package },
   { key: 'historial', label: 'Historial por placa', icon: History }
 ];
+const navItems = computed(() =>
+  esMecanico.value ? navItemsMecanico : navItemsPorRol(rolActual.value)
+);
+
+// BUG-05: Repuestos e Historial deben abrir su sección directamente en /mecanico
+// (no solo redirigir a la vista). Se navega con ?tab= y MecanicoView lo interpreta.
+const RUTA_TAB_MECANICO = {
+  ordenes: '/mecanico',
+  repuestos: '/mecanico?tab=repuestos',
+  historial: '/mecanico?tab=historial'
+};
+const SECCIONES_ADMIN = { clientes: true, credenciales: true };
 const handleNavigate = (key) => {
-  if (key !== 'mis-tareas') router.push('/mecanico');
+  if (key === 'mis-tareas') return;
+  if (esMecanico.value) {
+    const destino = RUTA_TAB_MECANICO[key];
+    if (destino) router.push(destino);
+    return;
+  }
+  // Administrador: Clientes y Credenciales no están en routesByKey de AppShell, así que
+  // se enrutan aquí; el resto de ítems los enruta AppShell con su mapa de rutas.
+  if (SECCIONES_ADMIN[key]) router.push({ path: '/admin', query: { seccion: key } });
 };
 const volverAlPanel = () => router.push(esAdmin.value ? '/admin' : '/mecanico');
 
