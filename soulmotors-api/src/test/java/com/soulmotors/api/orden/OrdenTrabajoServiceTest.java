@@ -1,5 +1,6 @@
 package com.soulmotors.api.orden;
 
+import com.soulmotors.api.auditoria.AuditoriaSesionBd;
 import com.soulmotors.api.cliente.Cliente;
 import com.soulmotors.api.common.ConflictoException;
 import com.soulmotors.api.common.NoEncontradoException;
@@ -55,20 +56,27 @@ class OrdenTrabajoServiceTest {
     @Mock
     private GarantiaOrdenRepository garantiaRepository;
 
+    @Mock
+    private AuditoriaSesionBd auditoriaSesionBd;
+
     @InjectMocks
     private OrdenTrabajoService ordenTrabajoService;
 
     private Usuario mecanico;
     private Usuario otroMecanico;
     private Usuario admin;
+    private Usuario vendedor;
+    private Usuario gerente;
     private Cliente cliente;
     private Vehiculo vehiculo;
 
     @BeforeEach
     void setUp() {
         admin = crearUsuario(1L, "Admin General", "admin", Rol.ADMINISTRADOR, true);
-        mecanico = crearUsuario(2L, "Mecánico Juan", "empleado1", Rol.MECANICO, true);
-        otroMecanico = crearUsuario(3L, "Mecánico Pedro", "empleado2", Rol.MECANICO, true);
+        mecanico = crearUsuario(2L, "Mec\u00e1nico Juan", "empleado1", Rol.MECANICO, true);
+        otroMecanico = crearUsuario(3L, "Mec\u00e1nico Pedro", "empleado2", Rol.MECANICO, true);
+        vendedor = crearUsuario(4L, "Vendedor Luis", "vendedor1", Rol.VENDEDOR, true);
+        gerente = crearUsuario(5L, "Gerente Ana", "gerente1", Rol.GERENTE, true);
 
         cliente = new Cliente("1090123456", "Carlos Mendoza", "3001112233");
         ReflectionTestUtils.setField(cliente, "id", 5L);
@@ -112,6 +120,40 @@ class OrdenTrabajoServiceTest {
 
         assertNotNull(preAuthorize);
         assertEquals("hasAnyRole('ADMINISTRADOR', 'VENDEDOR')", preAuthorize.value());
+    }
+
+    @Test
+    void crear_gerenteNoAutorizado_lanzaAccessDenied() {
+        autenticar("gerente1");
+        CrearOrdenRequest req = new CrearOrdenRequest(
+                10L, 2L, null, null, "Intento de creaci\u00f3n por gerente", BigDecimal.ZERO, "MEDIA", 15000
+        );
+        when(usuarioRepository.findByCorreoOrUsername("gerente1")).thenReturn(Optional.of(gerente));
+
+        assertThrows(AccessDeniedException.class, () -> ordenTrabajoService.crear(req));
+        verify(ordenRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void crear_vendedorActivo_creaOrdenCorrectamente() {
+        autenticar("vendedor1");
+        CrearOrdenRequest req = new CrearOrdenRequest(
+                10L, 2L, null, null, "Ingreso desde mostrador", new BigDecimal("35000"), "ALTA", 11000
+        );
+        when(usuarioRepository.findByCorreoOrUsername("vendedor1")).thenReturn(Optional.of(vendedor));
+        when(vehiculoRepository.findById(10L)).thenReturn(Optional.of(vehiculo));
+        when(usuarioRepository.findById(2L)).thenReturn(Optional.of(mecanico));
+        when(ordenRepository.saveAndFlush(any(OrdenTrabajo.class))).thenAnswer(inv -> {
+            OrdenTrabajo guardada = inv.getArgument(0);
+            ReflectionTestUtils.setField(guardada, "id", 46L);
+            return guardada;
+        });
+
+        OrdenTrabajoDto resultado = ordenTrabajoService.crear(req);
+
+        assertEquals(46L, resultado.id());
+        assertEquals(4L, resultado.vendedorId());
+        verify(auditoriaSesionBd).registrarActor(vendedor);
     }
 
     @Test
@@ -162,7 +204,7 @@ class OrdenTrabajoServiceTest {
     void crear_sinPrioridad_asignaMediaPorDefectoYDevuelveContratoCompleto() {
         autenticar("admin");
         CrearOrdenRequest req = new CrearOrdenRequest(
-                10L, 2L, null, null, "Revisión de frenos", new BigDecimal("40000"), null, 9200
+                10L, 2L, null, null, "Revisi\u00f3n de frenos", new BigDecimal("40000"), null, 9200
         );
         when(usuarioRepository.findByCorreoOrUsername("admin")).thenReturn(Optional.of(admin));
         when(vehiculoRepository.findById(10L)).thenReturn(Optional.of(vehiculo));
@@ -183,7 +225,7 @@ class OrdenTrabajoServiceTest {
         assertEquals("Carlos Mendoza", resultado.clienteNombre());
         assertEquals("Honda", resultado.vehiculoMarca());
         assertEquals("CB190R", resultado.vehiculoModelo());
-        assertEquals("Mecánico Juan", resultado.mecanicoAsignadoNombre());
+        assertEquals("Mec\u00e1nico Juan", resultado.mecanicoAsignadoNombre());
         assertEquals("PENDIENTE", resultado.estadoGarantia());
         assertFalse(resultado.tieneGarantia());
     }
@@ -213,6 +255,7 @@ class OrdenTrabajoServiceTest {
         assertNull(otraActiva.getCronometroInicioAt());
         assertTrue(otraActiva.getTiempoTrabajadoMin() >= 25);
 
+        verify(auditoriaSesionBd).registrarActor(mecanico);
         verify(ordenRepository).findByIdForUpdate(13L);
         verify(ordenRepository, never()).findById(any());
         verify(ordenRepository).save(otraActiva);
@@ -226,7 +269,6 @@ class OrdenTrabajoServiceTest {
 
         Query qPreMecanico = mock(Query.class);
         Query qAdvLockAnterior = mock(Query.class);
-        Query qSetActor = mock(Query.class);
         Query qTryLockNuevo = mock(Query.class);
 
         when(em.createNativeQuery("SELECT mecanico_asignado_id FROM orden_trabajo WHERE id = :id")).thenReturn(qPreMecanico);
@@ -236,10 +278,6 @@ class OrdenTrabajoServiceTest {
         when(em.createNativeQuery("SELECT 1 FROM (SELECT pg_advisory_xact_lock(:lockKey)) AS l")).thenReturn(qAdvLockAnterior);
         when(qAdvLockAnterior.setParameter("lockKey", OrdenTrabajoService.LOCK_CRONOMETRO_NAMESPACE + 2L)).thenReturn(qAdvLockAnterior);
         when(qAdvLockAnterior.getSingleResult()).thenReturn(1);
-
-        when(em.createNativeQuery("SELECT set_config('app.current_user_id', :uid, true)")).thenReturn(qSetActor);
-        when(qSetActor.setParameter("uid", "1")).thenReturn(qSetActor);
-        when(qSetActor.getSingleResult()).thenReturn("1");
 
         when(em.createNativeQuery("SELECT pg_try_advisory_xact_lock(:lockKey)")).thenReturn(qTryLockNuevo);
         when(qTryLockNuevo.setParameter("lockKey", OrdenTrabajoService.LOCK_CRONOMETRO_NAMESPACE + 3L)).thenReturn(qTryLockNuevo);
@@ -267,6 +305,7 @@ class OrdenTrabajoServiceTest {
         assertEquals(3L, resultado.mecanicoAsignadoId());
         assertEquals(Boolean.FALSE, otraDelNuevoMecanico.getCronometroActivo());
         assertTrue(otraDelNuevoMecanico.getTiempoTrabajadoMin() >= 10);
+        verify(auditoriaSesionBd).registrarActor(admin);
         verify(qTryLockNuevo).setParameter("lockKey", OrdenTrabajoService.LOCK_CRONOMETRO_NAMESPACE + 3L);
         verify(ordenRepository).findOtrasActivasConCronometroForUpdate(3L, 13L);
     }
@@ -279,7 +318,6 @@ class OrdenTrabajoServiceTest {
 
         Query qPreMecanico = mock(Query.class);
         Query qAdvLockAnterior = mock(Query.class);
-        Query qSetActor = mock(Query.class);
         Query qTryLockNuevo = mock(Query.class);
 
         when(em.createNativeQuery("SELECT mecanico_asignado_id FROM orden_trabajo WHERE id = :id")).thenReturn(qPreMecanico);
@@ -289,10 +327,6 @@ class OrdenTrabajoServiceTest {
         when(em.createNativeQuery("SELECT 1 FROM (SELECT pg_advisory_xact_lock(:lockKey)) AS l")).thenReturn(qAdvLockAnterior);
         when(qAdvLockAnterior.setParameter("lockKey", OrdenTrabajoService.LOCK_CRONOMETRO_NAMESPACE + 2L)).thenReturn(qAdvLockAnterior);
         when(qAdvLockAnterior.getSingleResult()).thenReturn(1);
-
-        when(em.createNativeQuery("SELECT set_config('app.current_user_id', :uid, true)")).thenReturn(qSetActor);
-        when(qSetActor.setParameter("uid", "1")).thenReturn(qSetActor);
-        when(qSetActor.getSingleResult()).thenReturn("1");
 
         when(em.createNativeQuery("SELECT pg_try_advisory_xact_lock(:lockKey)")).thenReturn(qTryLockNuevo);
         when(qTryLockNuevo.setParameter("lockKey", OrdenTrabajoService.LOCK_CRONOMETRO_NAMESPACE + 3L)).thenReturn(qTryLockNuevo);
@@ -312,6 +346,7 @@ class OrdenTrabajoServiceTest {
         );
 
         assertTrue(ex.getMessage().contains("reasignada concurrentemente"));
+        verify(auditoriaSesionBd).registrarActor(admin);
         verify(ordenRepository, never()).findOtrasActivasConCronometroForUpdate(any(), any());
         verify(ordenRepository, never()).saveAndFlush(any());
     }
@@ -324,7 +359,6 @@ class OrdenTrabajoServiceTest {
 
         Query qPreMecanico = mock(Query.class);
         Query qAdvLockAnterior = mock(Query.class);
-        Query qSetActor = mock(Query.class);
 
         when(em.createNativeQuery("SELECT mecanico_asignado_id FROM orden_trabajo WHERE id = :id")).thenReturn(qPreMecanico);
         when(qPreMecanico.setParameter("id", 13L)).thenReturn(qPreMecanico);
@@ -333,10 +367,6 @@ class OrdenTrabajoServiceTest {
         when(em.createNativeQuery("SELECT 1 FROM (SELECT pg_advisory_xact_lock(:lockKey)) AS l")).thenReturn(qAdvLockAnterior);
         when(qAdvLockAnterior.setParameter("lockKey", OrdenTrabajoService.LOCK_CRONOMETRO_NAMESPACE + 2L)).thenReturn(qAdvLockAnterior);
         when(qAdvLockAnterior.getSingleResult()).thenReturn(1);
-
-        when(em.createNativeQuery("SELECT set_config('app.current_user_id', :uid, true)")).thenReturn(qSetActor);
-        when(qSetActor.setParameter("uid", "2")).thenReturn(qSetActor);
-        when(qSetActor.getSingleResult()).thenReturn("2");
 
         OrdenTrabajo ordenReasignada = crearOrden(13L, EstadoOrden.EN_PROCESO);
         ordenReasignada.setMecanicoAsignado(otroMecanico);
@@ -347,6 +377,7 @@ class OrdenTrabajoServiceTest {
         when(ordenRepository.findByIdForUpdate(13L)).thenReturn(Optional.of(ordenReasignada));
 
         assertThrows(AccessDeniedException.class, () -> ordenTrabajoService.gestionarCronometro(13L, req));
+        verify(auditoriaSesionBd).registrarActor(mecanico);
         verify(em, never()).createNativeQuery("SELECT pg_try_advisory_xact_lock(:lockKey)");
         verify(ordenRepository, never()).saveAndFlush(any());
     }
@@ -369,7 +400,7 @@ class OrdenTrabajoServiceTest {
         OrdenTrabajoDto resultado = ordenTrabajoService.reasignarMecanico(13L, 3L);
 
         assertEquals(3L, resultado.mecanicoAsignadoId());
-        assertEquals("Mecánico Pedro", resultado.mecanicoAsignadoNombre());
+        assertEquals("Mec\u00e1nico Pedro", resultado.mecanicoAsignadoNombre());
         assertEquals(Boolean.FALSE, resultado.cronometroActivo());
         assertNull(resultado.cronometroInicioAt());
         assertTrue(resultado.tiempoTrabajadoMin() >= 15);
@@ -409,7 +440,7 @@ class OrdenTrabajoServiceTest {
                 () -> ordenTrabajoService.avanzarEstado(13L, null)
         );
 
-        assertTrue(ex.getMessage().contains("5 parámetros del Checklist Técnico"));
+        assertTrue(ex.getMessage().contains("5 par\u00e1metros del Checklist T\u00e9cnico"));
         verify(ordenRepository, never()).saveAndFlush(any());
     }
 
@@ -429,7 +460,7 @@ class OrdenTrabajoServiceTest {
                 () -> ordenTrabajoService.avanzarEstado(13L, null)
         );
 
-        assertTrue(ex.getMessage().contains("vigencia válida de garantía"));
+        assertTrue(ex.getMessage().contains("vigencia v\u00e1lida de garant\u00eda"));
         verify(ordenRepository, never()).saveAndFlush(any());
     }
 
@@ -618,7 +649,7 @@ class OrdenTrabajoServiceTest {
         assertEquals("Carlos Mendoza", lista.get(0).clienteNombre());
         assertEquals("Honda", lista.get(0).vehiculoMarca());
         assertEquals("CB190R", lista.get(0).vehiculoModelo());
-        assertEquals("Mecánico Juan", lista.get(0).mecanicoAsignadoNombre());
+        assertEquals("Mec\u00e1nico Juan", lista.get(0).mecanicoAsignadoNombre());
 
         assertEquals(0, lista.get(1).cantidadPiezas());
         assertEquals(0, lista.get(1).checklistCompletados());

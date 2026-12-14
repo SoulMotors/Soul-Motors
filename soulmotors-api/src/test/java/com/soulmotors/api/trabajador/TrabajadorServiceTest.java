@@ -1,5 +1,6 @@
 package com.soulmotors.api.trabajador;
 
+import com.soulmotors.api.auditoria.AuditoriaSesionBd;
 import com.soulmotors.api.common.ConflictoException;
 import com.soulmotors.api.usuario.Rol;
 import com.soulmotors.api.usuario.Usuario;
@@ -12,6 +13,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.BeanUtils;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -33,6 +35,9 @@ class TrabajadorServiceTest {
     @Mock
     private PasswordEncoder passwordEncoder;
 
+    @Mock
+    private AuditoriaSesionBd auditoriaSesionBd;
+
     @InjectMocks
     private TrabajadorService trabajadorService;
 
@@ -44,7 +49,7 @@ class TrabajadorServiceTest {
     void setUp() {
         adminActivo = crearUsuario(1L, "Admin Principal", "admin", "admin@soulmotors.com", Rol.ADMINISTRADOR, true);
         otroAdminActivo = crearUsuario(2L, "Admin Respaldo", "admin2", "admin2@soulmotors.com", Rol.ADMINISTRADOR, true);
-        mecanicoActivo = crearUsuario(3L, "Mecánico Juan", "empleado1", "juan@soulmotors.com", Rol.MECANICO, true);
+        mecanicoActivo = crearUsuario(3L, "Mec\u00e1nico Juan", "empleado1", "juan@soulmotors.com", Rol.MECANICO, true);
         autenticar("admin");
     }
 
@@ -55,8 +60,8 @@ class TrabajadorServiceTest {
 
     @Test
     void desvincular_propiaCuentaActiva_lanzaConflictoYSinModificarEstado() {
-        when(usuarioRepository.findById(1L)).thenReturn(Optional.of(adminActivo));
         when(usuarioRepository.findByCorreoOrUsername("admin")).thenReturn(Optional.of(adminActivo));
+        when(usuarioRepository.findById(1L)).thenReturn(Optional.of(adminActivo));
 
         ConflictoException ex = assertThrows(
                 ConflictoException.class,
@@ -65,14 +70,13 @@ class TrabajadorServiceTest {
 
         assertEquals("No puedes desvincular tu propia cuenta activa.", ex.getMessage());
         assertTrue(adminActivo.isActivo());
-        verify(usuarioRepository, never()).save(any());
+        verify(usuarioRepository, never()).saveAndFlush(any());
     }
 
     @Test
     void desvincular_ultimoAdministradorActivo_lanzaConflictoYSinModificarEstado() {
-        autenticar("admin");
-        when(usuarioRepository.findById(2L)).thenReturn(Optional.of(otroAdminActivo));
         when(usuarioRepository.findByCorreoOrUsername("admin")).thenReturn(Optional.of(adminActivo));
+        when(usuarioRepository.findById(2L)).thenReturn(Optional.of(otroAdminActivo));
         when(usuarioRepository.countByRolAndActivoTrue(Rol.ADMINISTRADOR)).thenReturn(1L);
 
         ConflictoException ex = assertThrows(
@@ -80,36 +84,81 @@ class TrabajadorServiceTest {
                 () -> trabajadorService.desvincular(2L)
         );
 
-        assertTrue(ex.getMessage().contains("último administrador activo"));
+        assertTrue(ex.getMessage().contains("\u00faltimo administrador activo"));
         assertTrue(otroAdminActivo.isActivo());
-        verify(usuarioRepository, never()).save(any());
+        verify(usuarioRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void desvincular_solicitanteInactivoODegradado_lanzaAccessDenied() {
+        adminActivo.setActivo(false);
+        when(usuarioRepository.findByCorreoOrUsername("admin")).thenReturn(Optional.of(adminActivo));
+
+        assertThrows(AccessDeniedException.class, () -> trabajadorService.desvincular(2L));
+        verify(usuarioRepository, never()).findById(any());
+        verify(usuarioRepository, never()).saveAndFlush(any());
     }
 
     @Test
     void desvincular_otroAdminCuandoExistenMasDeUno_desactivaCorrectamente() {
-        when(usuarioRepository.findById(2L)).thenReturn(Optional.of(otroAdminActivo));
         when(usuarioRepository.findByCorreoOrUsername("admin")).thenReturn(Optional.of(adminActivo));
+        when(usuarioRepository.findById(2L)).thenReturn(Optional.of(otroAdminActivo));
         when(usuarioRepository.countByRolAndActivoTrue(Rol.ADMINISTRADOR)).thenReturn(2L);
-        when(usuarioRepository.save(any(Usuario.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(usuarioRepository.saveAndFlush(any(Usuario.class))).thenAnswer(inv -> inv.getArgument(0));
 
         TrabajadorDto dto = trabajadorService.desvincular(2L);
 
         assertFalse(otroAdminActivo.isActivo());
         assertEquals(Boolean.FALSE, dto.activo());
-        verify(usuarioRepository).save(otroAdminActivo);
+        verify(auditoriaSesionBd).registrarActor(adminActivo);
+        verify(usuarioRepository).saveAndFlush(otroAdminActivo);
     }
 
     @Test
     void desvincular_mecanico_desactivaCorrectamente() {
-        when(usuarioRepository.findById(3L)).thenReturn(Optional.of(mecanicoActivo));
         when(usuarioRepository.findByCorreoOrUsername("admin")).thenReturn(Optional.of(adminActivo));
-        when(usuarioRepository.save(any(Usuario.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(usuarioRepository.findById(3L)).thenReturn(Optional.of(mecanicoActivo));
+        when(usuarioRepository.saveAndFlush(any(Usuario.class))).thenAnswer(inv -> inv.getArgument(0));
 
         TrabajadorDto dto = trabajadorService.desvincular(3L);
 
         assertFalse(mecanicoActivo.isActivo());
         assertEquals(Boolean.FALSE, dto.activo());
-        verify(usuarioRepository).save(mecanicoActivo);
+        verify(auditoriaSesionBd).registrarActor(adminActivo);
+        verify(usuarioRepository).saveAndFlush(mecanicoActivo);
+    }
+
+    @Test
+    void actualizar_cambiarRolDeUltimoAdminActivo_lanzaConflicto() {
+        ActualizarTrabajadorRequest req = new ActualizarTrabajadorRequest(
+                "Admin Respaldo", "admin2@soulmotors.com", Rol.MECANICO, "900123",
+                "3001112233", 48, "Mec\u00e1nico", "Motor", null
+        );
+        when(usuarioRepository.findByCorreoOrUsername("admin")).thenReturn(Optional.of(adminActivo));
+        when(usuarioRepository.findById(2L)).thenReturn(Optional.of(otroAdminActivo));
+        when(usuarioRepository.existsByCorreoIgnoreCaseAndIdNot("admin2@soulmotors.com", 2L)).thenReturn(false);
+        when(usuarioRepository.existsByCedulaAndIdNot("900123", 2L)).thenReturn(false);
+        when(usuarioRepository.countByRolAndActivoTrue(Rol.ADMINISTRADOR)).thenReturn(1L);
+
+        ConflictoException ex = assertThrows(
+                ConflictoException.class,
+                () -> trabajadorService.actualizar(2L, req)
+        );
+
+        assertTrue(ex.getMessage().contains("\u00faltimo administrador activo"));
+        verify(usuarioRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void listarMecanicosActivos_retornaSoloIdYNombre() {
+        when(usuarioRepository.findByRolAndActivoTrueOrderByNombreAsc(Rol.MECANICO))
+                .thenReturn(List.of(mecanicoActivo));
+
+        List<MecanicoResumenDto> resultado = trabajadorService.listarMecanicosActivos();
+
+        assertEquals(1, resultado.size());
+        assertEquals(3L, resultado.get(0).id());
+        assertEquals("Mec\u00e1nico Juan", resultado.get(0).nombre());
     }
 
     private void autenticar(String principal) {

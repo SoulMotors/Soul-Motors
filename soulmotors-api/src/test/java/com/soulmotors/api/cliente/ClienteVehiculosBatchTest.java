@@ -1,5 +1,6 @@
 package com.soulmotors.api.cliente;
 
+import com.soulmotors.api.auditoria.AuditoriaSesionBd;
 import com.soulmotors.api.cliente.dto.ClienteDto;
 import com.soulmotors.api.common.Pagina;
 import com.soulmotors.api.moto.MotoService;
@@ -31,14 +32,17 @@ class ClienteVehiculosBatchTest {
     @Mock
     private MotoService motoService;
 
+    @Mock
+    private AuditoriaSesionBd auditoriaSesionBd;
+
     @InjectMocks
     private ClienteService clienteService;
 
     @Test
     void listar_incluyeVehiculosEnLoteSinConsultasNMasUno() {
-        Cliente c1 = new Cliente("1001", "Ana Gómez", "3001112233");
+        Cliente c1 = new Cliente("1001", "Ana G\u00f3mez", "3001112233");
         ReflectionTestUtils.setField(c1, "id", 1L);
-        Cliente c2 = new Cliente("1002", "Luis Díaz", "3004445566");
+        Cliente c2 = new Cliente("1002", "Luis D\u00edaz", "3004445566");
         ReflectionTestUtils.setField(c2, "id", 2L);
 
         Vehiculo m1 = new Vehiculo(c1, "AAA111", "Yamaha", "FZ 2.0");

@@ -1,5 +1,6 @@
 package com.soulmotors.api.garantia;
 
+import com.soulmotors.api.auditoria.AuditoriaSesionBd;
 import com.soulmotors.api.common.ConflictoException;
 import com.soulmotors.api.orden.EstadoOrden;
 import com.soulmotors.api.orden.OrdenTrabajo;
@@ -21,6 +22,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
@@ -40,6 +42,9 @@ class GarantiaOrdenServiceTest {
     @Mock
     private UsuarioRepository usuarioRepository;
 
+    @Mock
+    private AuditoriaSesionBd auditoriaSesionBd;
+
     @InjectMocks
     private GarantiaOrdenService garantiaOrdenService;
 
@@ -49,8 +54,8 @@ class GarantiaOrdenServiceTest {
 
     @BeforeEach
     void setUp() {
-        mecanicoAsignado = crearUsuario(2L, "Mecánico Juan", "empleado1", "juan@soulmotors.com", Rol.MECANICO);
-        otroMecanico = crearUsuario(3L, "Mecánico Pedro", "empleado2", "pedro@soulmotors.com", Rol.MECANICO);
+        mecanicoAsignado = crearUsuario(2L, "Mec\u00e1nico Juan", "empleado1", "juan@soulmotors.com", Rol.MECANICO);
+        otroMecanico = crearUsuario(3L, "Mec\u00e1nico Pedro", "empleado2", "pedro@soulmotors.com", Rol.MECANICO);
 
         orden = new OrdenTrabajo();
         ReflectionTestUtils.setField(orden, "id", 13L);
@@ -117,6 +122,7 @@ class GarantiaOrdenServiceTest {
         );
 
         assertTrue(ex.getMessage().contains("no puede recertificarse"));
+        verify(auditoriaSesionBd).registrarActor(mecanicoAsignado);
         verify(ordenRepository).findByIdForUpdate(13L);
         verify(ordenRepository, never()).findById(any());
         verify(garantiaRepository, never()).saveAndFlush(any());
@@ -154,8 +160,35 @@ class GarantiaOrdenServiceTest {
         GarantiaDto resultado = garantiaOrdenService.registrarChecklistYGarantia(13L, req);
 
         assertEquals(EstadoGarantia.VIGENTE, resultado.estadoGarantia());
+        verify(auditoriaSesionBd).registrarActor(mecanicoAsignado);
         verify(ordenRepository).findByIdForUpdate(13L);
         verify(garantiaRepository).saveAndFlush(any(GarantiaOrden.class));
+    }
+
+    @Test
+    void validarChecklistYGarantiaCompletos_reutilizableParaCobroYEntrega_validaTodosLosRequisitos() {
+        GarantiaOrden valida = new GarantiaOrden();
+        valida.setOrden(orden);
+        valida.setKmEntrega(15000);
+        valida.setDiasCobertura(30);
+        valida.setKmLimiteCobertura(17000);
+        valida.setFechaVencimiento(LocalDate.now().plusDays(30));
+        valida.setChkTorqueSeguridad(true);
+        valida.setChkFrenosTransmision(true);
+        valida.setChkSistemaElectrico(true);
+        valida.setChkEstanqueidadEmpaques(true);
+        valida.setChkPruebaRutaAprobada(true);
+
+        when(garantiaRepository.findByOrdenId(13L)).thenReturn(Optional.of(valida));
+        assertDoesNotThrow(() -> garantiaOrdenService.validarChecklistYGarantiaCompletos(13L, "entregar"));
+
+        valida.setChkSistemaElectrico(false);
+        assertThrows(ConflictoException.class,
+                () -> garantiaOrdenService.validarChecklistYGarantiaCompletos(13L, "entregar"));
+
+        when(garantiaRepository.findByOrdenId(99L)).thenReturn(Optional.empty());
+        assertThrows(ConflictoException.class,
+                () -> garantiaOrdenService.validarChecklistYGarantiaCompletos(99L, "entregar"));
     }
 
     private EmitirGarantiaRequest mockRequestValido() {

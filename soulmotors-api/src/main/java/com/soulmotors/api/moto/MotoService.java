@@ -3,7 +3,6 @@ package com.soulmotors.api.moto;
 import java.util.Locale;
 import java.util.Map;
 
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,13 +22,14 @@ public class MotoService {
 
     private final VehiculoRepository vehiculos;
     private final ClienteRepository clientes;
+    private final AuditoriaSesionBd auditoriaSesionBd;
 
-    @Autowired(required = false)
-    private AuditoriaSesionBd auditoriaSesionBd;
-
-    public MotoService(VehiculoRepository vehiculos, ClienteRepository clientes) {
+    public MotoService(VehiculoRepository vehiculos,
+                       ClienteRepository clientes,
+                       AuditoriaSesionBd auditoriaSesionBd) {
         this.vehiculos = vehiculos;
         this.clientes = clientes;
+        this.auditoriaSesionBd = auditoriaSesionBd;
     }
 
     @Transactional(readOnly = true)
@@ -48,7 +48,7 @@ public class MotoService {
 
     @Transactional
     public MotoDto crear(Cliente cliente, MotoRequest req) {
-        registrarActorAuditoria();
+        auditoriaSesionBd.registrarActorActual();
         String placa = Normalizar.placa(req.placa());
         if (vehiculos.existsByPlaca(placa)) {
             throw placaRepetida(placa);
@@ -59,7 +59,7 @@ public class MotoService {
 
     @Transactional
     public MotoDto actualizar(Long id, MotoRequest req) {
-        registrarActorAuditoria();
+        auditoriaSesionBd.registrarActorActual();
         Vehiculo moto = buscar(id);
         String placa = Normalizar.placa(req.placa());
         if (vehiculos.existsByPlacaAndIdNot(placa, id)) {
@@ -77,7 +77,7 @@ public class MotoService {
 
     @Transactional
     public void eliminar(Long id) {
-        registrarActorAuditoria();
+        auditoriaSesionBd.registrarActorActual();
         vehiculos.delete(buscar(id));
         vehiculos.flush();
     }
@@ -85,12 +85,6 @@ public class MotoService {
     private Vehiculo buscar(Long id) {
         return vehiculos.findWithClienteById(id)
                 .orElseThrow(() -> new NoEncontradoException("No existe la motocicleta con id " + id));
-    }
-
-    private void registrarActorAuditoria() {
-        if (auditoriaSesionBd != null) {
-            auditoriaSesionBd.registrarActorActual();
-        }
     }
 
     private static String normalizarPlacaBusqueda(String placa) {

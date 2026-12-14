@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -33,14 +32,16 @@ public class ClienteService {
     private final ClienteRepository clientes;
     private final VehiculoRepository vehiculos;
     private final MotoService motoService;
+    private final AuditoriaSesionBd auditoriaSesionBd;
 
-    @Autowired(required = false)
-    private AuditoriaSesionBd auditoriaSesionBd;
-
-    public ClienteService(ClienteRepository clientes, VehiculoRepository vehiculos, MotoService motoService) {
+    public ClienteService(ClienteRepository clientes,
+                          VehiculoRepository vehiculos,
+                          MotoService motoService,
+                          AuditoriaSesionBd auditoriaSesionBd) {
         this.clientes = clientes;
         this.vehiculos = vehiculos;
         this.motoService = motoService;
+        this.auditoriaSesionBd = auditoriaSesionBd;
     }
 
     @Transactional(readOnly = true)
@@ -82,7 +83,7 @@ public class ClienteService {
 
     @Transactional
     public ClienteDto crear(ClienteRequest req) {
-        registrarActorAuditoria();
+        auditoriaSesionBd.registrarActorActual();
         String documento = Normalizar.documento(req.documento());
         if (clientes.existsByDocumento(documento)) {
             throw documentoRepetido(documento);
@@ -93,7 +94,7 @@ public class ClienteService {
 
     @Transactional
     public ClienteDto actualizar(Long id, ClienteRequest req) {
-        registrarActorAuditoria();
+        auditoriaSesionBd.registrarActorActual();
         Cliente cliente = buscarCliente(id);
         String documento = Normalizar.documento(req.documento());
         if (clientes.existsByDocumentoAndIdNot(documento, id)) {
@@ -109,12 +110,12 @@ public class ClienteService {
 
     @Transactional
     public void eliminar(Long id) {
-        registrarActorAuditoria();
+        auditoriaSesionBd.registrarActorActual();
         Cliente cliente = buscarCliente(id);
         long motos = vehiculos.countByClienteId(id);
         if (motos > 0) {
             throw new ConflictoException("El cliente tiene " + motos
-                    + " motocicleta(s) registrada(s). Elimínelas o trasládelas a otro cliente primero.");
+                    + " motocicleta(s) registrada(s). Elim\u00ednelas o trasl\u00e1delas a otro cliente primero.");
         }
         clientes.delete(cliente);
         clientes.flush();
@@ -130,18 +131,12 @@ public class ClienteService {
 
     @Transactional
     public MotoDto agregarMoto(Long clienteId, MotoRequest req) {
-        registrarActorAuditoria();
+        auditoriaSesionBd.registrarActorActual();
         return motoService.crear(buscarCliente(clienteId), req);
     }
 
     Cliente buscarCliente(Long id) {
         return clientes.findById(id).orElseThrow(() -> noEncontrado(id));
-    }
-
-    private void registrarActorAuditoria() {
-        if (auditoriaSesionBd != null) {
-            auditoriaSesionBd.registrarActorActual();
-        }
     }
 
     private static NoEncontradoException noEncontrado(Long id) {
