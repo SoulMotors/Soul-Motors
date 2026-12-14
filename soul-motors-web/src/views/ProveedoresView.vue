@@ -19,9 +19,6 @@
           </p>
         </div>
         <div class="header-actions">
-          <span class="badge-fuente" :class="{ online: conectadoApi }">
-            {{ conectadoApi ? 'API /pedidos-proveedor conectada' : 'Modo respaldo local' }}
-          </span>
           <button type="button" class="btn-secundario" @click="cargarPedidos" :disabled="cargando">
             {{ cargando ? 'Actualizando...' : 'Actualizar' }}
           </button>
