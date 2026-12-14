@@ -421,6 +421,10 @@
           <div class="form-group"><label>Moto</label><input v-model="citaForm.moto" type="text" maxlength="60" placeholder="Ej: Pulsar NS 200" class="form-input" :readonly="!!citaForm.vehiculoId" /></div>
           <div class="form-group"><label>Placa</label><input v-model="citaForm.placa" type="text" maxlength="10" placeholder="Ej: ABC12D" class="form-input" :readonly="!!citaForm.vehiculoId" /></div>
           <p v-if="citaForm.vehiculoId" class="cita-hint">Vinculada al vehículo registrado seleccionado; para escribir otra moto, elige “Otra / escribir manualmente”.</p>
+          <div class="form-group">
+            <label>Observaciones</label>
+            <textarea v-model="citaForm.observaciones" maxlength="300" rows="2" placeholder="Opcional: detalles o motivo de la cita" class="form-input"></textarea>
+          </div>
           <p v-if="citaError" class="form-error">{{ citaError }}</p>
           <div class="modal-actions">
             <button type="button" class="btn-cancel" @click="showCitaModal = false">Cancelar</button>
@@ -985,11 +989,11 @@ const citaClientPhone = (c) => (clients.value.find(x => (x.name || x.nombre) ===
 
 const showCitaModal = ref(false)
 const citaError = ref('')
-const citaForm = ref({ clientId: '', date: todayISO(), time24: '09:00', moto: '', placa: '', vehiculoId: null })
+const citaForm = ref({ clientId: '', date: todayISO(), time24: '09:00', moto: '', placa: '', vehiculoId: null, observaciones: '' })
 const motosClienteCita = ref([])
 const citaMotoSel = ref('')
 const openCitaModal = () => {
-  citaForm.value = { clientId: '', date: todayISO(), time24: '09:00', moto: '', placa: '', vehiculoId: null }
+  citaForm.value = { clientId: '', date: todayISO(), time24: '09:00', moto: '', placa: '', vehiculoId: null, observaciones: '' }
   motosClienteCita.value = []
   citaMotoSel.value = ''
   citaError.value = ''
@@ -1077,8 +1081,12 @@ const saveCita = async () => {
   if (!client) { citaError.value = 'Selecciona un cliente.'; return }
   if (!f.date) { citaError.value = 'Indica la fecha de la cita.'; return }
   if (!f.time24) { citaError.value = 'Indica la hora de la cita.'; return }
-  if (!f.moto.trim() || !f.placa.trim()) { citaError.value = 'Ingresa la moto y la placa.'; return }
-  if (!placaValida(f.placa)) { citaError.value = 'Placa inválida (ej: ABC12D o ABC123).'; return }
+  // Moto y placa solo son obligatorias en registro manual; con una moto registrada
+  // el backend las resuelve desde vehiculoId.
+  if (!f.vehiculoId) {
+    if (!f.moto.trim() || !f.placa.trim()) { citaError.value = 'Ingresa la moto y la placa.'; return }
+    if (!placaValida(f.placa)) { citaError.value = 'Placa inválida (ej: ABC12D o ABC123).'; return }
+  }
 
   guardandoCita.value = true
   citaError.value = ''
@@ -1090,7 +1098,8 @@ const saveCita = async () => {
       time24: f.time24,
       cliente: client.name || client.nombre,
       moto: f.moto.trim(),
-      placa: f.placa.trim().toUpperCase()
+      placa: f.placa.trim().toUpperCase(),
+      observaciones: f.observaciones.trim()
     })
     citas.value.push(creada)
     showCitaModal.value = false

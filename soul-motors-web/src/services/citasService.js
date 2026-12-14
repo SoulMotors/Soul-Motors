@@ -142,11 +142,17 @@ export async function crearCita(payload) {
     clienteId,
     cliente: payload?.cliente || 'Cliente',
     fecha: payload?.date || hoyISO(),
-    hora: payload?.time24 || '09:00',
-    moto: payload?.moto || '—',
-    placa: payload?.placa || '—'
+    hora: payload?.time24 || '09:00'
   }
-  if (vehiculoId !== null) cuerpo.vehiculoId = vehiculoId
+  if (vehiculoId !== null) {
+    // Moto registrada: el backend resuelve moto y placa desde vehiculoId; no se
+    // envían de forma redundante (validación condicional del contrato de /citas).
+    cuerpo.vehiculoId = vehiculoId
+  } else {
+    // Registro manual: moto y placa son obligatorias.
+    cuerpo.moto = payload?.moto || '—'
+    cuerpo.placa = payload?.placa || '—'
+  }
   if (payload?.observaciones) cuerpo.observaciones = payload.observaciones
 
   let data
@@ -167,8 +173,8 @@ export async function crearCita(payload) {
     date: creada.date || cuerpo.fecha,
     time24: creada.time24 || cuerpo.hora,
     cliente: creada.cliente || cuerpo.cliente,
-    moto: creada.moto || cuerpo.moto,
-    placa: creada.placa || cuerpo.placa,
+    moto: creada.moto || payload?.moto || '—',
+    placa: creada.placa || payload?.placa || '—',
     vehiculoId: creada.vehiculoId ?? vehiculoId
   }
 }
