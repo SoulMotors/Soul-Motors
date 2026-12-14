@@ -252,6 +252,24 @@ export const ordenesService = {
     return clonar(catalogoDB)
   },
 
+  // BUG-09: estado actualizado de la orden al abrir el modal de piezas. GET /ordenes/{id}
+  // es la fuente del estado/garantía/costos; los repuestos se traen aparte con /detalles.
+  async obtenerOrden(ordenId) {
+    const local = ordenesDB.find((o) => String(o.id) === String(ordenId))
+    if (tieneSesionApi() && esIdNumerico(ordenId)) {
+      try {
+        const { data } = await api.get(`/ordenes/${ordenId}`)
+        const base = data?.data && typeof data.data === 'object' ? data.data : data
+        const normal = normalizarOrden(base)
+        if (local) Object.assign(local, normal)
+        return clonar(normal)
+      } catch (err) {
+        throw new Error(extraerMensajeErrorApi(err, 'No se pudo obtener la orden.'))
+      }
+    }
+    return local ? normalizarOrden(local) : null
+  },
+
   async obtenerDetallesOrden(ordenId) {
     const orden = ordenesDB.find((o) => String(o.id) === String(ordenId))
     if (tieneSesionApi() && esIdNumerico(ordenId)) {

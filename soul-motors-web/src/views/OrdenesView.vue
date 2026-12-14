@@ -540,7 +540,7 @@ const asignarMecanico = (orden, nuevoMecanicoId) => {
   dropdownAbierto.value = null
 }
 
-const seleccionarOrdenLiquidacion = (orden) => {
+const seleccionarOrdenLiquidacion = async (orden) => {
   ordenSeleccionadaId.value = orden.id
   borradorManoObra.value = Number(orden.costoManoObra) || 0
   mensajeFeedback.value = ''
@@ -549,6 +549,27 @@ const seleccionarOrdenLiquidacion = (orden) => {
   nextTick(() => {
     liquidacionRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   })
+  // BUG-09: al abrir el modal se consulta el estado actualizado (GET /ordenes/{id}) y los
+  // repuestos reales (GET /ordenes/{id}/detalles), evitando el estado contradictorio.
+  try {
+    const [fresca, detalles] = await Promise.all([
+      ordenesService.obtenerOrden(orden.id),
+      ordenesService.obtenerDetallesOrden(orden.id)
+    ])
+    const idx = ordenes.value.findIndex((o) => String(o.id) === String(orden.id))
+    if (idx !== -1) {
+      const base = { ...ordenes.value[idx], ...(fresca || {}) }
+      if (detalles) {
+        base.solicitudesPiezas = detalles.solicitudesPiezas
+        base.totalOrden = detalles.totalOrden
+      }
+      ordenes.value[idx] = base
+      borradorManoObra.value = Number(base.costoManoObra) || 0
+    }
+  } catch (err) {
+    tipoFeedback.value = 'error'
+    mensajeFeedback.value = err?.message || 'No se pudo actualizar la orden.'
+  }
 }
 
 const guardarManoObra = async () => {
