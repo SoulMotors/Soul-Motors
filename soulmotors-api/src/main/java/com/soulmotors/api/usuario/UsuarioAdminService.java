@@ -6,6 +6,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.soulmotors.api.auditoria.AuditoriaSesionBd;
 import com.soulmotors.api.common.ConflictoException;
 import com.soulmotors.api.common.NoEncontradoException;
 
@@ -14,10 +15,14 @@ public class UsuarioAdminService {
 
     private final UsuarioRepository usuarios;
     private final PasswordEncoder passwordEncoder;
+    private final AuditoriaSesionBd auditoriaSesionBd;
 
-    public UsuarioAdminService(UsuarioRepository usuarios, PasswordEncoder passwordEncoder) {
+    public UsuarioAdminService(UsuarioRepository usuarios,
+                               PasswordEncoder passwordEncoder,
+                               AuditoriaSesionBd auditoriaSesionBd) {
         this.usuarios = usuarios;
         this.passwordEncoder = passwordEncoder;
+        this.auditoriaSesionBd = auditoriaSesionBd;
     }
 
     @Transactional(readOnly = true)
@@ -34,6 +39,7 @@ public class UsuarioAdminService {
 
     @Transactional
     public UsuarioDto actualizarCredenciales(Long id, ActualizarCredencialesRequest req) {
+        auditoriaSesionBd.registrarActorActual();
         Usuario u = usuarios.findById(id)
                 .orElseThrow(() -> new NoEncontradoException("Usuario no encontrado con id: " + id));
 
@@ -43,19 +49,15 @@ public class UsuarioAdminService {
                 ? null
                 : req.telefono().trim();
 
-        // Correo único (ignora al propio usuario)
         if (usuarios.existsByCorreoIgnoreCaseAndIdNot(correoLimpio, id)) {
-            throw new ConflictoException("El correo ya está registrado por otro usuario");
+            throw new ConflictoException("El correo ya est\u00e1 registrado por otro usuario");
         }
 
-        // Validación de contraseña opcional:
-        // - null o "" -> conserva el hash actual
-        // - con contenido (incluyendo solo espacios) pero < 8 o > 64 -> 400 Bad Request
         String nuevaPassword = req.password();
         if (nuevaPassword != null && !nuevaPassword.isEmpty()) {
             if (nuevaPassword.isBlank() || nuevaPassword.length() < 8 || nuevaPassword.length() > 64) {
                 throw new IllegalArgumentException(
-                        "La contraseña debe tener entre 8 y 64 caracteres y no puede contener solo espacios");
+                        "La contrase\u00f1a debe tener entre 8 y 64 caracteres y no puede contener solo espacios");
             }
             u.setPassword(passwordEncoder.encode(nuevaPassword));
         }

@@ -1,20 +1,27 @@
 package com.soulmotors.api.cliente;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.soulmotors.api.auditoria.AuditoriaSesionBd;
 import com.soulmotors.api.cliente.dto.ClienteDetalleDto;
 import com.soulmotors.api.cliente.dto.ClienteDto;
 import com.soulmotors.api.cliente.dto.ClienteRequest;
+import com.soulmotors.api.cliente.dto.VehiculoResumenDto;
 import com.soulmotors.api.common.ConflictoException;
 import com.soulmotors.api.common.NoEncontradoException;
 import com.soulmotors.api.common.Normalizar;
 import com.soulmotors.api.common.Pagina;
 import com.soulmotors.api.moto.MotoService;
+import com.soulmotors.api.moto.Vehiculo;
 import com.soulmotors.api.moto.VehiculoRepository;
 import com.soulmotors.api.moto.dto.MotoDto;
 import com.soulmotors.api.moto.dto.MotoRequest;
@@ -25,19 +32,47 @@ public class ClienteService {
     private final ClienteRepository clientes;
     private final VehiculoRepository vehiculos;
     private final MotoService motoService;
+    private final AuditoriaSesionBd auditoriaSesionBd;
 
-    public ClienteService(ClienteRepository clientes, VehiculoRepository vehiculos, MotoService motoService) {
+    public ClienteService(ClienteRepository clientes,
+                          VehiculoRepository vehiculos,
+                          MotoService motoService,
+                          AuditoriaSesionBd auditoriaSesionBd) {
         this.clientes = clientes;
         this.vehiculos = vehiculos;
         this.motoService = motoService;
+        this.auditoriaSesionBd = auditoriaSesionBd;
     }
 
     @Transactional(readOnly = true)
     public Pagina<ClienteDto> listar(String q, Pageable pageable) {
-        if (q == null || q.isBlank()) {
-            return Pagina.de(clientes.findAll(pageable), ClienteDto::de);
+        Page<Cliente> pagina = (q == null || q.isBlank())
+                ? clientes.findAll(pageable)
+                : clientes.buscar(Normalizar.patronBusqueda(q), pageable);
+
+        List<Long> clienteIds = pagina.getContent().stream()
+                .map(Cliente::getId)
+                .filter(Objects::nonNull)
+                .toList();
+
+        Map<Long, List<VehiculoResumenDto>> vehiculosPorCliente = new HashMap<>();
+        if (!clienteIds.isEmpty()) {
+            List<Vehiculo> motos = vehiculos.findByClienteIdInOrderByPlacaAsc(clienteIds);
+            if (motos != null) {
+                for (Vehiculo v : motos) {
+                    if (v != null && v.getCliente() != null && v.getCliente().getId() != null) {
+                        vehiculosPorCliente
+                                .computeIfAbsent(v.getCliente().getId(), k -> new ArrayList<>())
+                                .add(VehiculoResumenDto.de(v));
+                    }
+                }
+            }
         }
-        return Pagina.de(clientes.buscar(Normalizar.patronBusqueda(q), pageable), ClienteDto::de);
+
+        return Pagina.de(pagina, c -> ClienteDto.de(
+                c,
+                vehiculosPorCliente.getOrDefault(c.getId(), List.of())
+        ));
     }
 
     @Transactional(readOnly = true)
@@ -48,16 +83,18 @@ public class ClienteService {
 
     @Transactional
     public ClienteDto crear(ClienteRequest req) {
+        auditoriaSesionBd.registrarActorActual();
         String documento = Normalizar.documento(req.documento());
         if (clientes.existsByDocumento(documento)) {
             throw documentoRepetido(documento);
         }
         Cliente cliente = new Cliente(documento, Normalizar.texto(req.nombre()), Normalizar.opcional(req.telefono()));
-        return ClienteDto.de(clientes.saveAndFlush(cliente));
+        return ClienteDto.de(clientes.saveAndFlush(cliente), List.of());
     }
 
     @Transactional
     public ClienteDto actualizar(Long id, ClienteRequest req) {
+        auditoriaSesionBd.registrarActorActual();
         Cliente cliente = buscarCliente(id);
         String documento = Normalizar.documento(req.documento());
         if (clientes.existsByDocumentoAndIdNot(documento, id)) {
@@ -65,16 +102,20 @@ public class ClienteService {
         }
         cliente.actualizar(documento, Normalizar.texto(req.nombre()), Normalizar.opcional(req.telefono()));
         clientes.flush();
-        return ClienteDto.de(cliente);
+        List<VehiculoResumenDto> motos = vehiculos.findByClienteIdOrderByPlaca(id).stream()
+                .map(VehiculoResumenDto::de)
+                .toList();
+        return ClienteDto.de(cliente, motos);
     }
 
     @Transactional
     public void eliminar(Long id) {
+        auditoriaSesionBd.registrarActorActual();
         Cliente cliente = buscarCliente(id);
         long motos = vehiculos.countByClienteId(id);
         if (motos > 0) {
             throw new ConflictoException("El cliente tiene " + motos
-                    + " motocicleta(s) registrada(s). Elimínelas o trasládelas a otro cliente primero.");
+                    + " motocicleta(s) registrada(s). Elim\u00ednelas o trasl\u00e1delas a otro cliente primero.");
         }
         clientes.delete(cliente);
         clientes.flush();
@@ -90,6 +131,7 @@ public class ClienteService {
 
     @Transactional
     public MotoDto agregarMoto(Long clienteId, MotoRequest req) {
+        auditoriaSesionBd.registrarActorActual();
         return motoService.crear(buscarCliente(clienteId), req);
     }
 

@@ -16,6 +16,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import com.soulmotors.api.auditoria.AuditoriaSesionBd;
 import com.soulmotors.api.cliente.dto.ClienteDto;
 import com.soulmotors.api.cliente.dto.ClienteRequest;
 import com.soulmotors.api.common.ConflictoException;
@@ -33,6 +34,8 @@ class ClienteServiceTest {
     private ClienteRepository clientes;
     @Mock
     private VehiculoRepository vehiculos;
+    @Mock
+    private AuditoriaSesionBd auditoriaSesionBd;
 
     private ClienteService clienteService;
     private MotoService motoService;
@@ -40,19 +43,19 @@ class ClienteServiceTest {
 
     @BeforeEach
     void setUp() {
-        motoService = new MotoService(vehiculos, clientes);
-        clienteService = new ClienteService(clientes, vehiculos, motoService);
-        carlos = cliente(1L, "10101010", "Carlos Pérez");
+        motoService = new MotoService(vehiculos, clientes, auditoriaSesionBd);
+        clienteService = new ClienteService(clientes, vehiculos, motoService, auditoriaSesionBd);
+        carlos = cliente(1L, "10101010", "Carlos P\u00e9rez");
     }
 
     @Test
     void crearNormalizaDocumentoNombreYTelefono() {
         when(clientes.saveAndFlush(any())).thenAnswer(i -> i.getArgument(0));
 
-        ClienteDto dto = clienteService.crear(new ClienteRequest(" 1.020.304 ", "  Ana   Gómez ", "  "));
+        ClienteDto dto = clienteService.crear(new ClienteRequest(" 1.020.304 ", "  Ana   G\u00f3mez ", "  "));
 
         assertThat(dto.documento()).isEqualTo("1020304");
-        assertThat(dto.nombre()).isEqualTo("Ana Gómez");
+        assertThat(dto.nombre()).isEqualTo("Ana G\u00f3mez");
         assertThat(dto.telefono()).isNull();
     }
 
