@@ -9,7 +9,6 @@
     <div class="modal-card">
       <div class="modal-header">
         <div>
-          <p class="modal-eyebrow">S3-T06b · Reasignación de Proveedor</p>
           <h3 id="titulo-modal-reasignar">
             Pedido #{{ pedido.id }} — {{ pedido.proveedorNombre }}
           </h3>
