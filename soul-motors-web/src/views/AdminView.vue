@@ -139,26 +139,25 @@
 
           <div class="kpi-top-strip">
             <div class="kpi-top-item">
-              <span>EXPERIENCIA GENERAL</span>
-              <div class="kpi-top-val">
-                <strong>94%</strong>
-                <span class="kpi-badge up">↗ +2.4%</span>
-              </div>
+              <span>INGRESOS DEL PERIODO</span>
+              <div class="kpi-top-val"><strong>$ {{ formatCOP(kpisResumen.ingresos) }}</strong></div>
             </div>
             <div class="kpi-top-item">
-              <span>SERVICIOS ATENDIDOS</span>
-              <div class="kpi-top-val">
-                <strong>51,205</strong>
-                <span class="kpi-badge up">↗ +5.1%</span>
-              </div>
+              <span>ÓRDENES ATENDIDAS</span>
+              <div class="kpi-top-val"><strong>{{ kpisResumen.ordenesAtendidas }}</strong></div>
             </div>
             <div class="kpi-top-item">
-              <span>MOTOS EN SEGUIMIENTO</span>
-              <div class="kpi-top-val">
-                <strong>1,056,104</strong>
-                <span class="kpi-badge up">↗ +12%</span>
-              </div>
+              <span>CUMPLIMIENTO DE ENTREGA</span>
+              <div class="kpi-top-val"><strong>{{ kpisResumen.cumplimiento }}%</strong></div>
             </div>
+          </div>
+
+          <div v-if="resumenTurno" class="turno-strip">
+            <span class="turno-title">TURNO DE CAJA</span>
+            <span class="turno-metric">Saldo: <strong>$ {{ formatCOP(resumenTurno.saldoTurno) }}</strong></span>
+            <span class="turno-metric">Ingresos: <strong class="text-success">$ {{ formatCOP(resumenTurno.ingresos) }}</strong></span>
+            <span class="turno-metric">Egresos: <strong class="text-danger">$ {{ formatCOP(resumenTurno.egresos) }}</strong></span>
+            <span class="turno-metric">Movimientos: <strong>{{ resumenTurno.totalMovimientos }}</strong></span>
           </div>
 
           <div class="mode-stage">
@@ -296,25 +295,10 @@
           </div>
 
           <div class="kpi-bottom-grid">
-            <div class="kpi-bottom-card">
-              <div class="kpi-bottom-head"><span>Efectividad Percibida</span><small class="up">↗ +10%</small></div>
-              <strong>45</strong>
-              <div class="kpi-bar"><i style="width: 45%"></i></div>
-            </div>
-            <div class="kpi-bottom-card">
-              <div class="kpi-bottom-head"><span>Satisfacción del Cliente</span><small class="up">↗ +27%</small></div>
-              <strong>75</strong>
-              <div class="kpi-bar"><i style="width: 75%"></i></div>
-            </div>
-            <div class="kpi-bottom-card">
-              <div class="kpi-bottom-head"><span>Efectividad de Repuestos</span><small class="up">↗ +17%</small></div>
-              <strong>98</strong>
-              <div class="kpi-bar"><i style="width: 98%"></i></div>
-            </div>
-            <div class="kpi-bottom-card">
-              <div class="kpi-bottom-head"><span>Rentabilidad Taller</span><small class="up">↗ +2.4%</small></div>
-              <strong>34</strong>
-              <div class="kpi-bar"><i style="width: 34%"></i></div>
+            <div v-for="ind in indicadoresFinanzas" :key="ind.label" class="kpi-bottom-card">
+              <div class="kpi-bottom-head"><span>{{ ind.label }}</span></div>
+              <strong>{{ ind.valor }}</strong>
+              <div class="kpi-bar"><i :style="{ width: ind.pct + '%' }"></i></div>
             </div>
           </div>
 
@@ -596,7 +580,7 @@
               <h3>Registro de Movimientos Financieros</h3>
               <p>Historial detallado de entradas y salidas de caja</p>
             </div>
-            <button type="button" class="btn-hire-direct" @click="openMovementModal"><PlusCircle :size="16" /><span>Nuevo Movimiento</span></button>
+            <button v-if="esAdministrador" type="button" class="btn-hire-direct" @click="openMovementModal"><PlusCircle :size="16" /><span>Nuevo Movimiento</span></button>
           </div>
           <p v-if="cargandoFinanzas" class="empty-state">Cargando movimientos financieros...</p>
           <p v-else-if="errorFinanzas" class="empty-state text-danger">{{ errorFinanzas }}</p>
@@ -773,7 +757,8 @@
 
 <script setup>
 import { listarInventario } from '../services/inventarioService'
-import { obtenerEstadoCaja, registrarMovimientoCaja } from '../services/finanzasService'
+import { obtenerEstadoCaja, registrarMovimientoCaja, obtenerResumenTurno } from '../services/finanzasService'
+import { obtenerResumenDashboardBi } from '../services/dashboardBiService'
 import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { navItemsPorRol } from '../config/navItems'
@@ -799,6 +784,37 @@ const route = useRoute()
 // Menú por rol (centralizado). Si un gerente llega a /admin, no verá los
 // accesos exclusivos de administrador (Clientes/Credenciales).
 const navItems = computed(() => navItemsPorRol(normalizarRol(obtenerRolActual())))
+
+// BUG-11: indicadores reales de Finanzas desde GET /bi/resumen y GET /caja/resumen-turno.
+const esAdministrador = computed(() => normalizarRol(obtenerRolActual()) === 'ADMINISTRADOR')
+const resumenBi = ref(null)
+const resumenTurno = ref(null)
+const kpiFin = computed(() => resumenBi.value?.kpis || {})
+const kpisResumen = computed(() => {
+  const k = kpiFin.value
+  return {
+    ingresos: Number(k.ingresos || 0),
+    ordenesAtendidas: Number(k.ordenesAtendidas || 0),
+    cumplimiento: Math.round(Number(k.cumplimientoEntrega || 0))
+  }
+})
+const indicadoresFinanzas = computed(() => {
+  const k = kpiFin.value
+  const ingresos = Number(k.ingresos || 0)
+  const egresos = Number(k.egresos || 0)
+  const balance = Number.isFinite(Number(k.balanceNeto)) ? Number(k.balanceNeto) : ingresos - egresos
+  const margen = ingresos > 0 ? Math.round((balance / ingresos) * 100) : 0
+  const atendidas = Number(k.ordenesAtendidas || 0)
+  const enProceso = Number(k.ordenesEnProceso || 0)
+  const totalOrd = atendidas + enProceso
+  const clamp = (n) => Math.max(0, Math.min(100, Math.round(Number(n) || 0)))
+  return [
+    { label: 'Cumplimiento de entrega', valor: `${clamp(k.cumplimientoEntrega)}%`, pct: clamp(k.cumplimientoEntrega) },
+    { label: 'Margen del periodo', valor: `${margen}%`, pct: clamp(margen) },
+    { label: 'Órdenes en proceso', valor: String(enProceso), pct: totalOrd > 0 ? clamp((enProceso / totalOrd) * 100) : 0 },
+    { label: 'Piezas en alerta de stock', valor: String(Number(k.stockCritico || 0)), pct: clamp(Number(k.stockCritico || 0) * 20) }
+  ]
+})
 
 const activeSection = ref('finanzas')
 const apartadoFinanzas = ref('gerencial')
@@ -912,6 +928,11 @@ const cargarDatosFinanzas = async () => {
       }, {})
 
     gastosBase.value = Object.entries(gastosDesdeApi).map(([cat, amount]) => ({ cat, amount }))
+
+    // BUG-11: indicadores reales (bi/resumen) y resumen del turno. No bloquean la caja:
+    // si alguno falla, el panel sigue mostrando el resto con su propio respaldo.
+    try { resumenBi.value = (await obtenerResumenDashboardBi('30d'))?.datos || null } catch { resumenBi.value = null }
+    try { resumenTurno.value = await obtenerResumenTurno() } catch { resumenTurno.value = null }
   } catch (err) {
     saldoCajaApi.value = null
     financeTransactions.value = []
@@ -988,6 +1009,11 @@ const openMovementModal = () => {
 
 const addMovement = async () => {
   if (guardandoMovimiento.value) return
+  // BUG-11: el registro de movimientos de caja es exclusivo del ADMINISTRADOR.
+  if (!esAdministrador.value) {
+    movementError.value = 'Solo el administrador puede registrar movimientos de caja.'
+    return
+  }
   const m = newMovement.value
   const monto = Number(m.amount)
 
@@ -1582,6 +1608,22 @@ onUnmounted(() => {
   border-radius: 14px;
   padding: 16px 20px;
 }
+
+.turno-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  margin-top: 10px;
+  padding: 10px 16px;
+  background: var(--input-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  font-size: 13px;
+}
+.turno-strip .turno-title { font-weight: 700; letter-spacing: 0.04em; color: var(--text-secondary); font-size: 11px; }
+.turno-strip .turno-metric { color: var(--text-secondary); }
+.turno-strip .turno-metric strong { color: var(--text-primary); }
 
 .kpi-top-item {
   display: flex;

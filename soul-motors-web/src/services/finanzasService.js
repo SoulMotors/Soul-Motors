@@ -5,6 +5,7 @@ const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 's
 function extraerError(err, porDefecto) {
   const status = err?.response?.status
   const msgBackend =
+    err?.response?.data?.mensaje ||
     err?.response?.data?.message ||
     err?.response?.data?.error ||
     err?.message
@@ -158,6 +159,31 @@ export async function obtenerEstadoCaja() {
     }
   } catch (err) {
     throw new Error(extraerError(err, 'No se pudo consultar la caja.'))
+  }
+}
+
+// BUG-11: resumen del turno de caja. GET /caja/resumen-turno. Lee los campos de forma
+// defensiva (el contrato exacto se confirma con Backend) y cae a 0 si falta alguno.
+export async function obtenerResumenTurno() {
+  try {
+    const { data } = await api.get('/caja/resumen-turno')
+    const base = data?.data && typeof data.data === 'object' ? data.data : data
+    const num = (...candidatos) => {
+      for (const c of candidatos) {
+        const n = Number(c)
+        if (Number.isFinite(n)) return n
+      }
+      return 0
+    }
+    return {
+      raw: base,
+      saldoTurno: num(base?.saldoTurno, base?.saldo, base?.saldoActual, base?.balance),
+      ingresos: num(base?.ingresos, base?.totalIngresos, base?.ingresosTurno),
+      egresos: num(base?.egresos, base?.totalEgresos, base?.egresosTurno),
+      totalMovimientos: num(base?.totalMovimientos, base?.cantidadMovimientos, base?.movimientos)
+    }
+  } catch (err) {
+    throw new Error(extraerError(err, 'No se pudo consultar el resumen del turno de caja.'))
   }
 }
 
