@@ -1714,7 +1714,9 @@ CREATE INDEX IF NOT EXISTS idx_cita_fecha_hora ON cita(fecha, hora);
 CREATE INDEX IF NOT EXISTS idx_cita_cliente ON cita(cliente_id);
 CREATE INDEX IF NOT EXISTS idx_cita_vehiculo ON cita(vehiculo_id) WHERE vehiculo_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_cita_placa ON cita(placa);
-
+CREATE UNIQUE INDEX IF NOT EXISTS uq_cita_activa_placa_fecha_hora
+    ON cita (UPPER(placa), fecha, hora)
+    WHERE estado <> 'CANCELADA';
 -- Trigger de actualización automática de actualizado_at
 DROP TRIGGER IF EXISTS trg_cita_actualizado_at ON cita;
 CREATE TRIGGER trg_cita_actualizado_at
@@ -1728,50 +1730,8 @@ CREATE TRIGGER trg_audit_cita
     FOR EACH ROW EXECUTE FUNCTION fn_audit_log_generico();
 
 
--- ============================================================================
--- MÓDULO DE CITAS (F2 - P1)
--- Tabla: cita (migración aditiva compatible con ddl-auto=validate)
--- ============================================================================
 
-CREATE TABLE IF NOT EXISTS cita (
-    id BIGSERIAL PRIMARY KEY,
-    cliente_id BIGINT NOT NULL,
-    vehiculo_id BIGINT NULL,
-    cliente_nombre VARCHAR(120) NOT NULL,
-    fecha DATE NOT NULL,
-    hora TIME WITHOUT TIME ZONE NOT NULL,
-    moto VARCHAR(120) NOT NULL,
-    placa VARCHAR(20) NOT NULL,
-    estado VARCHAR(20) NOT NULL DEFAULT 'PROGRAMADA'
-        CONSTRAINT chk_cita_estado
-        CHECK (estado IN ('PROGRAMADA', 'CONFIRMADA', 'EN_ATENCION', 'COMPLETADA', 'CANCELADA')),
-    observaciones TEXT NULL,
-    creado_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    actualizado_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
-    CONSTRAINT fk_cita_cliente
-        FOREIGN KEY (cliente_id) REFERENCES cliente(id) ON DELETE RESTRICT,
-    CONSTRAINT fk_cita_vehiculo
-        FOREIGN KEY (vehiculo_id) REFERENCES vehiculo(id) ON DELETE RESTRICT
-);
-
--- Índices para agenda, consultas por cliente/vehículo y placa (sin UNIQUE en fecha+hora)
-CREATE INDEX IF NOT EXISTS idx_cita_fecha_hora ON cita(fecha, hora);
-CREATE INDEX IF NOT EXISTS idx_cita_cliente ON cita(cliente_id);
-CREATE INDEX IF NOT EXISTS idx_cita_vehiculo ON cita(vehiculo_id) WHERE vehiculo_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS idx_cita_placa ON cita(placa);
-
--- Trigger de actualización automática de actualizado_at
-DROP TRIGGER IF EXISTS trg_cita_actualizado_at ON cita;
-CREATE TRIGGER trg_cita_actualizado_at
-    BEFORE UPDATE ON cita
-    FOR EACH ROW EXECUTE FUNCTION actualizar_timestamp();
-
--- Trigger de auditoría automática hacia registro_auditoria
-DROP TRIGGER IF EXISTS trg_audit_cita ON cita;
-CREATE TRIGGER trg_audit_cita
-    AFTER INSERT OR UPDATE OR DELETE ON cita
-    FOR EACH ROW EXECUTE FUNCTION fn_audit_log_generico();
 
 -- ============================================================================
 -- DATOS SEMILLA SOUL MOTORS
