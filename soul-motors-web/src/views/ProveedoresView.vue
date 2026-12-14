@@ -19,9 +19,6 @@
           </p>
         </div>
         <div class="header-actions">
-          <span class="badge-fuente" :class="{ online: conectadoApi }">
-            {{ conectadoApi ? 'API /pedidos-proveedor conectada' : 'Modo respaldo local' }}
-          </span>
           <button type="button" class="btn-secundario" @click="cargarPedidos" :disabled="cargando">
             {{ cargando ? 'Actualizando...' : 'Actualizar' }}
           </button>
@@ -155,7 +152,7 @@
                   </button>
 
                   <button
-                    v-if="pedido.estado === 'ENVIADO' || pedido.estado === 'GENERADO'"
+                    v-if="pedido.estado === 'ENVIADO'"
                     type="button"
                     class="btn-accion warn"
                     :disabled="procesandoId === pedido.id"
@@ -220,6 +217,7 @@
         :alternativos="alternativosDisponibles"
         :cargando="cargandoAlternativos"
         :enviando="enviandoReasignacion"
+        :error-backend="errorReasignacion"
         @close="cerrarModalReasignar"
         @confirm="onConfirmarReasignacion"
       />
@@ -235,6 +233,7 @@ import AppShell from '../components/AppShell.vue'
 import ReasignarProveedorModal from '../components/ReasignarProveedorModal.vue'
 import { normalizarRol, obtenerRolActual } from '../utils/authRol'
 import { navItemsPorRol } from '../config/navItems'
+import { extraerMensajeError } from '../utils/apiError'
 import {
   ESTADOS_PEDIDO_PROVEEDOR,
   enviarPedidoProveedor,
@@ -297,6 +296,7 @@ const textoBusqueda = ref('')
 
 const mensajeFeedback = ref('')
 const errorFeedback = ref('')
+const errorReasignacion = ref('')
 
 const pedidoIncumplimiento = ref(null)
 const motivoIncumplimiento = ref('')
@@ -391,6 +391,7 @@ function claseEstado(estado) {
 function limpiarAlertas() {
   mensajeFeedback.value = ''
   errorFeedback.value = ''
+  errorReasignacion.value = ''
 }
 
 async function cargarPedidos() {
@@ -533,7 +534,8 @@ async function onConfirmarReasignacion(payload) {
       ? `Pedido #${payload.pedidoId} reasignado. Nuevo pedido #${nuevoId} generado.`
       : `Pedido #${payload.pedidoId} reasignado correctamente.`
   } catch (err) {
-    errorFeedback.value = err?.message || 'No fue posible reasignar el proveedor.'
+    // Se muestra dentro del modal (sigue abierto), igual que en Incumplir (BUG-15).
+    errorReasignacion.value = extraerMensajeError(err, 'No fue posible reasignar el proveedor.')
   } finally {
     enviandoReasignacion.value = false
   }

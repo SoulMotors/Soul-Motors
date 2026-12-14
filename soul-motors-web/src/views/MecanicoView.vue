@@ -994,8 +994,15 @@ const advanceOrder = async (o) => {
   if (avanzandoOrden.value || cronometrando.value) return
   orderError.value = ''
 
-  // Modo demo (órdenes de ejemplo, sin backend): avance solo local.
+  // BUG-01: en producción (sesión activa) NO se simula el avance en memoria. Una orden
+  // sin fromBackend con sesión activa está desincronizada: se bloquea con un error en
+  // lugar de mostrar una finalización exitosa falsa. El avance local solo se permite en
+  // el modo demo (sin sesión API).
   if (!o.fromBackend) {
+    if (enSesion.value) {
+      orderError.value = 'Esta orden no está sincronizada con el servidor. Recarga la lista antes de cambiar su estado.'
+      return
+    }
     if (next === 'FINALIZADA') pauseTimer(o)
     o.estado = next
     showToast(`${o.code} pasó a ${estadoLabel(next)}.`)
@@ -1570,6 +1577,6 @@ const filteredHistory = computed(() => {
 .form-error { font-size: 12px; color: #E74C3C; margin: 0; }
 .btn-save { background: #E67E22; color: #FFF; border: none; border-radius: 8px; padding: 10px 16px; font-weight: 600; cursor: pointer; transition: background-color 0.2s; }
 .btn-save:hover { background: #D35400; }
-.toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); max-width: calc(100vw - 32px); text-align: center; background: var(--bg-card); color: var(--text-primary); border: 1px solid #E67E22; border-left-width: 4px; border-radius: 10px; padding: 12px 16px; font-size: 13px; font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,0.3); z-index: 3000; }
+.toast { position: fixed; top: 24px; left: 50%; transform: translateX(-50%); max-width: calc(100vw - 32px); text-align: center; background: var(--bg-card); color: var(--text-primary); border: 1px solid #E67E22; border-left-width: 4px; border-radius: 10px; padding: 12px 16px; font-size: 13px; font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,0.3); z-index: 3000; }
 @media (max-width: 768px) { .orders-grid { grid-template-columns: 1fr; } .detail-grid { grid-template-columns: 1fr 1fr; } .form-row { flex-direction: column; } .big-row { flex-wrap: wrap; } }
 </style>
