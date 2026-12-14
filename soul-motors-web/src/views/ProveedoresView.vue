@@ -155,7 +155,7 @@
                   </button>
 
                   <button
-                    v-if="pedido.estado === 'ENVIADO' || pedido.estado === 'GENERADO'"
+                    v-if="pedido.estado === 'ENVIADO'"
                     type="button"
                     class="btn-accion warn"
                     :disabled="procesandoId === pedido.id"
@@ -220,6 +220,7 @@
         :alternativos="alternativosDisponibles"
         :cargando="cargandoAlternativos"
         :enviando="enviandoReasignacion"
+        :error-backend="errorReasignacion"
         @close="cerrarModalReasignar"
         @confirm="onConfirmarReasignacion"
       />
@@ -297,6 +298,7 @@ const textoBusqueda = ref('')
 
 const mensajeFeedback = ref('')
 const errorFeedback = ref('')
+const errorReasignacion = ref('')
 
 const pedidoIncumplimiento = ref(null)
 const motivoIncumplimiento = ref('')
@@ -391,6 +393,7 @@ function claseEstado(estado) {
 function limpiarAlertas() {
   mensajeFeedback.value = ''
   errorFeedback.value = ''
+  errorReasignacion.value = ''
 }
 
 async function cargarPedidos() {
@@ -533,7 +536,8 @@ async function onConfirmarReasignacion(payload) {
       ? `Pedido #${payload.pedidoId} reasignado. Nuevo pedido #${nuevoId} generado.`
       : `Pedido #${payload.pedidoId} reasignado correctamente.`
   } catch (err) {
-    errorFeedback.value = err?.message || 'No fue posible reasignar el proveedor.'
+    // Se muestra dentro del modal (sigue abierto), igual que en Incumplir (BUG-15).
+    errorReasignacion.value = err?.response?.data?.message || err?.message || 'No fue posible reasignar el proveedor.'
   } finally {
     enviandoReasignacion.value = false
   }
