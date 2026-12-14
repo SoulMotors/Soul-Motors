@@ -31,7 +31,7 @@
             v-if="esAdminTrabajadores"
             type="button"
             class="btn-hire-direct btn-red"
-            :disabled="!workersData.length"
+            :disabled="!trabajadoresDespedibles.length"
             @click="openFireModal()"
           >
             <UserMinus :size="16" />
@@ -179,7 +179,7 @@
           <div class="form-group">
             <label>Trabajador a Desvincular</label>
             <select v-model="fireWorkerId" class="form-input" @change="fireError = ''">
-              <option v-for="w in workersData" :key="w.id" :value="w.id">
+              <option v-for="w in trabajadoresDespedibles" :key="w.id" :value="w.id">
                 {{ w.name }} — {{ w.role }} (CC: {{ w.cedula }})
               </option>
             </select>
@@ -229,7 +229,7 @@ import {
   actualizarTrabajador,
   desvincularTrabajador
 } from '../services/trabajadoresService'
-import { normalizarRol, obtenerRolActual } from '../utils/authRol'
+import { normalizarRol, obtenerRolActual, obtenerUsuarioActual } from '../utils/authRol'
 import { navItemsPorRol } from '../config/navItems'
 
 defineProps({ isDarkMode: Boolean })
@@ -237,8 +237,12 @@ defineEmits(['change-view', 'toggle-theme'])
 
 const route = useRoute()
 const rolActualTrabajadores = ref(normalizarRol(obtenerRolActual()))
+// id del admin en sesión, para impedir que se desvincule a sí mismo (BUG-08).
+const usuarioActualId = ref(null)
 const refrescarRol = () => {
   rolActualTrabajadores.value = normalizarRol(obtenerRolActual())
+  const u = obtenerUsuarioActual()
+  usuarioActualId.value = u?.id != null ? String(u.id) : null
 }
 watch(() => route.fullPath, refrescarRol, { immediate: true })
 
@@ -328,6 +332,10 @@ const filteredWorkers = computed(() => {
 
 const fireWorker = computed(
   () => workersData.value.find((w) => String(w.id) === String(fireWorkerId.value)) || null
+)
+// El propio usuario en sesión no aparece como opción de desvinculación (BUG-08).
+const trabajadoresDespedibles = computed(
+  () => workersData.value.filter((w) => String(w.id) !== usuarioActualId.value)
 )
 
 const validarDatosTrabajador = ({ name, role, horas, telefono }) => {
@@ -448,8 +456,8 @@ const processHire = async () => {
 }
 
 const openFireModal = (worker = null) => {
-  if (!esAdminTrabajadores.value || !workersData.value.length) return
-  fireWorkerId.value = worker ? worker.id : workersData.value[0].id
+  if (!esAdminTrabajadores.value || !trabajadoresDespedibles.value.length) return
+  fireWorkerId.value = worker ? worker.id : trabajadoresDespedibles.value[0].id
   fireReason.value = ''
   fireError.value = ''
   showFireModal.value = true
@@ -459,6 +467,10 @@ const openFireModal = (worker = null) => {
 const processFire = async () => {
   if (!esAdminTrabajadores.value || !fireWorker.value) {
     fireError.value = 'Selecciona un trabajador para desvincular.'
+    return
+  }
+  if (usuarioActualId.value && String(fireWorker.value.id) === usuarioActualId.value) {
+    fireError.value = 'No puedes desvincularte a ti mismo.'
     return
   }
   if (Number(fireWorker.value.ordenesActivas || 0) > 0) {

@@ -37,7 +37,15 @@ const routes = [
   { path: '/mis-tareas', component: MisTareasView, meta: { roles: ['ADMINISTRADOR', 'MECANICO'] } },
   { path: '/vendedor', component: VendedorView, meta: { roles: ['VENDEDOR', 'ADMINISTRADOR'] } },
   { path: '/mecanico', component: MecanicoView, meta: { roles: ['MECANICO', 'ADMINISTRADOR'] } },
-  { path: '/:pathMatch(.*)*', redirect: '/login' }
+  {
+    // Ruta desconocida: si hay sesión se envía al panel del rol (consistente con el
+    // bloqueo de rutas restringidas); sin sesión, al login.
+    path: '/:pathMatch(.*)*',
+    redirect: () => {
+      const rol = normalizarRol(obtenerRolActual())
+      return rol ? (obtenerRutaPorRol(rol) || '/login') : '/login'
+    }
+  }
 ]
 
 const router = createRouter({
