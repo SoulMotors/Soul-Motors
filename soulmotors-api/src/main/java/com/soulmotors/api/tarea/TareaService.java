@@ -128,9 +128,9 @@ public class TareaService {
 
     @Transactional
     public TareaDto avanzarEstado(Long id) {
-        Tarea tarea = buscarTarea(id);
         Usuario actual = obtenerUsuarioAutenticado();
         registrarActorEnSesionBd(actual);
+        Tarea tarea = buscarTareaConBloqueo(id);
 
         boolean esTitular = tarea.getAsignadoA() != null && tarea.getAsignadoA().getId().equals(actual.getId());
         if (!esTitular && actual.getRol() != Rol.ADMINISTRADOR) {
@@ -145,14 +145,14 @@ public class TareaService {
         };
 
         tarea.setEstado(siguiente);
-        return TareaDto.from(tareaRepository.save(tarea));
+        return TareaDto.from(tareaRepository.saveAndFlush(tarea));
     }
 
     @Transactional
     public TareaDto cancelar(Long id) {
-        Tarea tarea = buscarTarea(id);
         Usuario actual = obtenerUsuarioAutenticado();
         registrarActorEnSesionBd(actual);
+        Tarea tarea = buscarTareaConBloqueo(id);
 
         if (tarea.getEstado() == EstadoTarea.COMPLETADA) {
             throw new ConflictoException("No se puede cancelar una tarea que ya fue COMPLETADA.");
@@ -162,14 +162,14 @@ public class TareaService {
         }
 
         tarea.setEstado(EstadoTarea.CANCELADA);
-        return TareaDto.from(tareaRepository.save(tarea));
+        return TareaDto.from(tareaRepository.saveAndFlush(tarea));
     }
 
     @Transactional
     public TareaDto transferirAutomatico(Long id) {
-        Tarea tarea = buscarTarea(id);
         Usuario actual = obtenerUsuarioAutenticado();
         registrarActorEnSesionBd(actual);
+        Tarea tarea = buscarTareaConBloqueo(id);
 
         if (tarea.getEstado() == EstadoTarea.COMPLETADA || tarea.getEstado() == EstadoTarea.CANCELADA) {
             throw new ConflictoException("Solo se pueden transferir tareas en estado PENDIENTE o EN_PROCESO.");
@@ -183,7 +183,7 @@ public class TareaService {
 
         tarea.setReasignadoDe(tarea.getAsignadoA());
         tarea.setAsignadoA(receptor);
-        return TareaDto.from(tareaRepository.save(tarea));
+        return TareaDto.from(tareaRepository.saveAndFlush(tarea));
     }
 
     @Transactional
@@ -200,7 +200,7 @@ public class TareaService {
         LocalDate fecha = req.fecha() != null ? req.fecha() : LocalDate.now();
         List<EstadoTarea> estadosActivos = List.of(EstadoTarea.PENDIENTE, EstadoTarea.EN_PROCESO);
 
-        List<Tarea> tareasActivas = tareaRepository.findByAsignadoAIdAndFechaProgramadaAndEstadoIn(
+        List<Tarea> tareasActivas = tareaRepository.findActivasPorAsignadoYFechaForUpdate(
                 ausente.getId(), fecha, estadosActivos);
 
         List<OrdenTrabajo> ordenesActivas = List.of();
@@ -222,11 +222,14 @@ public class TareaService {
             throw new ConflictoException("El mecánico receptor debe tener rol MECANICO y estar activo.");
         }
 
-        for (Tarea t : tareasActivas) {
-            t.setReasignadoDe(t.getAsignadoA());
-            t.setAsignadoA(receptor);
+        List<Tarea> tareasGuardadas = List.of();
+        if (!tareasActivas.isEmpty()) {
+            for (Tarea t : tareasActivas) {
+                t.setReasignadoDe(t.getAsignadoA());
+                t.setAsignadoA(receptor);
+            }
+            tareasGuardadas = tareaRepository.saveAllAndFlush(tareasActivas);
         }
-        List<Tarea> tareasGuardadas = tareaRepository.saveAll(tareasActivas);
 
         if (!ordenesActivas.isEmpty()) {
             LocalDateTime ahoraUtc = OrdenTrabajoService.ahoraUtc();
@@ -259,8 +262,8 @@ public class TareaService {
         return candidatos.get(0);
     }
 
-    private Tarea buscarTarea(Long id) {
-        return tareaRepository.findById(id)
+    private Tarea buscarTareaConBloqueo(Long id) {
+        return tareaRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new NoEncontradoException("No existe la tarea con id=" + id));
     }
 

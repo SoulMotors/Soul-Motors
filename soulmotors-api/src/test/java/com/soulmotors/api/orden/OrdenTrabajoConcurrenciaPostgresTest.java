@@ -1,7 +1,9 @@
-package com.soulmotors.api.orden;
+ package com.soulmotors.api.orden;
 
 import com.soulmotors.api.common.ConflictoException;
+import com.soulmotors.api.tarea.EstadoTarea;
 import com.soulmotors.api.tarea.ResultadoTransferenciaDto;
+import com.soulmotors.api.tarea.TareaDto;
 import com.soulmotors.api.tarea.TareaService;
 import com.soulmotors.api.tarea.TransferirTareasRequest;
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
@@ -13,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -26,6 +29,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
+import java.sql.Date;
 import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.LocalDate;
@@ -58,12 +62,14 @@ class OrdenTrabajoConcurrenciaPostgresTest {
     @Autowired
     private PlatformTransactionManager transactionManager;
 
+    private Long adminId;
     private String adminUsername;
     private Long mec1Id;
     private String mec1Username;
     private Long mec2Id;
     private Long vehiculoId;
-@BeforeAll
+
+    @BeforeAll
     static void iniciarPostgresYEsquema() throws Exception {
         postgres = EmbeddedPostgres.builder().start();
 
@@ -112,6 +118,7 @@ class OrdenTrabajoConcurrenciaPostgresTest {
         Map<String, Object> admin = jdbcTemplate.queryForMap(
                 "SELECT id, username FROM usuario WHERE rol = 'ADMINISTRADOR' AND activo = true ORDER BY id LIMIT 1"
         );
+        adminId = ((Number) admin.get("id")).longValue();
         adminUsername = (String) admin.get("username");
 
         var mecanicos = jdbcTemplate.queryForList(
@@ -354,6 +361,194 @@ class OrdenTrabajoConcurrenciaPostgresTest {
         }
     }
 
+    @Test
+    void transferirPorInasistencia_tareaCompletadaConcurrentemente_noRevierteEstadoNiLaTransfiereEnPostgres() throws Exception {
+        LocalDate fechaAislada = LocalDate.of(2099, 5, 10);
+        Long tareaCompletandose = insertarTarea(mec1Id, "EN_PROCESO", fechaAislada, "Tarea completándose en paralelo");
+        Long tareaPendiente = insertarTarea(mec1Id, "PENDIENTE", fechaAislada, "Tarea pendiente transferible");
+
+        CountDownLatch filaBloqueadaYCompletada = new CountDownLatch(1);
+        CountDownLatch liberarCompletado = new CountDownLatch(1);
+        CountDownLatch transferenciaFinalizada = new CountDownLatch(1);
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            // T1: bloquea la tarea y la pasa a COMPLETADA (mantiene TX abierta hasta que T2 quede esperando el lock)
+            Future<?> txCompletar = pool.submit(() -> nuevaTransaccion().executeWithoutResult(status -> {
+                jdbcTemplate.queryForObject("SELECT id FROM tarea WHERE id = ? FOR UPDATE", Long.class, tareaCompletandose);
+                jdbcTemplate.update("UPDATE tarea SET estado = 'COMPLETADA' WHERE id = ?", tareaCompletandose);
+                filaBloqueadaYCompletada.countDown();
+                esperar(liberarCompletado);
+            }));
+
+            assertTrue(filaBloqueadaYCompletada.await(5, TimeUnit.SECONDS));
+
+            // T2: transferencia por inasistencia debe esperar el FOR UPDATE y luego excluir la tarea ya COMPLETADA
+            Future<ResultadoTransferenciaDto> txTransferencia = pool.submit(() -> ejecutarConUsuario(adminUsername, () -> {
+                ResultadoTransferenciaDto dto = tareaService.transferirPorInasistencia(
+                        new TransferirTareasRequest(mec1Id, fechaAislada, false)
+                );
+                transferenciaFinalizada.countDown();
+                return dto;
+            }));
+
+            assertFalse(transferenciaFinalizada.await(400, TimeUnit.MILLISECONDS),
+                    "transferirPorInasistencia debe bloquearse esperando el FOR UPDATE sobre la tarea en actualización.");
+
+            liberarCompletado.countDown();
+            txCompletar.get(10, TimeUnit.SECONDS);
+
+            ResultadoTransferenciaDto resultado = txTransferencia.get(10, TimeUnit.SECONDS);
+            assertEquals(1, resultado.tareasTransferidas(), "Solo debe transferir la tarea que siguió activa.");
+            assertEquals(tareaPendiente, resultado.detalleTareas().get(0).id());
+
+            Map<String, Object> rowCompletada = jdbcTemplate.queryForMap(
+                    "SELECT estado, asignado_a_id, reasignado_de_id FROM tarea WHERE id = ?",
+                    tareaCompletandose
+            );
+            assertEquals("COMPLETADA", rowCompletada.get("estado"),
+                    "No debe revertir el estado COMPLETADA de la tarea finalizada concurrentemente.");
+            assertEquals(mec1Id, ((Number) rowCompletada.get("asignado_a_id")).longValue());
+            assertNull(rowCompletada.get("reasignado_de_id"));
+
+            Map<String, Object> rowPendiente = jdbcTemplate.queryForMap(
+                    "SELECT estado, asignado_a_id, reasignado_de_id FROM tarea WHERE id = ?",
+                    tareaPendiente
+            );
+            assertEquals("PENDIENTE", rowPendiente.get("estado"));
+            assertEquals(resultado.empleadoReceptorId(), ((Number) rowPendiente.get("asignado_a_id")).longValue());
+            assertEquals(mec1Id, ((Number) rowPendiente.get("reasignado_de_id")).longValue());
+        } finally {
+            liberarCompletado.countDown();
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void avanzarEstadoTarea_transferidaConcurrentementePorInasistencia_rechazaTitularAnteriorEnPostgres() throws Exception {
+        LocalDate fechaAislada = LocalDate.of(2099, 5, 11);
+        Long tareaId = insertarTarea(mec1Id, "PENDIENTE", fechaAislada, "Tarea transferida en paralelo");
+
+        CountDownLatch filaBloqueadaYTransferida = new CountDownLatch(1);
+        CountDownLatch liberarTransferencia = new CountDownLatch(1);
+        CountDownLatch avanceFinalizado = new CountDownLatch(1);
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            // T1: bloquea la tarea y la reasigna de mec1 -> mec2 (mantiene TX abierta)
+            Future<?> txReasignar = pool.submit(() -> nuevaTransaccion().executeWithoutResult(status -> {
+                jdbcTemplate.queryForObject("SELECT id FROM tarea WHERE id = ? FOR UPDATE", Long.class, tareaId);
+                jdbcTemplate.update(
+                        "UPDATE tarea SET asignado_a_id = ?, reasignado_de_id = ? WHERE id = ?",
+                        mec2Id, mec1Id, tareaId
+                );
+                filaBloqueadaYTransferida.countDown();
+                esperar(liberarTransferencia);
+            }));
+
+            assertTrue(filaBloqueadaYTransferida.await(5, TimeUnit.SECONDS));
+
+            // T2: mec1 intenta avanzar la tarea -> debe bloquearse en FOR UPDATE, ver el nuevo titular y lanzar AccessDeniedException
+            Future<Throwable> txAvanzar = pool.submit(() -> ejecutarConUsuario(mec1Username, () -> {
+                try {
+                    tareaService.avanzarEstado(tareaId);
+                    return null;
+                } catch (Throwable ex) {
+                    return ex;
+                } finally {
+                    avanceFinalizado.countDown();
+                }
+            }));
+
+            assertFalse(avanceFinalizado.await(400, TimeUnit.MILLISECONDS),
+                    "avanzarEstado debe bloquearse esperando el FOR UPDATE de la transferencia.");
+
+            liberarTransferencia.countDown();
+            txReasignar.get(10, TimeUnit.SECONDS);
+
+            Throwable error = txAvanzar.get(10, TimeUnit.SECONDS);
+            assertNotNull(error, "El mecánico ausente debe ser rechazado tras transferirse la tarea.");
+            assertInstanceOf(AccessDeniedException.class, error);
+
+            Map<String, Object> row = jdbcTemplate.queryForMap(
+                    "SELECT estado, asignado_a_id, reasignado_de_id FROM tarea WHERE id = ?",
+                    tareaId
+            );
+            assertEquals("PENDIENTE", row.get("estado"));
+            assertEquals(mec2Id, ((Number) row.get("asignado_a_id")).longValue(),
+                    "No debe revertir la reasignación al mecánico receptor.");
+            assertEquals(mec1Id, ((Number) row.get("reasignado_de_id")).longValue());
+        } finally {
+            liberarTransferencia.countDown();
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void transferirPorInasistencia_yAvanzarEstadoEnParalelo_mantienenConsistenciaTotalEnPostgres() throws Exception {
+        LocalDate fechaAislada = LocalDate.of(2099, 5, 12);
+        Long tareaId = insertarTarea(mec1Id, "EN_PROCESO", fechaAislada, "Carrera paralela real");
+
+        CountDownLatch listos = new CountDownLatch(2);
+        CountDownLatch disparar = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+
+        try {
+            Future<Object> fAvanzar = pool.submit(() -> ejecutarConUsuario(mec1Username, () -> {
+                listos.countDown();
+                assertTrue(disparar.await(5, TimeUnit.SECONDS));
+                try {
+                    return tareaService.avanzarEstado(tareaId);
+                } catch (Throwable ex) {
+                    return ex;
+                }
+            }));
+
+            Future<Object> fTransferir = pool.submit(() -> ejecutarConUsuario(adminUsername, () -> {
+                listos.countDown();
+                assertTrue(disparar.await(5, TimeUnit.SECONDS));
+                try {
+                    return tareaService.transferirPorInasistencia(
+                            new TransferirTareasRequest(mec1Id, fechaAislada, false)
+                    );
+                } catch (Throwable ex) {
+                    return ex;
+                }
+            }));
+
+            assertTrue(listos.await(5, TimeUnit.SECONDS));
+            disparar.countDown();
+
+            Object resAvanzar = fAvanzar.get(10, TimeUnit.SECONDS);
+            Object resTransferir = fTransferir.get(10, TimeUnit.SECONDS);
+
+            Map<String, Object> row = jdbcTemplate.queryForMap(
+                    "SELECT estado, asignado_a_id, reasignado_de_id FROM tarea WHERE id = ?",
+                    tareaId
+            );
+
+            if (resAvanzar instanceof TareaDto dto) {
+                assertEquals(EstadoTarea.COMPLETADA, dto.estado());
+                assertInstanceOf(ConflictoException.class, resTransferir,
+                        "Si avanzarEstado completó primero, transferirPorInasistencia no debe encontrar tareas activas.");
+                assertEquals("COMPLETADA", row.get("estado"));
+                assertEquals(mec1Id, ((Number) row.get("asignado_a_id")).longValue());
+                assertNull(row.get("reasignado_de_id"));
+            } else {
+                assertInstanceOf(AccessDeniedException.class, resAvanzar,
+                        "Si transferirPorInasistencia reasignó primero, avanzarEstado del mecánico ausente debe ser rechazado.");
+                assertInstanceOf(ResultadoTransferenciaDto.class, resTransferir);
+                ResultadoTransferenciaDto dto = (ResultadoTransferenciaDto) resTransferir;
+                assertEquals(1, dto.tareasTransferidas());
+                assertEquals("EN_PROCESO", row.get("estado"));
+                assertEquals(dto.empleadoReceptorId(), ((Number) row.get("asignado_a_id")).longValue());
+                assertEquals(mec1Id, ((Number) row.get("reasignado_de_id")).longValue());
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
     private Long insertarOrden(Long mecanicoId, String estado, int tiempoMin, boolean activo, LocalDateTime inicioUtc) {
         return jdbcTemplate.queryForObject(
                 """
@@ -371,6 +566,24 @@ class OrdenTrabajoConcurrenciaPostgresTest {
                 tiempoMin,
                 activo,
                 inicioUtc != null ? Timestamp.valueOf(inicioUtc) : null
+        );
+    }
+
+    private Long insertarTarea(Long mecanicoId, String estado, LocalDate fechaProgramada, String titulo) {
+        return jdbcTemplate.queryForObject(
+                """
+                INSERT INTO tarea (
+                    asignado_a_id, creado_por_id, titulo, descripcion,
+                    prioridad, estado, fecha_programada, creado_at, actualizado_at
+                ) VALUES (?, ?, ?, 'Tarea test concurrencia PG', 'MEDIA', ?, ?, NOW(), NOW())
+                RETURNING id
+                """,
+                Long.class,
+                mecanicoId,
+                adminId,
+                titulo,
+                estado,
+                Date.valueOf(fechaProgramada)
         );
     }
 
