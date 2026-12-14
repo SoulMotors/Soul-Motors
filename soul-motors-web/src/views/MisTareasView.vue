@@ -1,14 +1,16 @@
 ﻿<template>
+  <AppShell
+    :isDarkMode="isDarkMode"
+    :navItems="navItems"
+    activeKey="mis-tareas"
+    title="Bandeja Personal · Mis Tareas"
+    subtitle="Seguimiento de tareas asignadas, avance de estado y reasignación por inasistencia."
+    @navigate="handleNavigate"
+    @toggle-theme="$emit('toggle-theme')"
+    @logout="$emit('change-view', 'login')"
+  >
   <div class="mt-page">
     <header class="mt-header">
-      <div>
-        <button type="button" class="mt-volver" @click="volverAlPanel">← Volver al panel</button>
-        <h1>Bandeja Personal · Mis Tareas</h1>
-        <p class="mt-subtitle">
-          Seguimiento de tareas asignadas, avance de estado y reasignación por inasistencia.
-        </p>
-      </div>
-
       <div class="mt-controls">
 
         <button
@@ -257,11 +259,14 @@
       </div>
     </div>
   </div>
+  </AppShell>
 </template>
 
 <script setup>
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
+import { ClipboardList, CheckSquare, Package, History } from 'lucide-vue-next';
+import AppShell from '../components/AppShell.vue';
 import { obtenerRolActual } from '../utils/authRol';
 import {
   avanzarTareaEstado,
@@ -307,6 +312,20 @@ const formTarea = ref({
 const rolActual = computed(() => String(obtenerRolActual() || '').toUpperCase());
 const esAdmin = computed(() => rolActual.value === 'ADMINISTRADOR');
 const router = useRouter();
+
+// BUG-05: Mis Tareas ahora vive dentro de AppShell con el menú del mecánico, de modo
+// que el sidebar no desaparece y se puede regresar a "Mis órdenes" sin la flecha Atrás.
+defineProps({ isDarkMode: Boolean });
+defineEmits(['change-view', 'toggle-theme']);
+const navItems = [
+  { key: 'ordenes', label: 'Mis órdenes', icon: ClipboardList },
+  { key: 'mis-tareas', label: 'Mis Tareas', icon: CheckSquare },
+  { key: 'repuestos', label: 'Repuestos', icon: Package },
+  { key: 'historial', label: 'Historial por placa', icon: History }
+];
+const handleNavigate = (key) => {
+  if (key !== 'mis-tareas') router.push('/mecanico');
+};
 const volverAlPanel = () => router.push(esAdmin.value ? '/admin' : '/mecanico');
 
 const cargasOrdenadas = computed(() =>
