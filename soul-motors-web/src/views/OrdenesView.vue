@@ -16,6 +16,9 @@
         </div>
 
         <div class="toolbar-right">
+          <button v-if="puedeCrearOrden" type="button" class="btn-nueva-orden" @click="showNuevaOrden = true">
+            <Plus :size="15" /> Nueva orden de servicio
+          </button>
           <div class="search-box">
             <Search :size="15" class="search-ico" />
             <input v-model="busqueda" type="text" placeholder="Buscar placa, cliente u orden..." />
@@ -333,6 +336,13 @@
       @close="ordenPiezas = null"
       @update-parts="actualizarPiezas"
     />
+
+    <NuevaOrdenModal
+      v-if="showNuevaOrden"
+      :mecanicos="mecanicos"
+      @close="showNuevaOrden = false"
+      @created="onOrdenCreada"
+    />
   </AppShell>
 </template>
 
@@ -351,9 +361,11 @@ import {
   Wrench,
   ClipboardCheck,
   Cog,
-  Calculator
+  Calculator,
+  Plus
 } from 'lucide-vue-next'
 import AppShell from '../components/AppShell.vue'
+import NuevaOrdenModal from '../components/NuevaOrdenModal.vue'
 import GarantiaChecklistModal from '../components/GarantiaChecklistModal.vue'
 import SolicitudPiezasModal from '../components/SolicitudPiezasModal.vue'
 import { ordenesService, calcularTotalOrden } from '../services/ordenesService'
@@ -451,6 +463,22 @@ onMounted(async () => {
 onUnmounted(() => {
   document.removeEventListener('click', cerrarDropdown)
 })
+
+// #69 (BUG-03): alta de órdenes para ADMINISTRADOR y VENDEDOR. El Gerente es solo lectura.
+const puedeCrearOrden = computed(() => rolActual.value === 'ADMINISTRADOR' || rolActual.value === 'VENDEDOR')
+const showNuevaOrden = ref(false)
+const onOrdenCreada = async ({ id, estado }) => {
+  showNuevaOrden.value = false
+  const lista = await ordenesService.obtenerOrdenes()
+  ordenes.value = Array.isArray(lista) ? lista : []
+  if (id != null) {
+    ordenSeleccionadaId.value = id
+    const nueva = ordenes.value.find((o) => String(o.id) === String(id))
+    if (nueva) borradorManoObra.value = Number(nueva.costoManoObra) || 0
+  }
+  tipoFeedback.value = 'ok'
+  mensajeFeedback.value = `Orden ${id ?? ''} creada correctamente (estado: ${estado || 'DIAGNOSTICO'}).`
+}
 
 const ordenSeleccionada = computed(() =>
   ordenes.value.find((o) => String(o.id) === String(ordenSeleccionadaId.value)) || null
@@ -676,6 +704,8 @@ const formatCOP = (valor) =>
 .toolbar-left h3 { margin: 0; font-size: 17px; font-weight: 600; }
 .pill-count { background: rgba(230, 126, 34, 0.15); color: #E67E22; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; }
 .toolbar-right { display: flex; gap: 10px; align-items: center; }
+.btn-nueva-orden { display: inline-flex; align-items: center; gap: 6px; background: #E67E22; color: #fff; border: none; border-radius: 10px; padding: 9px 14px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.btn-nueva-orden:hover { background: #d46e16; }
 .search-box { position: relative; display: flex; align-items: center; }
 .search-ico { position: absolute; left: 12px; color: var(--text-secondary); }
 .search-box input { background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 10px; padding: 8px 14px 8px 34px; color: var(--text-primary); font-size: 12px; width: 240px; height: 38px; box-sizing: border-box; outline: none; }

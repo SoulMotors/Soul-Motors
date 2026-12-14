@@ -1,0 +1,225 @@
+<template>
+  <BigModal
+    title="Nueva orden de servicio"
+    subtitle="Registra una orden real: busca el vehículo por placa, asigna un mecánico y describe el ingreso."
+    @close="$emit('close')"
+  >
+    <!-- Vehículo por placa -->
+    <div class="no-group">
+      <label>Placa del vehículo *</label>
+      <div class="no-placa-row">
+        <input
+          v-model="placa"
+          type="text"
+          maxlength="7"
+          placeholder="Ej: ABC-123"
+          class="no-input"
+          :disabled="creando"
+          @input="onPlacaInput"
+          @keyup.enter.prevent="buscarVehiculo"
+        />
+        <button
+          type="button"
+          class="no-btn no-btn-ghost"
+          :disabled="buscando || creando"
+          @click="buscarVehiculo"
+        >
+          {{ buscando ? 'Buscando…' : 'Buscar' }}
+        </button>
+      </div>
+    </div>
+
+    <p v-if="vehiculo" class="no-ok">
+      ✓ Vehículo registrado:
+      <strong>{{ marcaModelo || '—' }}</strong>
+      · Cliente: <strong>{{ vehiculo.clienteNombre || '—' }}</strong>
+    </p>
+    <p v-else class="no-hint">
+      Busca una placa registrada para vincular el vehículo y visualizar su cliente.
+    </p>
+
+    <!-- Mecánico asignado -->
+    <div class="no-group">
+      <label>Mecánico asignado *</label>
+      <select v-model="mecanicoAsignadoId" class="no-input" :disabled="creando">
+        <option value="">Selecciona un mecánico activo…</option>
+        <option v-for="m in mecanicos" :key="m.id" :value="m.id">{{ m.nombre }}</option>
+      </select>
+      <p v-if="!mecanicos.length" class="no-hint">No hay mecánicos activos disponibles.</p>
+    </div>
+
+    <!-- Descripción de ingreso -->
+    <div class="no-group">
+      <label>Descripción de ingreso *</label>
+      <textarea
+        v-model="descripcionIngreso"
+        maxlength="400"
+        rows="3"
+        placeholder="Ej: Ruido metálico en el motor al acelerar"
+        class="no-input"
+        :disabled="creando"
+      ></textarea>
+    </div>
+
+    <!-- Prioridad + kilometraje -->
+    <div class="no-row">
+      <div class="no-group grow">
+        <label>Prioridad</label>
+        <select v-model="prioridad" class="no-input" :disabled="creando">
+          <option value="ALTA">Alta</option>
+          <option value="MEDIA">Media</option>
+          <option value="BAJA">Baja</option>
+        </select>
+      </div>
+      <div class="no-group grow">
+        <label>Kilometraje de ingreso (opcional)</label>
+        <input
+          v-model="kilometrajeIngreso"
+          type="text"
+          inputmode="numeric"
+          maxlength="7"
+          placeholder="Ej: 12500"
+          class="no-input"
+          :disabled="creando"
+          @input="onKmInput"
+        />
+      </div>
+    </div>
+
+    <p v-if="error" class="no-error" role="alert">{{ error }}</p>
+
+    <template #footer>
+      <button type="button" class="no-btn no-btn-ghost" :disabled="creando" @click="$emit('close')">
+        Cancelar
+      </button>
+      <button type="button" class="no-btn no-btn-primary" :disabled="creando || !puedeCrear" @click="crear">
+        {{ creando ? 'Creando…' : 'Crear orden' }}
+      </button>
+    </template>
+  </BigModal>
+</template>
+
+<script setup>
+import { computed, ref } from 'vue'
+import BigModal from './BigModal.vue'
+import { motosService } from '../services/motosService'
+import { ordenesService } from '../services/ordenesService'
+import { extraerMensajeError } from '../utils/apiError'
+
+defineProps({
+  // Lista de mecánicos activos: [{ id, nombre }]
+  mecanicos: { type: Array, default: () => [] }
+})
+const emit = defineEmits(['close', 'created'])
+
+const placa = ref('')
+const buscando = ref(false)
+const vehiculo = ref(null)
+const mecanicoAsignadoId = ref('')
+const descripcionIngreso = ref('')
+const prioridad = ref('MEDIA')
+const kilometrajeIngreso = ref('')
+const creando = ref(false)
+const error = ref('')
+
+const marcaModelo = computed(() =>
+  vehiculo.value ? [vehiculo.value.marca, vehiculo.value.modelo].filter(Boolean).join(' ').trim() : ''
+)
+
+const puedeCrear = computed(() =>
+  Boolean(vehiculo.value?.id) &&
+  Boolean(mecanicoAsignadoId.value) &&
+  descripcionIngreso.value.trim().length > 0
+)
+
+const normalizarPlaca = (p) => String(p || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+
+const onPlacaInput = () => {
+  placa.value = placa.value.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 7)
+  // Si cambia la placa, se invalida el vehículo encontrado para no crear con datos viejos.
+  if (vehiculo.value && normalizarPlaca(vehiculo.value.placa) !== normalizarPlaca(placa.value)) {
+    vehiculo.value = null
+  }
+}
+
+const onKmInput = () => {
+  kilometrajeIngreso.value = kilometrajeIngreso.value.replace(/[^0-9]/g, '').slice(0, 7)
+}
+
+const buscarVehiculo = async () => {
+  error.value = ''
+  vehiculo.value = null
+  const p = placa.value.trim().toUpperCase()
+  if (!/^[A-Z]{3}-(\d{3}|\d{2}[A-Z])$/.test(p)) {
+    error.value = 'Ingresa una placa válida (ej: ABC-123) para buscar el vehículo.'
+    return
+  }
+  buscando.value = true
+  try {
+    const motos = await motosService.buscarPorPlaca(p)
+    const exacta = (motos || []).find((m) => normalizarPlaca(m.placa) === normalizarPlaca(p))
+    if (!exacta) {
+      error.value = `No hay un vehículo registrado con la placa ${p}. Debe registrarse antes de crear la orden.`
+      return
+    }
+    vehiculo.value = exacta
+  } catch (err) {
+    error.value = extraerMensajeError(err, 'No se pudo buscar el vehículo por placa.')
+  } finally {
+    buscando.value = false
+  }
+}
+
+const crear = async () => {
+  if (!puedeCrear.value || creando.value) return
+  error.value = ''
+  creando.value = true
+  try {
+    // Persistencia real vía POST /api/ordenes (CrearOrdenRequest). Sin fallback local.
+    const creada = await ordenesService.crearOrdenTecnico({
+      vehiculoId: vehiculo.value.id,
+      mecanicoAsignadoId: mecanicoAsignadoId.value,
+      descripcionIngreso: descripcionIngreso.value.trim(),
+      prioridad: prioridad.value,
+      kilometrajeIngreso: kilometrajeIngreso.value
+    })
+    // Se confirma el ID real y el estado devueltos por el backend.
+    emit('created', {
+      orden: creada,
+      id: creada?.id ?? creada?.ordenId ?? null,
+      estado: creada?.estado ?? creada?.estadoOrden ?? null
+    })
+  } catch (err) {
+    error.value = extraerMensajeError(err, 'No se pudo registrar la orden en el servidor.')
+  } finally {
+    creando.value = false
+  }
+}
+</script>
+
+<style scoped>
+.no-group { display: flex; flex-direction: column; gap: 6px; }
+.no-group.grow { flex: 1; min-width: 0; }
+.no-row { display: flex; gap: 14px; flex-wrap: wrap; }
+.no-group label { font-size: 13px; font-weight: 600; color: var(--text-secondary); }
+.no-input {
+  width: 100%; background: var(--input-bg); color: var(--text-primary);
+  border: 1px solid var(--border-color); border-radius: 10px; padding: 10px 12px;
+  font-size: 14px; font-family: inherit;
+}
+.no-input:focus { outline: none; border-color: #E67E22; }
+.no-placa-row { display: flex; gap: 8px; }
+.no-placa-row .no-input { flex: 1; }
+.no-ok { font-size: 13px; color: var(--text-primary); margin: 0; }
+.no-hint { font-size: 12px; color: var(--text-secondary); margin: 2px 0 0; }
+.no-error { font-size: 13px; color: #ef4444; margin: 0; font-weight: 600; }
+.no-btn {
+  border-radius: 10px; padding: 10px 18px; font-size: 14px; font-weight: 600;
+  cursor: pointer; border: 1px solid var(--border-color);
+}
+.no-btn:disabled { opacity: 0.5; cursor: default; }
+.no-btn-ghost { background: transparent; color: var(--text-secondary); }
+.no-btn-ghost:hover:not(:disabled) { color: var(--text-primary); border-color: var(--text-secondary); }
+.no-btn-primary { background: #E67E22; border-color: #E67E22; color: #fff; }
+.no-btn-primary:hover:not(:disabled) { background: #d46e16; }
+</style>

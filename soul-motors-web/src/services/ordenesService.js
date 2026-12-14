@@ -379,14 +379,22 @@ export const ordenesService = {
     }
   },
 
-  async crearOrdenTecnico({ vehiculoId, mecanicoAsignadoId, descripcionIngreso, costoManoObra = 0 }) {
+  async crearOrdenTecnico({ vehiculoId, mecanicoAsignadoId, descripcionIngreso, costoManoObra = 0, prioridad, kilometrajeIngreso }) {
     try {
-      const { data } = await api.post('/ordenes', {
+      const payload = {
         vehiculoId,
         mecanicoAsignadoId,
         descripcionIngreso,
         costoManoObra: Math.max(0, Number(costoManoObra) || 0)
-      })
+      }
+      // #69: campos opcionales del alta de Administrador/Vendedor. Solo se envían si
+      // vienen informados, para no alterar el contrato mínimo usado por otros flujos.
+      if (prioridad) payload.prioridad = String(prioridad).toUpperCase()
+      const km = Number(kilometrajeIngreso)
+      if (String(kilometrajeIngreso ?? '').trim() !== '' && Number.isFinite(km) && km >= 0) {
+        payload.kilometrajeIngreso = Math.trunc(km)
+      }
+      const { data } = await api.post('/ordenes', payload)
       return data?.data && typeof data.data === 'object' ? data.data : data
     } catch (err) {
       throw new Error(extraerMensajeErrorApi(err, 'No se pudo registrar la orden.'))

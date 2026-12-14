@@ -102,6 +102,7 @@
           <button v-if="activeTab === 'ventas'" class="btn-primary" @click="openSaleModal()"><PlusCircle :size="16" /><span>Añadir nueva venta</span></button>
           <button v-if="activeTab === 'clientes'" class="btn-primary" @click="openClientModal"><UserPlus :size="16" /><span>Nuevo cliente</span></button>
           <button v-if="activeTab === 'citas'" class="btn-primary" @click="openCitaModal"><CalendarPlus :size="16" /><span>Agendar cita</span></button>
+          <button class="btn-primary" @click="showNuevaOrden = true"><PlusCircle :size="16" /><span>Nueva orden de servicio</span></button>
         </div>
       </div>
 
@@ -419,6 +420,13 @@
       </div>
     </div>
 
+    <NuevaOrdenModal
+      v-if="showNuevaOrden"
+      :mecanicos="mecanicosOrden"
+      @close="showNuevaOrden = false"
+      @created="onOrdenServicioCreada"
+    />
+
     <div v-if="toastMessage" class="toast" role="status">{{ toastMessage }}</div>
   </AppShell>
 </template>
@@ -447,6 +455,8 @@ import {
   crearCita
 } from '../services/citasService'
 import { listarMotosCliente, agregarMotoCliente, placaValida, enriquecerClientesConMotos } from '../services/clienteService'
+import { ordenesService } from '../services/ordenesService'
+import NuevaOrdenModal from '../components/NuevaOrdenModal.vue'
 
 defineProps({ isDarkMode: Boolean })
 defineEmits(['change-view', 'toggle-theme'])
@@ -473,6 +483,17 @@ const toastMessage = ref('')
 let toastTimer = null
 const showToast = (msg) => { toastMessage.value = msg; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastMessage.value = '' }, 2800) }
 onUnmounted(() => clearTimeout(toastTimer))
+
+// #69 (BUG-03): el Vendedor también puede registrar órdenes de servicio reales.
+const showNuevaOrden = ref(false)
+const mecanicosOrden = ref([])
+onMounted(async () => {
+  try { mecanicosOrden.value = await ordenesService.obtenerMecanicos() } catch { mecanicosOrden.value = [] }
+})
+const onOrdenServicioCreada = ({ id, estado }) => {
+  showNuevaOrden.value = false
+  showToast(`Orden ${id ?? ''} creada (estado: ${estado || 'DIAGNOSTICO'}).`)
+}
 
 const todayISO = () => {
   const ahora = new Date()
