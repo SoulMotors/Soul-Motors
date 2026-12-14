@@ -216,6 +216,25 @@ export async function actualizarPiezaInventario(id, payload) {
   }
 }
 
+// BUG-12: entrada de stock de una pieza. POST /piezas/{id}/entradas. El stock se ajusta
+// por entradas, no editando la pieza directamente.
+export async function registrarEntradaStock(id, { cantidad, motivo = '' } = {}) {
+  const cant = Math.trunc(Number(cantidad))
+  if (!Number.isFinite(cant) || cant <= 0) {
+    throw new Error('La cantidad de la entrada debe ser un entero mayor a cero.')
+  }
+  try {
+    const { data } = await api.post(`/piezas/${id}/entradas`, {
+      cantidad: cant,
+      motivo: String(motivo || '').trim()
+    })
+    const item = data?.data && typeof data.data === 'object' ? data.data : data
+    return item && typeof item === 'object' ? normalizarProductoInventario(item) : null
+  } catch (err) {
+    throw new Error(extraerError(err, 'No se pudo registrar la entrada de stock.'))
+  }
+}
+
 export async function eliminarPiezaInventario(id) {
   try {
     await api.delete(`/piezas/${id}`)
