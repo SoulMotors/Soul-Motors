@@ -7,6 +7,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -107,7 +108,12 @@ public class CitaService {
                 observaciones
         );
 
-        return CitaDto.from(citaRepository.saveAndFlush(cita));
+        try {
+            return CitaDto.from(citaRepository.saveAndFlush(cita));
+        } catch (DataIntegrityViolationException ex) {
+            throw new ConflictoException(
+                    "Ya existe una cita activa para la placa " + placa + " el " + req.fecha() + " a las " + req.hora() + ".");
+        }
     }
 
     @Transactional
@@ -145,7 +151,12 @@ public class CitaService {
             cita.setObservaciones(Normalizar.opcional(req.observaciones()));
         }
 
-        return CitaDto.from(citaRepository.saveAndFlush(cita));
+        try {
+            return CitaDto.from(citaRepository.saveAndFlush(cita));
+        } catch (DataIntegrityViolationException ex) {
+            throw new ConflictoException(
+                    "Ya existe una cita activa para la placa " + placa + " el " + req.fecha() + " a las " + req.hora() + ".");
+        }
     }
 
     @Transactional
@@ -197,12 +208,22 @@ public class CitaService {
     }
 
     private void validarDisponibilidadVehiculo(String placa, LocalDate fecha, LocalTime hora, Long citaIdExcluir) {
+        adquirirBloqueoHorarioTransaccional(placa, fecha, hora);
         List<Cita> existentes = citaRepository.findActivasEnHorarioForUpdate(placa, fecha, hora);
         boolean hayDuplicada = existentes.stream()
                 .anyMatch(c -> citaIdExcluir == null || !c.getId().equals(citaIdExcluir));
         if (hayDuplicada) {
             throw new ConflictoException(
                     "Ya existe una cita activa para la placa " + placa + " el " + fecha + " a las " + hora + ".");
+        }
+    }
+
+    private void adquirirBloqueoHorarioTransaccional(String placa, LocalDate fecha, LocalTime hora) {
+        if (entityManager != null) {
+            String clave = placa + "|" + fecha + "|" + hora;
+            entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(hashtextextended(:clave, 0))")
+                    .setParameter("clave", clave)
+                    .getSingleResult();
         }
     }
 
@@ -220,14 +241,14 @@ public class CitaService {
     }
 
     private static void validarTransicionEstado(EstadoCita actual, EstadoCita nuevo, Usuario actor) {
+        if (actual == EstadoCita.COMPLETADA || actual == EstadoCita.CANCELADA) {
+            throw new ConflictoException("No se puede modificar una cita que ya está " + actual.name() + ".");
+        }
         if (actor.getRol() == Rol.MECANICO && !ESTADOS_PERMITIDOS_MECANICO.contains(nuevo)) {
             throw new AccessDeniedException("El rol MECANICO solo puede operar sobre estados EN_ATENCION o COMPLETADA.");
         }
         if (actual == nuevo) {
             return;
-        }
-        if (actual == EstadoCita.COMPLETADA || actual == EstadoCita.CANCELADA) {
-            throw new ConflictoException("No se puede modificar el estado de una cita que ya está " + actual.name() + ".");
         }
 
         boolean transicionValida = switch (actual) {
