@@ -303,11 +303,15 @@
             <button
               type="button"
               class="btn-primary"
-              :disabled="registrandoPago"
+              :disabled="registrandoPago || ordenLiquidacionActiva.estado !== 'FINALIZADA'"
               @click="registrarPago"
             >
               {{ registrandoPago ? 'Registrando...' : 'Registrar pago y entregar' }}
             </button>
+            <p v-if="ordenLiquidacionActiva.estado !== 'FINALIZADA'" style="width: 100%; margin: 4px 0 0; font-size: 12px; opacity: 0.8;">
+              Solo puedes registrar el pago cuando la orden está FINALIZADA.
+            </p>
+            <p v-if="pagoError" role="alert" style="width: 100%; margin: 4px 0 0; font-size: 13px; color: #ef4444;">{{ pagoError }}</p>
           </div>
 
           <p
@@ -371,6 +375,7 @@ import SolicitudPiezasModal from '../components/SolicitudPiezasModal.vue'
 import { ordenesService, calcularTotalOrden } from '../services/ordenesService'
 import { obtenerRolActual } from '../utils/authRol'
 import { navItemsPorRol } from '../config/navItems'
+import { extraerMensajeError } from '../utils/apiError'
 
 defineProps({ isDarkMode: Boolean })
 const emit = defineEmits(['change-view', 'toggle-theme'])
@@ -415,10 +420,18 @@ const pagoExitosoMsg = ref('')
 
 const slugEstado = (estado) => String(estado || '').toLowerCase().replace(/[\s_]+/g, '-')
 
+const pagoError = ref('')
 const registrarPago = async () => {
   const orden = ordenLiquidacionActiva.value
   if (!orden || registrandoPago.value) return
+  // BUG-09: el cobro solo procede sobre una orden FINALIZADA (evita el 409 silencioso
+  // al intentar cobrar en DIAGNOSTICO u otros estados).
+  if (orden.estado !== 'FINALIZADA') {
+    pagoError.value = 'Solo puedes registrar el pago cuando la orden está FINALIZADA.'
+    return
+  }
   registrandoPago.value = true
+  pagoError.value = ''
   pagoExitosoMsg.value = ''
   try {
     const montoActual = calcularTotalOrden(orden)
@@ -434,8 +447,12 @@ const registrarPago = async () => {
     tipoFeedback.value = 'ok'
     pagoExitosoMsg.value = `Pago registrado (${metodoPagoOrden.value}) por ${formatCOP(montoActual)}.`
   } catch (err) {
+    // Muestra el mensaje real del servidor (formato ApiError: `mensaje`, incluido 409
+    // Conflict) en un banner visible.
+    const msg = extraerMensajeError(err, 'No se pudo registrar el pago de la orden.')
     tipoFeedback.value = 'error'
-    mensajeFeedback.value = err?.message || 'No se pudo registrar el pago de la orden.'
+    mensajeFeedback.value = msg
+    pagoError.value = msg
   } finally {
     registrandoPago.value = false
   }
