@@ -343,7 +343,6 @@
 
     <NuevaOrdenModal
       v-if="showNuevaOrden"
-      :mecanicos="mecanicos"
       @close="showNuevaOrden = false"
       @created="onOrdenCreada"
     />

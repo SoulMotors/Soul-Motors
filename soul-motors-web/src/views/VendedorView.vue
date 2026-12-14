@@ -422,7 +422,6 @@
 
     <NuevaOrdenModal
       v-if="showNuevaOrden"
-      :mecanicos="mecanicosOrden"
       @close="showNuevaOrden = false"
       @created="onOrdenServicioCreada"
     />
@@ -455,7 +454,6 @@ import {
   crearCita
 } from '../services/citasService'
 import { listarMotosCliente, agregarMotoCliente, placaValida, enriquecerClientesConMotos } from '../services/clienteService'
-import { ordenesService } from '../services/ordenesService'
 import NuevaOrdenModal from '../components/NuevaOrdenModal.vue'
 
 defineProps({ isDarkMode: Boolean })
@@ -485,11 +483,8 @@ const showToast = (msg) => { toastMessage.value = msg; clearTimeout(toastTimer);
 onUnmounted(() => clearTimeout(toastTimer))
 
 // #69 (BUG-03): el Vendedor también puede registrar órdenes de servicio reales.
+// El modal consulta por sí mismo los mecánicos activos; aquí ya no se precargan.
 const showNuevaOrden = ref(false)
-const mecanicosOrden = ref([])
-onMounted(async () => {
-  try { mecanicosOrden.value = await ordenesService.obtenerMecanicos() } catch { mecanicosOrden.value = [] }
-})
 const onOrdenServicioCreada = ({ id, estado }) => {
   showNuevaOrden.value = false
   showToast(`Orden ${id ?? ''} creada (estado: ${estado || 'DIAGNOSTICO'}).`)

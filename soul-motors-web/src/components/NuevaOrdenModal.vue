@@ -41,11 +41,14 @@
     <!-- Mecánico asignado -->
     <div class="no-group">
       <label>Mecánico asignado *</label>
-      <select v-model="mecanicoAsignadoId" class="no-input" :disabled="creando">
-        <option value="">Selecciona un mecánico activo…</option>
+      <select v-model="mecanicoAsignadoId" class="no-input" :disabled="creando || cargandoMecanicos || !mecanicos.length">
+        <option value="">{{ cargandoMecanicos ? 'Cargando mecánicos…' : 'Selecciona un mecánico activo…' }}</option>
         <option v-for="m in mecanicos" :key="m.id" :value="m.id">{{ m.nombre }}</option>
       </select>
-      <p v-if="!mecanicos.length" class="no-hint">No hay mecánicos activos disponibles.</p>
+      <p v-if="errorMecanicos" class="no-hint no-hint-error">
+        {{ errorMecanicos }}
+        <button type="button" class="no-link" :disabled="cargandoMecanicos" @click="cargarMecanicos">Reintentar</button>
+      </p>
     </div>
 
     <!-- Descripción de ingreso -->
@@ -100,16 +103,12 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import BigModal from './BigModal.vue'
 import { motosService } from '../services/motosService'
 import { ordenesService } from '../services/ordenesService'
 import { extraerMensajeError } from '../utils/apiError'
 
-defineProps({
-  // Lista de mecánicos activos: [{ id, nombre }]
-  mecanicos: { type: Array, default: () => [] }
-})
 const emit = defineEmits(['close', 'created'])
 
 const placa = ref('')
@@ -122,6 +121,31 @@ const kilometrajeIngreso = ref('')
 const creando = ref(false)
 const error = ref('')
 
+// #84: los mecánicos activos se consultan directamente desde el endpoint dedicado,
+// sin depender de GET /trabajadores ni de datos simulados. Si la consulta falla, se
+// muestra el error y se bloquea la creación hasta disponer de una lista válida.
+const mecanicos = ref([])
+const cargandoMecanicos = ref(false)
+const errorMecanicos = ref('')
+
+const cargarMecanicos = async () => {
+  cargandoMecanicos.value = true
+  errorMecanicos.value = ''
+  try {
+    mecanicos.value = await ordenesService.obtenerMecanicosActivos()
+    if (!mecanicos.value.length) {
+      errorMecanicos.value = 'No hay mecánicos activos disponibles para asignar.'
+    }
+  } catch (err) {
+    mecanicos.value = []
+    errorMecanicos.value = extraerMensajeError(err, 'No se pudo obtener la lista de mecánicos activos.')
+  } finally {
+    cargandoMecanicos.value = false
+  }
+}
+
+onMounted(cargarMecanicos)
+
 const marcaModelo = computed(() =>
   vehiculo.value ? [vehiculo.value.marca, vehiculo.value.modelo].filter(Boolean).join(' ').trim() : ''
 )
@@ -129,6 +153,7 @@ const marcaModelo = computed(() =>
 const puedeCrear = computed(() =>
   Boolean(vehiculo.value?.id) &&
   Boolean(mecanicoAsignadoId.value) &&
+  mecanicos.value.length > 0 &&
   descripcionIngreso.value.trim().length > 0
 )
 
@@ -212,6 +237,9 @@ const crear = async () => {
 .no-placa-row .no-input { flex: 1; }
 .no-ok { font-size: 13px; color: var(--text-primary); margin: 0; }
 .no-hint { font-size: 12px; color: var(--text-secondary); margin: 2px 0 0; }
+.no-hint-error { color: #E74C3C; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.no-link { background: transparent; border: none; color: #E67E22; font-weight: 600; font-size: 12px; cursor: pointer; padding: 0; text-decoration: underline; }
+.no-link:disabled { opacity: 0.5; cursor: default; }
 .no-error { font-size: 13px; color: #ef4444; margin: 0; font-weight: 600; }
 .no-btn {
   border-radius: 10px; padding: 10px 18px; font-size: 14px; font-weight: 600;

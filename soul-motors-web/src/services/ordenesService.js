@@ -214,6 +214,21 @@ export const ordenesService = {
     return ordenesDB.map((o, i) => normalizarOrden(o, i))
   },
 
+  // BUG-03/#84: fuente única de mecánicos ACTIVOS para el alta de órdenes.
+  // GET /trabajadores/mecanicos-activos (solo ADMIN/VENDEDOR). Devuelve [{ id, nombre }].
+  // Sin fallback: si falla, se propaga el error para bloquear la creación.
+  async obtenerMecanicosActivos() {
+    const { data } = await api.get('/trabajadores/mecanicos-activos')
+    const base = data?.data && typeof data.data === 'object' ? data.data : data
+    const lista = extraerLista(base)
+    return (Array.isArray(lista) ? lista : [])
+      .map((t) => ({
+        id: t?.id ?? t?.mecanicoId ?? t?.trabajadorId ?? null,
+        nombre: t?.nombre || t?.name || t?.nombreCompleto || (t?.id != null ? `Mecánico #${t.id}` : 'Mecánico')
+      }))
+      .filter((m) => m.id != null)
+  },
+
   async obtenerMecanicos() {
     try {
       const { data } = await api.get('/trabajadores')
