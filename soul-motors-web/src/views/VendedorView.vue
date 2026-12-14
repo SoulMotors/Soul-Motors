@@ -1042,17 +1042,35 @@ const citaEstado = (c) => (ESTADOS_CITA.includes(c?.estado) ? c.estado : 'PROGRA
 const citaEstadoLabel = (c) => CITA_ESTADO_LABEL[citaEstado(c)]
 const citaEstadoClass = (c) => CITA_ESTADO_CLASS[citaEstado(c)]
 
-// Transiciones ofrecidas en la UI; el backend valida la regla real y sus permisos.
-const CITA_TRANSICIONES = {
-  PROGRAMADA: [{ estado: 'CONFIRMADA', label: 'Confirmar' }, { estado: 'CANCELADA', label: 'Cancelar' }],
-  CONFIRMADA: [{ estado: 'EN_ATENCION', label: 'Iniciar atención' }, { estado: 'CANCELADA', label: 'Cancelar' }],
-  EN_ATENCION: [{ estado: 'COMPLETADA', label: 'Completar' }],
-  COMPLETADA: [],
-  CANCELADA: []
+// Transiciones ofrecidas en la UI por rol y estado, según el mapa verificado en
+// CitaService.java del backend. El backend revalida la regla real y los permisos.
+// COMPLETADA y CANCELADA son estados finales (sin transiciones). GERENTE: solo lectura.
+const CITA_TRANS_LABEL = {
+  CONFIRMADA: 'Confirmar',
+  EN_ATENCION: 'Iniciar atención',
+  COMPLETADA: 'Completar',
+  CANCELADA: 'Cancelar'
 }
-// PATCH /citas/{id}/estado solo lo permite el backend a ADMINISTRADOR, VENDEDOR y MECANICO.
-const puedeCambiarEstadoCita = ['ADMINISTRADOR', 'VENDEDOR', 'MECANICO'].includes(normalizarRol(obtenerRolActual()))
-const transicionesCita = (c) => (puedeCambiarEstadoCita ? (CITA_TRANSICIONES[citaEstado(c)] || []) : [])
+const CITA_TRANS_ADMIN_VENDEDOR = {
+  PROGRAMADA: ['CONFIRMADA', 'EN_ATENCION', 'CANCELADA'],
+  CONFIRMADA: ['EN_ATENCION', 'CANCELADA'],
+  EN_ATENCION: ['COMPLETADA', 'CANCELADA']
+}
+const CITA_TRANSICIONES_POR_ROL = {
+  ADMINISTRADOR: CITA_TRANS_ADMIN_VENDEDOR,
+  VENDEDOR: CITA_TRANS_ADMIN_VENDEDOR,
+  MECANICO: {
+    PROGRAMADA: ['EN_ATENCION'],
+    CONFIRMADA: ['EN_ATENCION'],
+    EN_ATENCION: ['COMPLETADA']
+  }
+}
+const rolCitaActual = normalizarRol(obtenerRolActual())
+const transicionesCita = (c) => {
+  const mapa = CITA_TRANSICIONES_POR_ROL[rolCitaActual]
+  if (!mapa) return []
+  return (mapa[citaEstado(c)] || []).map((estado) => ({ estado, label: CITA_TRANS_LABEL[estado] }))
+}
 const cambiandoEstadoCita = ref(false)
 const citaDetalleError = ref('')
 watch(selectedCita, () => { citaDetalleError.value = '' })
