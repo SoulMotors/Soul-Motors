@@ -775,7 +775,7 @@
 import { listarInventario } from '../services/inventarioService'
 import { obtenerEstadoCaja, registrarMovimientoCaja } from '../services/finanzasService'
 import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { navItemsPorRol } from '../config/navItems'
 import { obtenerRolActual, normalizarRol } from '../utils/authRol'
 import { ClipboardList, LayoutDashboard, List, LayoutGrid, KeyRound } from 'lucide-vue-next'
@@ -795,6 +795,7 @@ defineProps({ isDarkMode: Boolean })
 const emit = defineEmits(['change-view', 'toggle-theme'])
 
 const route = useRoute()
+const router = useRouter()
 
 // Menú por rol (centralizado). Si un gerente llega a /admin, no verá los
 // accesos exclusivos de administrador (Clientes/Credenciales).
@@ -883,6 +884,15 @@ watch(
   },
   { immediate: true }
 )
+
+// #79: sincroniza la URL con la sección activa en AMBOS sentidos. Volver a Finanzas desde
+// Clientes/Credenciales también actualiza ?seccion=, de modo que la sección persiste en F5
+// sin depender de que AppShell empuje la ruta.
+watch(activeSection, (sec) => {
+  if ((route?.query?.seccion || '') !== sec) {
+    router.replace({ path: '/admin', query: { ...route.query, seccion: sec } }).catch(() => {})
+  }
+})
 
 const toastMessage = ref('')
 let toastTimer = null
