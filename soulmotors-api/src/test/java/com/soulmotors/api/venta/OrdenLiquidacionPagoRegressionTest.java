@@ -7,9 +7,9 @@ import com.soulmotors.api.detalleorden.DetalleOrdenRepository;
 import com.soulmotors.api.detalleorden.DetalleOrdenService;
 import com.soulmotors.api.inventario.repository.PiezaRepository;
 import com.soulmotors.api.orden.EstadoOrden;
-import com.soulmotors.api.orden.OrdenTrabajoRepository;
 import com.soulmotors.api.orden.OrdenTrabajo;
 import com.soulmotors.api.orden.OrdenTrabajoController;
+import com.soulmotors.api.orden.OrdenTrabajoRepository;
 import com.soulmotors.api.usuario.Usuario;
 import com.soulmotors.api.usuario.UsuarioRepository;
 import jakarta.persistence.EntityManager;
@@ -21,7 +21,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.bind.annotation.PatchMapping;
 
-import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.Map;
@@ -129,20 +128,20 @@ class OrdenLiquidacionPagoRegressionTest {
         assertThrows(ConflictoException.class, () -> service.cobrarOrdenTrabajo(19L, req, "admin"));
     }
 
-@Test
-void listarPendientesCobroExcluyeOrdenesConPagoRegistrado() {
-    Query qPendientes = mock(Query.class);
-    when(qPendientes.setParameter(eq("filtro"), any())).thenReturn(qPendientes);
-    when(qPendientes.getResultList()).thenReturn(java.util.List.of());
-    when(em.createNativeQuery(contains("NOT EXISTS (SELECT 1 FROM pago p WHERE p.orden_id = ot.id)"))).thenReturn(qPendientes);
+    @Test
+    void listarPendientesCobroExcluyeOrdenesConPagoRegistrado() {
+        Query qPendientes = mock(Query.class);
+        when(qPendientes.setParameter(eq("filtro"), any())).thenReturn(qPendientes);
+        when(qPendientes.getResultList()).thenReturn(java.util.List.of());
+        when(em.createNativeQuery(contains("NOT EXISTS (SELECT 1 FROM pago p WHERE p.orden_id = ot.id)"))).thenReturn(qPendientes);
 
-    java.util.List<java.util.Map<String, Object>> resultado = service.listarOrdenesPendientesCobro(null);
+        java.util.List<java.util.Map<String, Object>> resultado = service.listarOrdenesPendientesCobro(null);
 
-    assertTrue(resultado.isEmpty());
-    verify(em).createNativeQuery(contains("NOT EXISTS (SELECT 1 FROM pago p WHERE p.orden_id = ot.id)"));
-}
+        assertTrue(resultado.isEmpty());
+        verify(em).createNativeQuery(contains("NOT EXISTS (SELECT 1 FROM pago p WHERE p.orden_id = ot.id)"));
+    }
 
-@Test
+    @Test
     void actualizarManoObraEnOrdenYaPagadaTomaLockForUpdateYLanzaConflictoException() {
         DetalleOrdenRepository detalleRepo = mock(DetalleOrdenRepository.class);
         OrdenTrabajoRepository ordenRepo = mock(OrdenTrabajoRepository.class);
@@ -153,10 +152,10 @@ void listarPendientesCobroExcluyeOrdenesConPagoRegistrado() {
                 detalleRepo, ordenRepo, piezaRepo, usuarioRepo, emDetalle
         );
 
-        Query qLock = mock(Query.class);
-        when(qLock.setParameter("id", 19L)).thenReturn(qLock);
-        when(qLock.getResultList()).thenReturn(java.util.List.of(19L));
-        when(emDetalle.createNativeQuery("SELECT id FROM orden_trabajo WHERE id = :id FOR UPDATE")).thenReturn(qLock);
+        OrdenTrabajo ordenPagada = new OrdenTrabajo();
+        ReflectionTestUtils.setField(ordenPagada, "id", 19L);
+        ReflectionTestUtils.setField(ordenPagada, "estado", EstadoOrden.FINALIZADA);
+        when(ordenRepo.findByIdForUpdate(19L)).thenReturn(Optional.of(ordenPagada));
 
         Query qPago = mock(Query.class);
         when(qPago.setParameter("id", 19L)).thenReturn(qPago);
@@ -168,7 +167,8 @@ void listarPendientesCobroExcluyeOrdenesConPagoRegistrado() {
         ConflictoException ex = assertThrows(ConflictoException.class,
                 () -> detalleService.actualizarManoObra(19L, req));
         assertTrue(ex.getMessage().contains("ya tiene un pago registrado"));
-        verify(emDetalle).createNativeQuery("SELECT id FROM orden_trabajo WHERE id = :id FOR UPDATE");
+        verify(ordenRepo).findByIdForUpdate(19L);
+        verify(ordenRepo, never()).findById(any());
         verify(ordenRepo, never()).save(any());
     }
 
@@ -183,10 +183,10 @@ void listarPendientesCobroExcluyeOrdenesConPagoRegistrado() {
                 detalleRepo, ordenRepo, piezaRepo, usuarioRepo, emDetalle
         );
 
-        Query qLock = mock(Query.class);
-        when(qLock.setParameter("id", 19L)).thenReturn(qLock);
-        when(qLock.getResultList()).thenReturn(java.util.List.of(19L));
-        when(emDetalle.createNativeQuery("SELECT id FROM orden_trabajo WHERE id = :id FOR UPDATE")).thenReturn(qLock);
+        OrdenTrabajo ordenPagada = new OrdenTrabajo();
+        ReflectionTestUtils.setField(ordenPagada, "id", 19L);
+        ReflectionTestUtils.setField(ordenPagada, "estado", EstadoOrden.FINALIZADA);
+        when(ordenRepo.findByIdForUpdate(19L)).thenReturn(Optional.of(ordenPagada));
 
         Query qPago = mock(Query.class);
         when(qPago.setParameter("id", 19L)).thenReturn(qPago);
@@ -196,10 +196,12 @@ void listarPendientesCobroExcluyeOrdenesConPagoRegistrado() {
         ConflictoException ex = assertThrows(ConflictoException.class,
                 () -> detalleService.rechazarPieza(19L, 5L));
         assertEquals("No se pueden rechazar repuestos en una orden que ya tiene un pago registrado.", ex.getMessage());
+        verify(ordenRepo).findByIdForUpdate(19L);
+        verify(ordenRepo, never()).findById(any());
         verify(detalleRepo, never()).save(any());
     }
 
-private void configurarEscenarioOrdenFinalizada(
+    private void configurarEscenarioOrdenFinalizada(
             Long ordenId, String estado, boolean yaPagada, boolean tieneGarantia, BigDecimal total) {
         Usuario admin = mock(Usuario.class);
         when(admin.getId()).thenReturn(1L);

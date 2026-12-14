@@ -130,6 +130,11 @@ const routesByKey = {
   proveedores: '/proveedores',
   inventario: '/inventario',
   trabajadores: '/trabajadores',
+  // BUG-10: Clientes y Credenciales viven como secciones de /admin. Al mapearlas aquí,
+  // el sidebar del Administrador las abre desde CUALQUIER módulo y la sección queda
+  // reflejada en la URL (?seccion=), de modo que persiste tras recargar con F5.
+  clientes: '/admin?seccion=clientes',
+  credenciales: '/admin?seccion=credenciales',
   'mis-tareas': '/mis-tareas',
   vendedor: '/vendedor',
   mecanico: '/mecanico'
