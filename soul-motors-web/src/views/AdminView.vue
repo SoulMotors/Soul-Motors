@@ -879,8 +879,10 @@ const inventoryData = ref([])
 const cargarInventarioAdmin = async () => {
   try {
     inventoryData.value = await listarInventario()
+    return true
   } catch {
     inventoryData.value = []
+    return false
   }
 }
 
@@ -912,11 +914,13 @@ const cargarDatosFinanzas = async () => {
       }, {})
 
     gastosBase.value = Object.entries(gastosDesdeApi).map(([cat, amount]) => ({ cat, amount }))
+    return true
   } catch (err) {
     saldoCajaApi.value = null
     financeTransactions.value = []
     gastosBase.value = []
     errorFinanzas.value = err?.message || 'No se pudo consultar la caja en el servidor.'
+    return false
   } finally {
     cargandoFinanzas.value = false
   }
@@ -1413,13 +1417,13 @@ const processFire = () => {
 // Clientes o Credenciales no dispara consultas de Finanzas ni de Inventario.
 const finanzasCargada = ref(false)
 const inventarioCargado = ref(false)
-const asegurarDatosSeccion = (sec) => {
+const asegurarDatosSeccion = async (sec) => {
+  // Obs #80: la sección se marca como cargada SOLO tras una consulta exitosa, de modo que
+  // un fallo permite reintentar al volver a abrirla (no queda bloqueada por el flag).
   if (sec === 'finanzas' && !finanzasCargada.value) {
-    finanzasCargada.value = true
-    cargarDatosFinanzas()
+    finanzasCargada.value = (await cargarDatosFinanzas()) === true
   } else if (sec === 'inventario' && !inventarioCargado.value) {
-    inventarioCargado.value = true
-    cargarInventarioAdmin()
+    inventarioCargado.value = (await cargarInventarioAdmin()) === true
   }
 }
 watch(activeSection, (sec) => asegurarDatosSeccion(sec))
