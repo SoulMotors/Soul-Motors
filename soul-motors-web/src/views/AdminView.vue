@@ -1408,11 +1408,26 @@ const processFire = () => {
   showToast(`${name} fue desvinculado.`)
 }
 
+// BUG-13: evita la precarga innecesaria de caja e inventario. Cada sección carga sus
+// datos la primera vez que se abre (no al montar), de modo que entrar directamente a
+// Clientes o Credenciales no dispara consultas de Finanzas ni de Inventario.
+const finanzasCargada = ref(false)
+const inventarioCargado = ref(false)
+const asegurarDatosSeccion = (sec) => {
+  if (sec === 'finanzas' && !finanzasCargada.value) {
+    finanzasCargada.value = true
+    cargarDatosFinanzas()
+  } else if (sec === 'inventario' && !inventarioCargado.value) {
+    inventarioCargado.value = true
+    cargarInventarioAdmin()
+  }
+}
+watch(activeSection, (sec) => asegurarDatosSeccion(sec))
+
 onMounted(() => {
   document.addEventListener('click', closeMenus)
   document.addEventListener('click', closeFilter)
-  cargarDatosFinanzas()
-  cargarInventarioAdmin()
+  asegurarDatosSeccion(activeSection.value)
 })
 
 onUnmounted(() => {
