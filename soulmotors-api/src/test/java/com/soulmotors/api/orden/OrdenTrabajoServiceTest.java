@@ -1,4 +1,4 @@
-package com.soulmotors.api.orden;
+ package com.soulmotors.api.orden;
 
 import com.soulmotors.api.common.ConflictoException;
 import com.soulmotors.api.common.NoEncontradoException;
@@ -8,6 +8,8 @@ import com.soulmotors.api.moto.VehiculoRepository;
 import com.soulmotors.api.usuario.Rol;
 import com.soulmotors.api.usuario.Usuario;
 import com.soulmotors.api.usuario.UsuarioRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.Query;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,6 +33,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -202,6 +205,140 @@ class OrdenTrabajoServiceTest {
         verify(ordenRepository).findByIdForUpdate(13L);
         verify(ordenRepository, never()).findById(any());
         verify(ordenRepository).save(otraActiva);
+    }
+
+    @Test
+    void gestionarCronometro_reasignacionConcurrente_revalidaYAdquiereLockDelNuevoMecanico() {
+        autenticar("admin");
+        EntityManager em = mock(EntityManager.class);
+        ReflectionTestUtils.setField(ordenTrabajoService, "entityManager", em);
+
+        Query qPreMecanico = mock(Query.class);
+        Query qAdvLockAnterior = mock(Query.class);
+        Query qSetActor = mock(Query.class);
+        Query qTryLockNuevo = mock(Query.class);
+
+        when(em.createNativeQuery("SELECT mecanico_asignado_id FROM orden_trabajo WHERE id = :id")).thenReturn(qPreMecanico);
+        when(qPreMecanico.setParameter("id", 13L)).thenReturn(qPreMecanico);
+        when(qPreMecanico.getResultList()).thenReturn(List.of(2L));
+
+        when(em.createNativeQuery("SELECT 1 FROM (SELECT pg_advisory_xact_lock(:lockKey)) AS l")).thenReturn(qAdvLockAnterior);
+        when(qAdvLockAnterior.setParameter("lockKey", OrdenTrabajoService.LOCK_CRONOMETRO_NAMESPACE + 2L)).thenReturn(qAdvLockAnterior);
+        when(qAdvLockAnterior.getSingleResult()).thenReturn(1);
+
+        when(em.createNativeQuery("SELECT set_config('app.current_user_id', :uid, true)")).thenReturn(qSetActor);
+        when(qSetActor.setParameter("uid", "1")).thenReturn(qSetActor);
+        when(qSetActor.getSingleResult()).thenReturn("1");
+
+        when(em.createNativeQuery("SELECT pg_try_advisory_xact_lock(:lockKey)")).thenReturn(qTryLockNuevo);
+        when(qTryLockNuevo.setParameter("lockKey", OrdenTrabajoService.LOCK_CRONOMETRO_NAMESPACE + 3L)).thenReturn(qTryLockNuevo);
+        when(qTryLockNuevo.getSingleResult()).thenReturn(Boolean.TRUE);
+
+        // Tras findByIdForUpdate, la orden ya fue reasignada del mecánico 2 al mecánico 3
+        OrdenTrabajo ordenReasignada = crearOrden(13L, EstadoOrden.EN_PROCESO);
+        ordenReasignada.setMecanicoAsignado(otroMecanico);
+
+        OrdenTrabajo otraDelNuevoMecanico = crearOrden(15L, EstadoOrden.EN_PROCESO);
+        otraDelNuevoMecanico.setMecanicoAsignado(otroMecanico);
+        otraDelNuevoMecanico.setTiempoTrabajadoMin(4);
+        otraDelNuevoMecanico.setCronometroActivo(Boolean.TRUE);
+        otraDelNuevoMecanico.setCronometroInicioAt(LocalDateTime.now(ZoneOffset.UTC).minusMinutes(6));
+
+        CronometroRequest req = mock(CronometroRequest.class);
+        when(req.accion()).thenReturn("INICIAR");
+        when(usuarioRepository.findByCorreoOrUsername("admin")).thenReturn(Optional.of(admin));
+        when(ordenRepository.findByIdForUpdate(13L)).thenReturn(Optional.of(ordenReasignada));
+        when(ordenRepository.findOtrasActivasConCronometroForUpdate(3L, 13L)).thenReturn(List.of(otraDelNuevoMecanico));
+        when(ordenRepository.saveAndFlush(any(OrdenTrabajo.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        OrdenTecnicoDto resultado = ordenTrabajoService.gestionarCronometro(13L, req);
+
+        assertEquals(Boolean.TRUE, resultado.cronometroActivo());
+        assertEquals(3L, resultado.mecanicoAsignadoId());
+        assertEquals(Boolean.FALSE, otraDelNuevoMecanico.getCronometroActivo());
+        assertTrue(otraDelNuevoMecanico.getTiempoTrabajadoMin() >= 10);
+        verify(qTryLockNuevo).setParameter("lockKey", OrdenTrabajoService.LOCK_CRONOMETRO_NAMESPACE + 3L);
+        verify(ordenRepository).findOtrasActivasConCronometroForUpdate(3L, 13L);
+    }
+
+    @Test
+    void gestionarCronometro_reasignacionConcurrenteConLockNuevoContendido_lanzaConflictoSinGuardar() {
+        autenticar("admin");
+        EntityManager em = mock(EntityManager.class);
+        ReflectionTestUtils.setField(ordenTrabajoService, "entityManager", em);
+
+        Query qPreMecanico = mock(Query.class);
+        Query qAdvLockAnterior = mock(Query.class);
+        Query qSetActor = mock(Query.class);
+        Query qTryLockNuevo = mock(Query.class);
+
+        when(em.createNativeQuery("SELECT mecanico_asignado_id FROM orden_trabajo WHERE id = :id")).thenReturn(qPreMecanico);
+        when(qPreMecanico.setParameter("id", 13L)).thenReturn(qPreMecanico);
+        when(qPreMecanico.getResultList()).thenReturn(List.of(2L));
+
+        when(em.createNativeQuery("SELECT 1 FROM (SELECT pg_advisory_xact_lock(:lockKey)) AS l")).thenReturn(qAdvLockAnterior);
+        when(qAdvLockAnterior.setParameter("lockKey", OrdenTrabajoService.LOCK_CRONOMETRO_NAMESPACE + 2L)).thenReturn(qAdvLockAnterior);
+        when(qAdvLockAnterior.getSingleResult()).thenReturn(1);
+
+        when(em.createNativeQuery("SELECT set_config('app.current_user_id', :uid, true)")).thenReturn(qSetActor);
+        when(qSetActor.setParameter("uid", "1")).thenReturn(qSetActor);
+        when(qSetActor.getSingleResult()).thenReturn("1");
+
+        when(em.createNativeQuery("SELECT pg_try_advisory_xact_lock(:lockKey)")).thenReturn(qTryLockNuevo);
+        when(qTryLockNuevo.setParameter("lockKey", OrdenTrabajoService.LOCK_CRONOMETRO_NAMESPACE + 3L)).thenReturn(qTryLockNuevo);
+        when(qTryLockNuevo.getSingleResult()).thenReturn(Boolean.FALSE);
+
+        OrdenTrabajo ordenReasignada = crearOrden(13L, EstadoOrden.EN_PROCESO);
+        ordenReasignada.setMecanicoAsignado(otroMecanico);
+
+        CronometroRequest req = mock(CronometroRequest.class);
+        when(req.accion()).thenReturn("INICIAR");
+        when(usuarioRepository.findByCorreoOrUsername("admin")).thenReturn(Optional.of(admin));
+        when(ordenRepository.findByIdForUpdate(13L)).thenReturn(Optional.of(ordenReasignada));
+
+        ConflictoException ex = assertThrows(
+                ConflictoException.class,
+                () -> ordenTrabajoService.gestionarCronometro(13L, req)
+        );
+
+        assertTrue(ex.getMessage().contains("reasignada concurrentemente"));
+        verify(ordenRepository, never()).findOtrasActivasConCronometroForUpdate(any(), any());
+        verify(ordenRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void gestionarCronometro_reasignacionConcurrenteCuandoMecanicoPierdeTitularidad_lanzaAccessDeniedSinTocarLockNuevo() {
+        autenticar("empleado1");
+        EntityManager em = mock(EntityManager.class);
+        ReflectionTestUtils.setField(ordenTrabajoService, "entityManager", em);
+
+        Query qPreMecanico = mock(Query.class);
+        Query qAdvLockAnterior = mock(Query.class);
+        Query qSetActor = mock(Query.class);
+
+        when(em.createNativeQuery("SELECT mecanico_asignado_id FROM orden_trabajo WHERE id = :id")).thenReturn(qPreMecanico);
+        when(qPreMecanico.setParameter("id", 13L)).thenReturn(qPreMecanico);
+        when(qPreMecanico.getResultList()).thenReturn(List.of(2L));
+
+        when(em.createNativeQuery("SELECT 1 FROM (SELECT pg_advisory_xact_lock(:lockKey)) AS l")).thenReturn(qAdvLockAnterior);
+        when(qAdvLockAnterior.setParameter("lockKey", OrdenTrabajoService.LOCK_CRONOMETRO_NAMESPACE + 2L)).thenReturn(qAdvLockAnterior);
+        when(qAdvLockAnterior.getSingleResult()).thenReturn(1);
+
+        when(em.createNativeQuery("SELECT set_config('app.current_user_id', :uid, true)")).thenReturn(qSetActor);
+        when(qSetActor.setParameter("uid", "2")).thenReturn(qSetActor);
+        when(qSetActor.getSingleResult()).thenReturn("2");
+
+        OrdenTrabajo ordenReasignada = crearOrden(13L, EstadoOrden.EN_PROCESO);
+        ordenReasignada.setMecanicoAsignado(otroMecanico);
+
+        CronometroRequest req = mock(CronometroRequest.class);
+        when(req.accion()).thenReturn("INICIAR");
+        when(usuarioRepository.findByCorreoOrUsername("empleado1")).thenReturn(Optional.of(mecanico));
+        when(ordenRepository.findByIdForUpdate(13L)).thenReturn(Optional.of(ordenReasignada));
+
+        assertThrows(AccessDeniedException.class, () -> ordenTrabajoService.gestionarCronometro(13L, req));
+        verify(em, never()).createNativeQuery("SELECT pg_try_advisory_xact_lock(:lockKey)");
+        verify(ordenRepository, never()).saveAndFlush(any());
     }
 
     @Test

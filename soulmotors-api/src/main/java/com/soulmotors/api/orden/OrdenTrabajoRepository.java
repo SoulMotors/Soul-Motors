@@ -1,4 +1,4 @@
-package com.soulmotors.api.orden;
+ package com.soulmotors.api.orden;
 
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -25,6 +25,16 @@ public interface OrdenTrabajoRepository extends JpaRepository<OrdenTrabajo, Long
             """)
     List<OrdenTrabajo> findOtrasActivasConCronometroForUpdate(@Param("mecanicoId") Long mecanicoId,
                                                               @Param("ordenId") Long ordenId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT o FROM OrdenTrabajo o
+            WHERE o.mecanicoAsignado.id = :mecanicoId
+              AND o.estado IN :estados
+            ORDER BY o.id ASC
+            """)
+    List<OrdenTrabajo> findActivasPorMecanicoForUpdate(@Param("mecanicoId") Long mecanicoId,
+                                                       @Param("estados") Collection<EstadoOrden> estados);
 
     List<OrdenTrabajo> findByMecanicoAsignadoIdOrderByCreadoAtDesc(Long mecanicoId);
 

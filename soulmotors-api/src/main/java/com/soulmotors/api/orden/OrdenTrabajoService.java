@@ -1,4 +1,4 @@
- package com.soulmotors.api.orden;
+package com.soulmotors.api.orden;
 
 import com.soulmotors.api.common.ConflictoException;
 import com.soulmotors.api.common.NoEncontradoException;
@@ -31,7 +31,7 @@ import java.util.Set;
 @Service
 public class OrdenTrabajoService {
 
-    private static final long LOCK_CRONOMETRO_NAMESPACE = 71_001_000_000L;
+    public static final long LOCK_CRONOMETRO_NAMESPACE = 71_001_000_000L;
 
     private final OrdenTrabajoRepository ordenRepository;
     private final VehiculoRepository vehiculoRepository;
@@ -184,15 +184,17 @@ public class OrdenTrabajoService {
         Usuario actual = obtenerUsuarioAutenticado();
         String accion = req.accion().trim().toUpperCase(Locale.ROOT);
 
+        Long mecanicoPreLock = null;
         if ("INICIAR".equals(accion)) {
-            serializarCronometroPorMecanico(id);
+            mecanicoPreLock = serializarCronometroPorMecanico(id);
         }
 
         OrdenTrabajo orden = buscarOrdenConBloqueo(id);
         registrarActorEnSesionBd(actual);
 
         if (actual.getRol() == Rol.MECANICO
-                && !orden.getMecanicoAsignado().getId().equals(actual.getId())) {
+                && (orden.getMecanicoAsignado() == null
+                || !orden.getMecanicoAsignado().getId().equals(actual.getId()))) {
             throw new AccessDeniedException("Solo el mecánico asignado puede controlar el cronómetro de esta orden.");
         }
         if (orden.getEstado() == EstadoOrden.ENTREGADA || orden.getEstado() == EstadoOrden.CANCELADA) {
@@ -205,9 +207,18 @@ public class OrdenTrabajoService {
             if (orden.getEstado() == EstadoOrden.FINALIZADA) {
                 throw new ConflictoException("No se puede iniciar el cronómetro en una orden FINALIZADA.");
             }
-            if (orden.getMecanicoAsignado() != null && orden.getMecanicoAsignado().getId() != null) {
+            Long mecanicoActual = orden.getMecanicoAsignado() != null ? orden.getMecanicoAsignado().getId() : null;
+            if (mecanicoActual != null && !mecanicoActual.equals(mecanicoPreLock)) {
+                boolean adquirido = intentarLockCronometroMecanico(entityManager, mecanicoActual);
+                if (!adquirido) {
+                    throw new ConflictoException(
+                            "La orden fue reasignada concurrentemente mientras se iniciaba el cronómetro. Intente nuevamente."
+                    );
+                }
+            }
+            if (mecanicoActual != null) {
                 List<OrdenTrabajo> otrasActivas = ordenRepository.findOtrasActivasConCronometroForUpdate(
-                        orden.getMecanicoAsignado().getId(), orden.getId()
+                        mecanicoActual, orden.getId()
                 );
                 if (otrasActivas != null) {
                     for (OrdenTrabajo otra : otrasActivas) {
@@ -425,27 +436,30 @@ public class OrdenTrabajoService {
         return mapearDtoConConteos(ordenRepository.saveAndFlush(orden), false);
     }
 
-    private LocalDateTime ahoraUtc() {
+    public static LocalDateTime ahoraUtc() {
         return LocalDateTime.now(ZoneOffset.UTC);
     }
 
-    private void serializarCronometroPorMecanico(Long ordenId) {
-        if (entityManager == null) {
+    public static void adquirirLockCronometroMecanico(EntityManager em, Long mecanicoId) {
+        if (em == null || mecanicoId == null) {
             return;
         }
-        List<?> resultado = entityManager.createNativeQuery(
-                        "SELECT mecanico_asignado_id FROM orden_trabajo WHERE id = :id")
-                .setParameter("id", ordenId)
-                .getResultList();
-        if (!resultado.isEmpty() && resultado.get(0) instanceof Number mecId) {
-            entityManager.createNativeQuery(
-                            "SELECT 1 FROM (SELECT pg_advisory_xact_lock(:lockKey)) AS l")
-                    .setParameter("lockKey", LOCK_CRONOMETRO_NAMESPACE + mecId.longValue())
-                    .getSingleResult();
-        }
+        em.createNativeQuery("SELECT 1 FROM (SELECT pg_advisory_xact_lock(:lockKey)) AS l")
+                .setParameter("lockKey", LOCK_CRONOMETRO_NAMESPACE + mecanicoId)
+                .getSingleResult();
     }
 
-    private void detenerCronometroSiActivo(OrdenTrabajo orden, LocalDateTime ahoraUtc) {
+    public static boolean intentarLockCronometroMecanico(EntityManager em, Long mecanicoId) {
+        if (em == null || mecanicoId == null) {
+            return true;
+        }
+        Object resultado = em.createNativeQuery("SELECT pg_try_advisory_xact_lock(:lockKey)")
+                .setParameter("lockKey", LOCK_CRONOMETRO_NAMESPACE + mecanicoId)
+                .getSingleResult();
+        return Boolean.TRUE.equals(resultado);
+    }
+
+    public static void detenerCronometroSiActivo(OrdenTrabajo orden, LocalDateTime ahoraUtc) {
         if (Boolean.TRUE.equals(orden.getCronometroActivo())) {
             int acumulado = orden.getTiempoTrabajadoMin() != null ? orden.getTiempoTrabajadoMin() : 0;
             if (orden.getCronometroInicioAt() != null) {
@@ -456,6 +470,22 @@ public class OrdenTrabajoService {
             orden.setCronometroActivo(Boolean.FALSE);
             orden.setCronometroInicioAt(null);
         }
+    }
+
+    private Long serializarCronometroPorMecanico(Long ordenId) {
+        if (entityManager == null) {
+            return null;
+        }
+        List<?> resultado = entityManager.createNativeQuery(
+                        "SELECT mecanico_asignado_id FROM orden_trabajo WHERE id = :id")
+                .setParameter("id", ordenId)
+                .getResultList();
+        if (!resultado.isEmpty() && resultado.get(0) instanceof Number mecId) {
+            long mecanicoId = mecId.longValue();
+            adquirirLockCronometroMecanico(entityManager, mecanicoId);
+            return mecanicoId;
+        }
+        return null;
     }
 
     private String normalizarPrioridad(String prioridadReq) {
