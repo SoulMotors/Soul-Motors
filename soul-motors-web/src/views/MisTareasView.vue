@@ -332,21 +332,21 @@ const navItems = computed(() =>
 
 // BUG-05: Repuestos e Historial deben abrir su sección directamente en /mecanico
 // (no solo redirigir a la vista). Se navega con ?tab= y MecanicoView lo interpreta.
-const RUTA_TAB_MECANICO = {
-  ordenes: '/mecanico',
-  repuestos: '/mecanico?tab=repuestos',
-  historial: '/mecanico?tab=historial'
-};
+// Sub-pestañas del mecánico que AppShell NO conoce en su routesByKey.
+const TABS_MECANICO = { repuestos: '/mecanico?tab=repuestos', historial: '/mecanico?tab=historial' };
 const SECCIONES_ADMIN = { clientes: true, credenciales: true };
+// Obs #75: evitar la doble navegación. AppShell ya enruta las claves de su routesByKey
+// (ordenes → /ordenes [el guard lo reencamina a /mecanico], mis-tareas, y las rutas del
+// administrador), por lo que aquí NO se vuelve a empujar esas rutas. Solo se resuelven los
+// destinos que AppShell no puede conocer: las sub-pestañas del mecánico y, para el
+// administrador, las secciones de /admin (Clientes/Credenciales).
 const handleNavigate = (key) => {
-  if (key === 'mis-tareas') return;
+  if (key === 'mis-tareas' || key === 'ordenes') return;
   if (esMecanico.value) {
-    const destino = RUTA_TAB_MECANICO[key];
+    const destino = TABS_MECANICO[key];
     if (destino) router.push(destino);
     return;
   }
-  // Administrador: Clientes y Credenciales no están en routesByKey de AppShell, así que
-  // se enrutan aquí; el resto de ítems los enruta AppShell con su mapa de rutas.
   if (SECCIONES_ADMIN[key]) router.push({ path: '/admin', query: { seccion: key } });
 };
 const volverAlPanel = () => router.push(esAdmin.value ? '/admin' : '/mecanico');
