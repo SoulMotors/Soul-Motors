@@ -1,5 +1,6 @@
 package com.soulmotors.api.moto;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -7,6 +8,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 public interface VehiculoRepository extends JpaRepository<Vehiculo, Long> {
 
@@ -19,6 +22,9 @@ public interface VehiculoRepository extends JpaRepository<Vehiculo, Long> {
     List<Vehiculo> findByClienteIdOrderByPlaca(Long clienteId);
 
     @EntityGraph(attributePaths = "cliente")
+    List<Vehiculo> findByClienteIdInOrderByPlacaAsc(Collection<Long> clienteIds);
+
+    @EntityGraph(attributePaths = "cliente")
     Optional<Vehiculo> findWithClienteById(Long id);
 
     @EntityGraph(attributePaths = "cliente")
@@ -26,4 +32,11 @@ public interface VehiculoRepository extends JpaRepository<Vehiculo, Long> {
 
     @EntityGraph(attributePaths = "cliente")
     Page<Vehiculo> findByPlacaContaining(String placa, Pageable pageable);
+
+    @EntityGraph(attributePaths = "cliente")
+    @Query("""
+            SELECT v FROM Vehiculo v
+            WHERE REPLACE(REPLACE(UPPER(v.placa), '-', ''), ' ', '') LIKE CONCAT('%', :placaNorm, '%')
+            """)
+    Page<Vehiculo> buscarPorPlacaNormalizada(@Param("placaNorm") String placaNorm, Pageable pageable);
 }

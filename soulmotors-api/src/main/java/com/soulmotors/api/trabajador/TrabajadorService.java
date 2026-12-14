@@ -1,14 +1,20 @@
- package com.soulmotors.api.trabajador;
+package com.soulmotors.api.trabajador;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.soulmotors.api.auditoria.AuditoriaSesionBd;
 import com.soulmotors.api.common.ConflictoException;
 import com.soulmotors.api.common.NoEncontradoException;
+import com.soulmotors.api.usuario.Rol;
 import com.soulmotors.api.usuario.Usuario;
 import com.soulmotors.api.usuario.UsuarioRepository;
 
@@ -17,6 +23,9 @@ public class TrabajadorService {
 
     private final UsuarioRepository usuarios;
     private final PasswordEncoder passwordEncoder;
+
+    @Autowired(required = false)
+    private AuditoriaSesionBd auditoriaSesionBd;
 
     public TrabajadorService(UsuarioRepository usuarios, PasswordEncoder passwordEncoder) {
         this.usuarios = usuarios;
@@ -47,6 +56,7 @@ public class TrabajadorService {
 
     @Transactional
     public TrabajadorDto crear(CrearTrabajadorRequest req) {
+        registrarActorAuditoria();
         String correo = req.correo().trim().toLowerCase(Locale.ROOT);
         String cedula = req.cedula().trim();
 
@@ -76,6 +86,7 @@ public class TrabajadorService {
 
     @Transactional
     public TrabajadorDto actualizar(Long id, ActualizarTrabajadorRequest req) {
+        registrarActorAuditoria();
         Usuario u = usuarios.findById(id)
                 .orElseThrow(() -> new NoEncontradoException("Trabajador no encontrado con id: " + id));
 
@@ -87,6 +98,11 @@ public class TrabajadorService {
         }
         if (usuarios.existsByCedulaAndIdNot(cedula, id)) {
             throw new ConflictoException("Otro trabajador ya usa la cédula: " + cedula);
+        }
+
+        if (u.getRol() == Rol.ADMINISTRADOR && u.isActivo() && req.rol() != Rol.ADMINISTRADOR
+                && usuarios.countByRolAndActivoTrue(Rol.ADMINISTRADOR) <= 1) {
+            throw new ConflictoException("No se puede cambiar el rol del último administrador activo del sistema.");
         }
 
         u.setNombre(req.nombre().trim());
@@ -109,10 +125,38 @@ public class TrabajadorService {
 
     @Transactional
     public TrabajadorDto desvincular(Long id) {
+        registrarActorAuditoria();
         Usuario u = usuarios.findById(id)
                 .orElseThrow(() -> new NoEncontradoException("Trabajador no encontrado con id: " + id));
+
+        Usuario actual = obtenerUsuarioAutenticadoOpcional().orElse(null);
+        if (actual != null && id.equals(actual.getId())) {
+            throw new ConflictoException("No puedes desvincular tu propia cuenta activa.");
+        }
+
+        if (u.getRol() == Rol.ADMINISTRADOR && u.isActivo()
+                && usuarios.countByRolAndActivoTrue(Rol.ADMINISTRADOR) <= 1) {
+            throw new ConflictoException("No se puede desvincular al último administrador activo del sistema.");
+        }
+
         u.setActivo(Boolean.FALSE);
         return TrabajadorDto.de(usuarios.save(u));
+    }
+
+    private void registrarActorAuditoria() {
+        if (auditoriaSesionBd != null) {
+            auditoriaSesionBd.registrarActorActual();
+        }
+    }
+
+    private Optional<Usuario> obtenerUsuarioAutenticadoOpcional() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !auth.isAuthenticated()
+                || auth.getName() == null || auth.getName().isBlank()
+                || "anonymousUser".equalsIgnoreCase(auth.getName())) {
+            return Optional.empty();
+        }
+        return usuarios.findByCorreoOrUsername(auth.getName());
     }
 
     private String resolverUsernameUnico(String usernameSolicitado, String correo) {

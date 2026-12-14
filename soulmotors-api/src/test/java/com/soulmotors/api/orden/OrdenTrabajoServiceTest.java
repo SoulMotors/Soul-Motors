@@ -1,7 +1,10 @@
- package com.soulmotors.api.orden;
+package com.soulmotors.api.orden;
 
+import com.soulmotors.api.cliente.Cliente;
 import com.soulmotors.api.common.ConflictoException;
 import com.soulmotors.api.common.NoEncontradoException;
+import com.soulmotors.api.garantia.EstadoGarantia;
+import com.soulmotors.api.garantia.GarantiaOrden;
 import com.soulmotors.api.garantia.GarantiaOrdenRepository;
 import com.soulmotors.api.moto.Vehiculo;
 import com.soulmotors.api.moto.VehiculoRepository;
@@ -19,21 +22,22 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.BeanUtils;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.lang.reflect.Method;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -57,6 +61,7 @@ class OrdenTrabajoServiceTest {
     private Usuario mecanico;
     private Usuario otroMecanico;
     private Usuario admin;
+    private Cliente cliente;
     private Vehiculo vehiculo;
 
     @BeforeEach
@@ -65,8 +70,12 @@ class OrdenTrabajoServiceTest {
         mecanico = crearUsuario(2L, "Mecánico Juan", "empleado1", Rol.MECANICO, true);
         otroMecanico = crearUsuario(3L, "Mecánico Pedro", "empleado2", Rol.MECANICO, true);
 
+        cliente = new Cliente("1090123456", "Carlos Mendoza", "3001112233");
+        ReflectionTestUtils.setField(cliente, "id", 5L);
+
         vehiculo = BeanUtils.instantiateClass(Vehiculo.class);
         ReflectionTestUtils.setField(vehiculo, "id", 10L);
+        ReflectionTestUtils.setField(vehiculo, "cliente", cliente);
         ReflectionTestUtils.setField(vehiculo, "placa", "CCC789");
         ReflectionTestUtils.setField(vehiculo, "marca", "Honda");
         ReflectionTestUtils.setField(vehiculo, "modelo", "CB190R");
@@ -94,6 +103,15 @@ class OrdenTrabajoServiceTest {
 
         assertThrows(AccessDeniedException.class, () -> ordenTrabajoService.listar(null));
         verify(ordenRepository, never()).findAllByOrderByCreadoAtDesc();
+    }
+
+    @Test
+    void crear_controladorRestringeSoloAdministradorYVendedor() throws NoSuchMethodException {
+        Method metodoCrear = OrdenTrabajoController.class.getMethod("crear", CrearOrdenRequest.class);
+        PreAuthorize preAuthorize = metodoCrear.getAnnotation(PreAuthorize.class);
+
+        assertNotNull(preAuthorize);
+        assertEquals("hasAnyRole('ADMINISTRADOR', 'VENDEDOR')", preAuthorize.value());
     }
 
     @Test
@@ -130,32 +148,18 @@ class OrdenTrabajoServiceTest {
     }
 
     @Test
-    void crear_mecanicoAutoasignado_persistePrioridadYKilometrajeSinVendedorNiMontos() {
+    void crear_mecanicoAutoasignado_lanzaAccessDenied() {
         CrearOrdenRequest req = new CrearOrdenRequest(
                 10L, 2L, null, null, "Mantenimiento general", BigDecimal.ZERO, "alta", 18450
         );
         when(usuarioRepository.findByCorreoOrUsername("empleado1")).thenReturn(Optional.of(mecanico));
-        when(vehiculoRepository.findById(10L)).thenReturn(Optional.of(vehiculo));
-        when(usuarioRepository.findById(2L)).thenReturn(Optional.of(mecanico));
-        when(ordenRepository.saveAndFlush(any(OrdenTrabajo.class))).thenAnswer(inv -> {
-            OrdenTrabajo guardada = inv.getArgument(0);
-            ReflectionTestUtils.setField(guardada, "id", 44L);
-            return guardada;
-        });
 
-        OrdenTrabajoDto resultado = ordenTrabajoService.crear(req);
-
-        assertEquals(44L, resultado.id());
-        assertEquals("ALTA", resultado.prioridad());
-        assertEquals(18450, resultado.kilometrajeIngreso());
-        assertEquals(2L, resultado.mecanicoAsignadoId());
-        assertNull(resultado.vendedorId());
-        assertNull(resultado.costoManoObra());
-        assertNull(resultado.totalOrden());
+        assertThrows(AccessDeniedException.class, () -> ordenTrabajoService.crear(req));
+        verify(ordenRepository, never()).saveAndFlush(any());
     }
 
     @Test
-    void crear_sinPrioridad_asignaMediaPorDefecto() {
+    void crear_sinPrioridad_asignaMediaPorDefectoYDevuelveContratoCompleto() {
         autenticar("admin");
         CrearOrdenRequest req = new CrearOrdenRequest(
                 10L, 2L, null, null, "Revisión de frenos", new BigDecimal("40000"), null, 9200
@@ -175,6 +179,13 @@ class OrdenTrabajoServiceTest {
         assertEquals(9200, resultado.kilometrajeIngreso());
         assertEquals(1L, resultado.vendedorId());
         assertEquals(new BigDecimal("40000"), resultado.costoManoObra());
+        assertEquals(5L, resultado.clienteId());
+        assertEquals("Carlos Mendoza", resultado.clienteNombre());
+        assertEquals("Honda", resultado.vehiculoMarca());
+        assertEquals("CB190R", resultado.vehiculoModelo());
+        assertEquals("Mecánico Juan", resultado.mecanicoAsignadoNombre());
+        assertEquals("PENDIENTE", resultado.estadoGarantia());
+        assertFalse(resultado.tieneGarantia());
     }
 
     @Test
@@ -234,7 +245,6 @@ class OrdenTrabajoServiceTest {
         when(qTryLockNuevo.setParameter("lockKey", OrdenTrabajoService.LOCK_CRONOMETRO_NAMESPACE + 3L)).thenReturn(qTryLockNuevo);
         when(qTryLockNuevo.getSingleResult()).thenReturn(Boolean.TRUE);
 
-        // Tras findByIdForUpdate, la orden ya fue reasignada del mecánico 2 al mecánico 3
         OrdenTrabajo ordenReasignada = crearOrden(13L, EstadoOrden.EN_PROCESO);
         ordenReasignada.setMecanicoAsignado(otroMecanico);
 
@@ -353,12 +363,13 @@ class OrdenTrabajoServiceTest {
         when(ordenRepository.findByIdForUpdate(13L)).thenReturn(Optional.of(orden));
         when(usuarioRepository.findById(3L)).thenReturn(Optional.of(otroMecanico));
         when(ordenRepository.contarPiezasActivas(13L)).thenReturn(0);
-        when(garantiaRepository.existsByOrdenId(13L)).thenReturn(false);
+        when(garantiaRepository.findByOrdenId(13L)).thenReturn(Optional.empty());
         when(ordenRepository.saveAndFlush(any(OrdenTrabajo.class))).thenAnswer(inv -> inv.getArgument(0));
 
         OrdenTrabajoDto resultado = ordenTrabajoService.reasignarMecanico(13L, 3L);
 
         assertEquals(3L, resultado.mecanicoAsignadoId());
+        assertEquals("Mecánico Pedro", resultado.mecanicoAsignadoNombre());
         assertEquals(Boolean.FALSE, resultado.cronometroActivo());
         assertNull(resultado.cronometroInicioAt());
         assertTrue(resultado.tiempoTrabajadoMin() >= 15);
@@ -383,6 +394,46 @@ class OrdenTrabajoServiceTest {
     }
 
     @Test
+    void avanzarEstado_deEnProcesoAFinalizada_conChecklistIncompleto_lanzaConflicto() {
+        OrdenTrabajo orden = crearOrden(13L, EstadoOrden.EN_PROCESO);
+        GarantiaOrden incompleta = crearGarantiaValida(orden);
+        incompleta.setChkPruebaRutaAprobada(false);
+
+        when(usuarioRepository.findByCorreoOrUsername("empleado1")).thenReturn(Optional.of(mecanico));
+        when(ordenRepository.findByIdForUpdate(13L)).thenReturn(Optional.of(orden));
+        when(ordenRepository.contarPiezasPendientesAprobacion(13L)).thenReturn(0L);
+        when(garantiaRepository.findByOrdenId(13L)).thenReturn(Optional.of(incompleta));
+
+        ConflictoException ex = assertThrows(
+                ConflictoException.class,
+                () -> ordenTrabajoService.avanzarEstado(13L, null)
+        );
+
+        assertTrue(ex.getMessage().contains("5 parámetros del Checklist Técnico"));
+        verify(ordenRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void avanzarEstado_deEnProcesoAFinalizada_sinVigenciaGarantiaValida_lanzaConflicto() {
+        OrdenTrabajo orden = crearOrden(13L, EstadoOrden.EN_PROCESO);
+        GarantiaOrden sinVigencia = crearGarantiaValida(orden);
+        sinVigencia.setDiasCobertura(0);
+
+        when(usuarioRepository.findByCorreoOrUsername("empleado1")).thenReturn(Optional.of(mecanico));
+        when(ordenRepository.findByIdForUpdate(13L)).thenReturn(Optional.of(orden));
+        when(ordenRepository.contarPiezasPendientesAprobacion(13L)).thenReturn(0L);
+        when(garantiaRepository.findByOrdenId(13L)).thenReturn(Optional.of(sinVigencia));
+
+        ConflictoException ex = assertThrows(
+                ConflictoException.class,
+                () -> ordenTrabajoService.avanzarEstado(13L, null)
+        );
+
+        assertTrue(ex.getMessage().contains("vigencia válida de garantía"));
+        verify(ordenRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
     void avanzarEstado_deEnProcesoAFinalizada_detieneCronometroYAcumulaTiempoTrabajado() {
         OrdenTrabajo orden = crearOrden(13L, EstadoOrden.EN_PROCESO);
         orden.setTiempoTrabajadoMin(15);
@@ -392,7 +443,7 @@ class OrdenTrabajoServiceTest {
         when(usuarioRepository.findByCorreoOrUsername("empleado1")).thenReturn(Optional.of(mecanico));
         when(ordenRepository.findByIdForUpdate(13L)).thenReturn(Optional.of(orden));
         when(ordenRepository.contarPiezasPendientesAprobacion(13L)).thenReturn(0L);
-        when(garantiaRepository.existsByOrdenId(13L)).thenReturn(true);
+        when(garantiaRepository.findByOrdenId(13L)).thenReturn(Optional.of(crearGarantiaValida(orden)));
         when(ordenRepository.contarPiezasActivas(13L)).thenReturn(3);
         when(ordenRepository.saveAndFlush(any(OrdenTrabajo.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -404,6 +455,7 @@ class OrdenTrabajoServiceTest {
         assertTrue(resultado.tiempoTrabajadoMin() >= 35, "Debe acumular los 15 min previos + al menos 20 min transcurridos");
         assertEquals(3, resultado.cantidadPiezas());
         assertEquals(5, resultado.checklistCompletados());
+        assertEquals("VIGENTE", resultado.estadoGarantia());
         assertEquals(Long.valueOf(2L), resultado.mecanicoAsignadoId());
     }
 
@@ -413,7 +465,7 @@ class OrdenTrabajoServiceTest {
         OrdenTrabajo orden = crearOrden(19L, EstadoOrden.FINALIZADA);
         when(usuarioRepository.findByCorreoOrUsername("admin")).thenReturn(Optional.of(admin));
         when(ordenRepository.findByIdForUpdate(19L)).thenReturn(Optional.of(orden));
-        when(garantiaRepository.existsByOrdenId(19L)).thenReturn(true);
+        when(garantiaRepository.findByOrdenId(19L)).thenReturn(Optional.of(crearGarantiaValida(orden)));
         when(ordenRepository.tienePagoRegistrado(19L)).thenReturn(false);
 
         ConflictoException ex = assertThrows(
@@ -435,7 +487,7 @@ class OrdenTrabajoServiceTest {
 
         when(usuarioRepository.findByCorreoOrUsername("admin")).thenReturn(Optional.of(admin));
         when(ordenRepository.findByIdForUpdate(19L)).thenReturn(Optional.of(orden));
-        when(garantiaRepository.existsByOrdenId(19L)).thenReturn(true);
+        when(garantiaRepository.findByOrdenId(19L)).thenReturn(Optional.of(crearGarantiaValida(orden)));
         when(ordenRepository.tienePagoRegistrado(19L)).thenReturn(true);
         when(ordenRepository.contarPiezasActivas(19L)).thenReturn(1);
         when(ordenRepository.saveAndFlush(any(OrdenTrabajo.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -519,7 +571,7 @@ class OrdenTrabajoServiceTest {
         when(ordenRepository.findByIdForUpdate(20L)).thenReturn(Optional.of(orden));
         when(ordenRepository.tienePagoRegistrado(20L)).thenReturn(false);
         when(ordenRepository.contarPiezasActivas(20L)).thenReturn(0);
-        when(garantiaRepository.existsByOrdenId(20L)).thenReturn(false);
+        when(garantiaRepository.findByOrdenId(20L)).thenReturn(Optional.empty());
         when(ordenRepository.saveAndFlush(any(OrdenTrabajo.class))).thenAnswer(inv -> inv.getArgument(0));
 
         OrdenTrabajoDto resultado = ordenTrabajoService.cancelar(20L, req);
@@ -544,7 +596,7 @@ class OrdenTrabajoServiceTest {
     }
 
     @Test
-    void listar_devuelveConteosRealesDePiezasYChecklistEnLoteSinNMasUno() {
+    void listar_devuelveConteosRealesDatosClienteGarantiaYChecklistEnLoteSinNMasUno() {
         autenticar("admin");
         OrdenTrabajo conChecklist = crearOrden(13L, EstadoOrden.EN_PROCESO);
         OrdenTrabajo sinChecklist = crearOrden(19L, EstadoOrden.DIAGNOSTICO);
@@ -553,20 +605,71 @@ class OrdenTrabajoServiceTest {
         when(ordenRepository.findAllByOrderByCreadoAtDesc()).thenReturn(List.of(conChecklist, sinChecklist));
         when(ordenRepository.contarPiezasActivasPorOrdenIds(List.of(13L, 19L)))
                 .thenReturn(List.<Object[]>of(new Object[]{13L, 3L}));
-        when(garantiaRepository.findOrdenIdsConGarantia(List.of(13L, 19L)))
-                .thenReturn(Set.of(13L));
+        when(garantiaRepository.findByOrdenIdIn(List.of(13L, 19L)))
+                .thenReturn(List.of(crearGarantiaValida(conChecklist)));
 
         List<OrdenTrabajoDto> lista = ordenTrabajoService.listar(null);
 
         assertEquals(2, lista.size());
         assertEquals(3, lista.get(0).cantidadPiezas());
         assertEquals(5, lista.get(0).checklistCompletados());
+        assertEquals("VIGENTE", lista.get(0).estadoGarantia());
+        assertTrue(lista.get(0).tieneGarantia());
+        assertEquals("Carlos Mendoza", lista.get(0).clienteNombre());
+        assertEquals("Honda", lista.get(0).vehiculoMarca());
+        assertEquals("CB190R", lista.get(0).vehiculoModelo());
+        assertEquals("Mecánico Juan", lista.get(0).mecanicoAsignadoNombre());
+
         assertEquals(0, lista.get(1).cantidadPiezas());
         assertEquals(0, lista.get(1).checklistCompletados());
+        assertEquals("PENDIENTE", lista.get(1).estadoGarantia());
+        assertFalse(lista.get(1).tieneGarantia());
+
         verify(ordenRepository, times(1)).contarPiezasActivasPorOrdenIds(anyCollection());
-        verify(garantiaRepository, times(1)).findOrdenIdsConGarantia(anyCollection());
+        verify(garantiaRepository, times(1)).findByOrdenIdIn(anyCollection());
         verify(ordenRepository, never()).contarPiezasActivas(any());
         verify(garantiaRepository, never()).existsByOrdenId(any());
+    }
+
+    @Test
+    void consultarHistorialPorPlaca_normalizaGuionesYMayusculasYOcultaMontosParaMecanico() {
+        autenticar("empleado1");
+        OrdenTrabajo entregada = crearOrden(6L, EstadoOrden.ENTREGADA);
+        OrdenTrabajo enProceso = crearOrden(13L, EstadoOrden.EN_PROCESO);
+
+        when(usuarioRepository.findByCorreoOrUsername("empleado1")).thenReturn(Optional.of(mecanico));
+        when(ordenRepository.findHistorialPorPlacaNormalizada("CCC789")).thenReturn(List.of(enProceso, entregada));
+        when(ordenRepository.contarPiezasActivasPorOrdenIds(List.of(13L, 6L)))
+                .thenReturn(List.<Object[]>of(new Object[]{13L, 4L}));
+        when(garantiaRepository.findByOrdenIdIn(List.of(13L, 6L)))
+                .thenReturn(List.of(crearGarantiaValida(entregada)));
+
+        List<OrdenTrabajoDto> historial = ordenTrabajoService.consultarHistorialPorPlaca(" ccc-789 ", false);
+
+        assertEquals(2, historial.size());
+        assertNull(historial.get(0).costoManoObra());
+        assertNull(historial.get(0).totalOrden());
+        assertEquals(4, historial.get(0).cantidadPiezas());
+        assertEquals("VIGENTE", historial.get(1).estadoGarantia());
+        verify(ordenRepository).findHistorialPorPlacaNormalizada("CCC789");
+    }
+
+    @Test
+    void consultarHistorialPorPlaca_conSoloEntregadasTrue_filtraUnicamenteEntregadas() {
+        autenticar("admin");
+        OrdenTrabajo entregada = crearOrden(6L, EstadoOrden.ENTREGADA);
+        OrdenTrabajo enProceso = crearOrden(13L, EstadoOrden.EN_PROCESO);
+
+        when(usuarioRepository.findByCorreoOrUsername("admin")).thenReturn(Optional.of(admin));
+        when(ordenRepository.findHistorialPorPlacaNormalizada("CCC789")).thenReturn(List.of(enProceso, entregada));
+        when(ordenRepository.contarPiezasActivasPorOrdenIds(List.of(6L))).thenReturn(List.of());
+        when(garantiaRepository.findByOrdenIdIn(List.of(6L))).thenReturn(List.of(crearGarantiaValida(entregada)));
+
+        List<OrdenTrabajoDto> historial = ordenTrabajoService.consultarHistorialPorPlaca("CCC-789", true);
+
+        assertEquals(1, historial.size());
+        assertEquals(6L, historial.get(0).id());
+        assertEquals(new BigDecimal("40000"), historial.get(0).costoManoObra());
     }
 
     private OrdenTrabajo crearOrden(Long id, EstadoOrden estado) {
@@ -579,6 +682,23 @@ class OrdenTrabajoServiceTest {
         o.setCostoManoObra(new BigDecimal("40000"));
         o.setTotalOrden(new BigDecimal("40000"));
         return o;
+    }
+
+    private GarantiaOrden crearGarantiaValida(OrdenTrabajo orden) {
+        GarantiaOrden g = new GarantiaOrden();
+        ReflectionTestUtils.setField(g, "id", 100L + orden.getId());
+        g.setOrden(orden);
+        g.setKmEntrega(15000);
+        g.setDiasCobertura(30);
+        g.setKmLimiteCobertura(17000);
+        g.setFechaVencimiento(LocalDate.now().plusDays(30));
+        g.setChkTorqueSeguridad(true);
+        g.setChkFrenosTransmision(true);
+        g.setChkSistemaElectrico(true);
+        g.setChkEstanqueidadEmpaques(true);
+        g.setChkPruebaRutaAprobada(true);
+        g.setEstadoGarantia(EstadoGarantia.VIGENTE);
+        return g;
     }
 
     private void autenticar(String principal) {

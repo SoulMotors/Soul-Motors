@@ -1,5 +1,6 @@
 package com.soulmotors.api.garantia;
 
+import com.soulmotors.api.auditoria.AuditoriaSesionBd;
 import com.soulmotors.api.common.ConflictoException;
 import com.soulmotors.api.common.NoEncontradoException;
 import com.soulmotors.api.orden.EstadoOrden;
@@ -8,6 +9,7 @@ import com.soulmotors.api.orden.OrdenTrabajoRepository;
 import com.soulmotors.api.usuario.Rol;
 import com.soulmotors.api.usuario.Usuario;
 import com.soulmotors.api.usuario.UsuarioRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
@@ -23,6 +25,9 @@ public class GarantiaOrdenService {
     private final GarantiaOrdenRepository garantiaRepository;
     private final OrdenTrabajoRepository ordenRepository;
     private final UsuarioRepository usuarioRepository;
+
+    @Autowired(required = false)
+    private AuditoriaSesionBd auditoriaSesionBd;
 
     public GarantiaOrdenService(GarantiaOrdenRepository garantiaRepository,
                                 OrdenTrabajoRepository ordenRepository,
@@ -49,6 +54,7 @@ public class GarantiaOrdenService {
 
     @Transactional
     public GarantiaDto registrarChecklistYGarantia(Long ordenId, EmitirGarantiaRequest req) {
+        registrarActorAuditoria();
         OrdenTrabajo orden = ordenRepository.findByIdForUpdate(ordenId)
                 .orElseThrow(() -> new NoEncontradoException("No existe la orden de trabajo con id=" + ordenId));
 
@@ -109,10 +115,17 @@ public class GarantiaOrdenService {
 
     @Transactional
     public GarantiaDto actualizarEstado(Long ordenId, EstadoGarantia nuevoEstado) {
+        registrarActorAuditoria();
         GarantiaOrden garantia = garantiaRepository.findByOrdenId(ordenId)
                 .orElseThrow(() -> new NoEncontradoException("La orden id=" + ordenId + " no tiene certificado de garantía."));
         garantia.setEstadoGarantia(nuevoEstado);
         return GarantiaDto.from(garantiaRepository.save(garantia));
+    }
+
+    private void registrarActorAuditoria() {
+        if (auditoriaSesionBd != null) {
+            auditoriaSesionBd.registrarActorActual();
+        }
     }
 
     private void validarTitularidadMecanico(OrdenTrabajo orden, String mensajeDenegado) {

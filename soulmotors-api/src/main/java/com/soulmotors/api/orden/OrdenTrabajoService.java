@@ -2,6 +2,7 @@ package com.soulmotors.api.orden;
 
 import com.soulmotors.api.common.ConflictoException;
 import com.soulmotors.api.common.NoEncontradoException;
+import com.soulmotors.api.garantia.GarantiaOrden;
 import com.soulmotors.api.garantia.GarantiaOrdenRepository;
 import com.soulmotors.api.moto.Vehiculo;
 import com.soulmotors.api.moto.VehiculoRepository;
@@ -20,13 +21,11 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 
 @Service
 public class OrdenTrabajoService {
@@ -94,6 +93,26 @@ public class OrdenTrabajoService {
     }
 
     @Transactional(readOnly = true)
+    public List<OrdenTrabajoDto> consultarHistorialPorPlaca(String placa, Boolean soloEntregadas) {
+        Usuario actual = obtenerUsuarioAutenticado();
+        if (placa == null || placa.isBlank()) {
+            throw new IllegalArgumentException("La placa es obligatoria para consultar el historial.");
+        }
+        String placaNorm = placa.trim().toUpperCase(Locale.ROOT).replace("-", "").replace(" ", "");
+        if (placaNorm.isEmpty()) {
+            throw new IllegalArgumentException("La placa ingresada no es válida.");
+        }
+
+        List<OrdenTrabajo> ordenes = ordenRepository.findHistorialPorPlacaNormalizada(placaNorm);
+        if (Boolean.TRUE.equals(soloEntregadas)) {
+            ordenes = ordenes.stream()
+                    .filter(o -> o.getEstado() == EstadoOrden.ENTREGADA)
+                    .toList();
+        }
+        return mapearDtosConConteos(ordenes, actual.getRol() == Rol.MECANICO);
+    }
+
+    @Transactional(readOnly = true)
     public OrdenTrabajoDto obtenerPorId(Long id) {
         Usuario actual = obtenerUsuarioAutenticado();
         OrdenTrabajo orden = buscarOrden(id);
@@ -112,18 +131,8 @@ public class OrdenTrabajoService {
     @Transactional
     public OrdenTrabajoDto crear(CrearOrdenRequest req) {
         Usuario actual = obtenerUsuarioAutenticado();
-        boolean esMecanico = actual.getRol() == Rol.MECANICO;
-
-        if (esMecanico) {
-            if (!actual.getId().equals(req.mecanicoAsignadoId())) {
-                throw new AccessDeniedException("Un mecánico solo puede crear órdenes asignadas a sí mismo.");
-            }
-            if (req.costoManoObra() != null && req.costoManoObra().compareTo(BigDecimal.ZERO) > 0) {
-                throw new AccessDeniedException("Un mecánico no tiene permiso para definir el costo de mano de obra.");
-            }
-            if (req.vendedorId() != null) {
-                throw new AccessDeniedException("Un mecánico no tiene permiso para asignar un vendedor a la orden.");
-            }
+        if (actual.getRol() == Rol.MECANICO) {
+            throw new AccessDeniedException("Un mecánico no tiene permiso para crear órdenes de trabajo.");
         }
 
         registrarActorEnSesionBd(actual);
@@ -152,20 +161,16 @@ public class OrdenTrabajoService {
         orden.setKilometrajeIngreso(req.kilometrajeIngreso());
         orden.setViabilidadTecnica(Boolean.TRUE);
 
-        BigDecimal manoObra = esMecanico
-                ? BigDecimal.ZERO
-                : (req.costoManoObra() != null ? req.costoManoObra() : BigDecimal.ZERO);
+        BigDecimal manoObra = req.costoManoObra() != null ? req.costoManoObra() : BigDecimal.ZERO;
         orden.setCostoManoObra(manoObra);
         orden.setTotalOrden(manoObra);
 
-        if (!esMecanico) {
-            if (req.vendedorId() != null) {
-                Usuario vendedor = usuarioRepository.findById(req.vendedorId())
-                        .orElseThrow(() -> new NoEncontradoException("No existe el usuario vendedor con id=" + req.vendedorId()));
-                orden.setVendedor(vendedor);
-            } else {
-                orden.setVendedor(actual);
-            }
+        if (req.vendedorId() != null) {
+            Usuario vendedor = usuarioRepository.findById(req.vendedorId())
+                    .orElseThrow(() -> new NoEncontradoException("No existe el usuario vendedor con id=" + req.vendedorId()));
+            orden.setVendedor(vendedor);
+        } else {
+            orden.setVendedor(actual);
         }
 
         if (req.ordenPadreGarantiaId() != null) {
@@ -176,12 +181,13 @@ public class OrdenTrabajoService {
             orden.setOrdenPadreGarantia(ordenPadre);
         }
 
-        return OrdenTrabajoDto.from(ordenRepository.saveAndFlush(orden), esMecanico, 0, 0);
+        return OrdenTrabajoDto.from(ordenRepository.saveAndFlush(orden), false, 0, 0, "PENDIENTE");
     }
 
     @Transactional
     public OrdenTecnicoDto gestionarCronometro(Long id, CronometroRequest req) {
         Usuario actual = obtenerUsuarioAutenticado();
+        registrarActorEnSesionBd(actual);
         String accion = req.accion().trim().toUpperCase(Locale.ROOT);
 
         Long mecanicoPreLock = null;
@@ -190,7 +196,6 @@ public class OrdenTrabajoService {
         }
 
         OrdenTrabajo orden = buscarOrdenConBloqueo(id);
-        registrarActorEnSesionBd(actual);
 
         if (actual.getRol() == Rol.MECANICO
                 && (orden.getMecanicoAsignado() == null
@@ -302,16 +307,16 @@ public class OrdenTrabajoService {
     @Transactional
     public OrdenTrabajoDto avanzarEstado(Long id, AvanzarEstadoRequest req) {
         Usuario actual = obtenerUsuarioAutenticado();
+        registrarActorEnSesionBd(actual);
         boolean esMecanico = actual.getRol() == Rol.MECANICO;
         OrdenTrabajo orden = buscarOrdenConBloqueo(id);
-        registrarActorEnSesionBd(actual);
 
         if (orden.getEstado() == EstadoOrden.ENTREGADA || orden.getEstado() == EstadoOrden.CANCELADA) {
             throw new ConflictoException("La orden está en estado " + orden.getEstado() + " y es de solo lectura.");
         }
 
         if (esMecanico) {
-            if (!orden.getMecanicoAsignado().getId().equals(actual.getId())) {
+            if (orden.getMecanicoAsignado() == null || !orden.getMecanicoAsignado().getId().equals(actual.getId())) {
                 throw new AccessDeniedException("Solo puedes gestionar las órdenes asignadas a tu usuario.");
             }
             if (orden.getEstado() == EstadoOrden.DIAGNOSTICO) {
@@ -355,15 +360,11 @@ public class OrdenTrabajoService {
                             "No se puede finalizar la orden porque existen " + piezasPendientes + " solicitud(es) de piezas pendientes de aprobación."
                     );
                 }
-                if (!garantiaRepository.existsByOrdenId(orden.getId())) {
-                    throw new ConflictoException("Debe registrar el Checklist Técnico de calidad antes de finalizar la orden.");
-                }
+                validarChecklistYGarantiaValidos(orden.getId(), "finalizar");
                 yield EstadoOrden.FINALIZADA;
             }
             case FINALIZADA -> {
-                if (!garantiaRepository.existsByOrdenId(orden.getId())) {
-                    throw new ConflictoException("Debe emitir el certificado de garantía antes de entregar la orden.");
-                }
+                validarChecklistYGarantiaValidos(orden.getId(), "entregar");
                 if (!ordenRepository.tienePagoRegistrado(orden.getId())) {
                     throw new ConflictoException("Debe registrar el pago de la orden antes de marcarla como ENTREGADA.");
                 }
@@ -472,6 +473,51 @@ public class OrdenTrabajoService {
         }
     }
 
+    private void validarChecklistYGarantiaValidos(Long ordenId, String accion) {
+        GarantiaOrden garantia = garantiaRepository.findByOrdenId(ordenId)
+                .orElseThrow(() -> new ConflictoException(
+                        "Debe registrar el Checklist Técnico de calidad y los datos de garantía antes de " + accion + " la orden."
+                ));
+
+        if (contarChecklistAprobados(garantia) < 5) {
+            throw new ConflictoException(
+                    "Los 5 parámetros del Checklist Técnico deben estar aprobados antes de " + accion + " la orden."
+            );
+        }
+
+        if (garantia.getKmEntrega() == null || garantia.getKmEntrega() < 0) {
+            throw new ConflictoException(
+                    "Debe registrar un kilometraje de entrega válido en la garantía antes de " + accion + " la orden."
+            );
+        }
+
+        if (garantia.getDiasCobertura() == null || garantia.getDiasCobertura() <= 0
+                || garantia.getFechaVencimiento() == null) {
+            throw new ConflictoException(
+                    "Debe registrar una vigencia válida de garantía (días de cobertura y fecha de vencimiento) antes de " + accion + " la orden."
+            );
+        }
+
+        if (garantia.getKmLimiteCobertura() == null || garantia.getKmLimiteCobertura() < garantia.getKmEntrega()) {
+            throw new ConflictoException(
+                    "El kilometraje límite de cobertura debe ser mayor o igual al kilometraje de entrega."
+            );
+        }
+    }
+
+    private int contarChecklistAprobados(GarantiaOrden g) {
+        if (g == null) {
+            return 0;
+        }
+        int total = 0;
+        if (Boolean.TRUE.equals(g.getChkTorqueSeguridad())) total++;
+        if (Boolean.TRUE.equals(g.getChkFrenosTransmision())) total++;
+        if (Boolean.TRUE.equals(g.getChkSistemaElectrico())) total++;
+        if (Boolean.TRUE.equals(g.getChkEstanqueidadEmpaques())) total++;
+        if (Boolean.TRUE.equals(g.getChkPruebaRutaAprobada())) total++;
+        return total;
+    }
+
     private Long serializarCronometroPorMecanico(Long ordenId) {
         if (entityManager == null) {
             return null;
@@ -510,7 +556,7 @@ public class OrdenTrabajoService {
 
         if (ordenIds.isEmpty()) {
             return ordenes.stream()
-                    .map(o -> OrdenTrabajoDto.from(o, ocultarMontos, 0, 0))
+                    .map(o -> OrdenTrabajoDto.from(o, ocultarMontos, 0, 0, "PENDIENTE"))
                     .toList();
         }
 
@@ -524,26 +570,40 @@ public class OrdenTrabajoService {
             }
         }
 
-        Set<Long> ordenesConGarantia = garantiaRepository.findOrdenIdsConGarantia(ordenIds);
-        if (ordenesConGarantia == null) {
-            ordenesConGarantia = Collections.emptySet();
+        Map<Long, GarantiaOrden> garantiaPorOrden = new HashMap<>();
+        List<GarantiaOrden> garantias = garantiaRepository.findByOrdenIdIn(ordenIds);
+        if (garantias != null) {
+            for (GarantiaOrden g : garantias) {
+                if (g != null && g.getOrden() != null && g.getOrden().getId() != null) {
+                    garantiaPorOrden.put(g.getOrden().getId(), g);
+                }
+            }
         }
-        Set<Long> garantiasFinal = ordenesConGarantia;
 
         return ordenes.stream()
                 .map(o -> {
                     Long ordenId = o.getId();
                     int piezas = (ordenId != null) ? piezasPorOrden.getOrDefault(ordenId, 0) : 0;
-                    int checklist = (ordenId != null && garantiasFinal.contains(ordenId)) ? 5 : 0;
-                    return OrdenTrabajoDto.from(o, ocultarMontos, piezas, checklist);
+                    GarantiaOrden garantia = (ordenId != null) ? garantiaPorOrden.get(ordenId) : null;
+                    int checklist = contarChecklistAprobados(garantia);
+                    String estadoGarantia = (garantia != null && garantia.getEstadoGarantia() != null)
+                            ? garantia.getEstadoGarantia().name()
+                            : "PENDIENTE";
+                    return OrdenTrabajoDto.from(o, ocultarMontos, piezas, checklist, estadoGarantia);
                 })
                 .toList();
     }
 
     private OrdenTrabajoDto mapearDtoConConteos(OrdenTrabajo o, boolean ocultarMontos) {
         int piezas = (o.getId() != null) ? ordenRepository.contarPiezasActivas(o.getId()) : 0;
-        int checklist = (o.getId() != null && garantiaRepository.existsByOrdenId(o.getId())) ? 5 : 0;
-        return OrdenTrabajoDto.from(o, ocultarMontos, piezas, checklist);
+        GarantiaOrden garantia = (o.getId() != null)
+                ? garantiaRepository.findByOrdenId(o.getId()).orElse(null)
+                : null;
+        int checklist = contarChecklistAprobados(garantia);
+        String estadoGarantia = (garantia != null && garantia.getEstadoGarantia() != null)
+                ? garantia.getEstadoGarantia().name()
+                : "PENDIENTE";
+        return OrdenTrabajoDto.from(o, ocultarMontos, piezas, checklist, estadoGarantia);
     }
 
     private void registrarActorEnSesionBd(Usuario actual) {
