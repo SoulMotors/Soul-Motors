@@ -236,6 +236,7 @@ import AppShell from '../components/AppShell.vue'
 import ReasignarProveedorModal from '../components/ReasignarProveedorModal.vue'
 import { normalizarRol, obtenerRolActual } from '../utils/authRol'
 import { navItemsPorRol } from '../config/navItems'
+import { extraerMensajeError } from '../utils/apiError'
 import {
   ESTADOS_PEDIDO_PROVEEDOR,
   enviarPedidoProveedor,
@@ -537,7 +538,7 @@ async function onConfirmarReasignacion(payload) {
       : `Pedido #${payload.pedidoId} reasignado correctamente.`
   } catch (err) {
     // Se muestra dentro del modal (sigue abierto), igual que en Incumplir (BUG-15).
-    errorReasignacion.value = err?.response?.data?.message || err?.message || 'No fue posible reasignar el proveedor.'
+    errorReasignacion.value = extraerMensajeError(err, 'No fue posible reasignar el proveedor.')
   } finally {
     enviandoReasignacion.value = false
   }
