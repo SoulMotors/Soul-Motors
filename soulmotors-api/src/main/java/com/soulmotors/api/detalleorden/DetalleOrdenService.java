@@ -75,11 +75,13 @@ public class DetalleOrdenService {
                 && actual.getRol() != Rol.ADMINISTRADOR
                 && orden.getOrdenPadreGarantia() == null) {
             throw new ConflictoException(
-                    "Solo un administrador o una orden de reingreso por garantía puede marcar piezas cubiertas por garantía.");
+                    "Solo un administrador o una orden de reingreso por garant\u00eda puede marcar piezas cubiertas por garant\u00eda.");
         }
 
         Pieza pieza = piezaRepository.findById(request.piezaId())
                 .orElseThrow(() -> new NoEncontradoException("Pieza no encontrada"));
+
+        registrarActorEnSesionBd(actual);
 
         DetalleOrden detalle = new DetalleOrden();
         detalle.setOrden(orden);
@@ -89,7 +91,6 @@ public class DetalleOrdenService {
         detalle.setCubiertoPorGarantia(cubiertoPorGarantia);
         detalle.setEstadoSolicitud(EstadoSolicitud.SOLICITADA);
 
-        registrarActorEnSesionBd(actual);
         return toDto(detalleRepository.save(detalle));
     }
 
@@ -114,9 +115,10 @@ public class DetalleOrdenService {
         DetalleOrden detalle = detalleRepository.findByIdAndOrdenId(detalleId, ordenId)
                 .orElseThrow(() -> new NoEncontradoException("Detalle de orden no encontrado"));
 
-        // Invoca la función SQL atómica de Leider (valida rol, stock, descuenta, congela precio y audita)
-        try {
         registrarActorEnSesionBd(admin);
+
+        // Invoca la funci\u00f3n SQL at\u00f3mica de Leider (valida rol, stock, descuenta, congela precio y audita)
+        try {
             detalleRepository.ejecutarAprobacionAtomica(detalle.getId(), admin.getId());
         } catch (DataAccessException ex) {
             Throwable causa = ex.getMostSpecificCause();
@@ -126,7 +128,7 @@ public class DetalleOrdenService {
             throw new ConflictoException(mensaje);
         }
 
-        // Limpia caché de Hibernate para leer el estado actualizado por la función SQL
+        // Limpia cach\u00e9 de Hibernate para leer el estado actualizado por la funci\u00f3n SQL
         entityManager.flush();
         entityManager.clear();
 
@@ -156,8 +158,8 @@ public class DetalleOrdenService {
             throw new ConflictoException("Solo se pueden rechazar solicitudes en estado SOLICITADA");
         }
 
-        detalle.setEstadoSolicitud(EstadoSolicitud.RECHAZADA);
         registrarActorActualEnSesionBd();
+        detalle.setEstadoSolicitud(EstadoSolicitud.RECHAZADA);
         return toDto(detalleRepository.save(detalle));
     }
 
@@ -174,8 +176,8 @@ public class DetalleOrdenService {
                     "No se puede modificar la mano de obra de una orden que ya tiene un pago registrado.");
         }
 
-        orden.setCostoManoObra(request.costoManoObra());
         registrarActorActualEnSesionBd();
+        orden.setCostoManoObra(request.costoManoObra());
         ordenRepository.save(orden);
 
         return recalcularTotalOrden(ordenId);
@@ -199,15 +201,19 @@ public class DetalleOrdenService {
 
     private void registrarActorActualEnSesionBd() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null || !auth.isAuthenticated() || auth.getName() == null) {
+        if (auth == null) {
+            // Operaci\u00f3n ejecutada internamente por el sistema sin sesi\u00f3n web autenticada
             return;
         }
-        usuarioRepository.findByCorreoOrUsername(auth.getName())
-                .ifPresent(this::registrarActorEnSesionBd);
+        Usuario actual = obtenerUsuarioAutenticadoRequerido();
+        registrarActorEnSesionBd(actual);
     }
 
     private void registrarActorEnSesionBd(Usuario actual) {
-        if (actual != null && actual.getId() != null && entityManager != null) {
+        if (actual == null || actual.getId() == null) {
+            throw new AccessDeniedException("No se pudo verificar la identidad del usuario autenticado.");
+        }
+        if (entityManager != null) {
             var q = entityManager.createNativeQuery("SELECT set_config('app.current_user_id', :uid, true)");
             if (q != null) {
                 q.setParameter("uid", actual.getId().toString()).getSingleResult();
@@ -229,7 +235,7 @@ public class DetalleOrdenService {
             if (orden.getMecanicoAsignado() == null
                     || !actual.getId().equals(orden.getMecanicoAsignado().getId())) {
                 throw new AccessDeniedException(
-                        "No tienes permiso para acceder a una orden que no está asignada a ti.");
+                        "No tienes permiso para acceder a una orden que no est\u00e1 asignada a ti.");
             }
         }
         return actual;

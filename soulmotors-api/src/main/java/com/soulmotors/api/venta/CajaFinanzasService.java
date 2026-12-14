@@ -116,6 +116,7 @@ public class CajaFinanzasService {
     public MovimientoCajaDto registrarMovimientoManual(CrearMovimientoCajaRequest req, String username) {
         Usuario usuario = usuarioRepository.findByUsername(username)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Usuario no encontrado"));
+        registrarActorEnSesionBd(usuario);
 
         String conceptoFinal = (req.categoria() != null && !req.categoria().isBlank())
                 ? "[" + req.categoria().trim().toUpperCase() + "] " + req.concepto().trim()
@@ -187,6 +188,7 @@ public class CajaFinanzasService {
     public Map<String, Object> cobrarOrdenTrabajo(Long ordenId, PagarOrdenRequest req, String username) {
         Usuario usuario = usuarioRepository.findByUsername(username)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Usuario no encontrado"));
+        registrarActorEnSesionBd(usuario);
 
         OrdenTrabajo orden = em.find(OrdenTrabajo.class, ordenId);
         if (orden == null) {
@@ -345,7 +347,10 @@ public class CajaFinanzasService {
     }
 
     private void registrarActorEnSesionBd(Usuario actual) {
-        if (actual != null && actual.getId() != null && em != null) {
+        if (actual == null || actual.getId() == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "No se pudo verificar la identidad del usuario autenticado.");
+        }
+        if (em != null) {
             var q = em.createNativeQuery("SELECT set_config('app.current_user_id', :uid, true)");
             if (q != null) {
                 q.setParameter("uid", actual.getId().toString()).getSingleResult();
