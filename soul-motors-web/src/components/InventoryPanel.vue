@@ -120,8 +120,8 @@
           <span>{{ p.stockMinimo ?? '—' }}</span>
           <span>$ {{ formatCOP(p.price) }}</span>
           <span class="inv-admin-actions">
-            <button type="button" @click="abrirEditarPieza(p)"><Pencil :size="13" /> Editar</button>
-            <button type="button" @click="abrirEntrada(p)"><PackagePlus :size="13" /> Stock</button>
+            <button type="button" :disabled="!idRealPieza(p)" :title="idRealPieza(p) ? '' : 'Pieza sin id del servidor: no se puede editar.'" @click="abrirEditarPieza(p)"><Pencil :size="13" /> Editar</button>
+            <button type="button" :disabled="!idRealPieza(p)" :title="idRealPieza(p) ? '' : 'Pieza sin id del servidor: no se puede registrar entrada.'" @click="abrirEntrada(p)"><PackagePlus :size="13" /> Stock</button>
           </span>
         </div>
       </div>
@@ -199,6 +199,13 @@ const selected = ref(null)
 // BUG-12: gestión de inventario (solo Administrador). El stock actual NO se edita de forma
 // directa: se incrementa mediante entradas (POST /piezas/{id}/entradas).
 const defaultPiezaForm = () => ({ codigo: '', nombre: '', categoria: 'GENERAL', stock: 0, stockMinimo: 3, precio: 0 })
+// Editar/Entrada necesitan el id real del backend. normalizarProductoInventario cae a un id
+// sintetico ('pieza-N') cuando la respuesta no trae id; en ese caso no hay ruta valida.
+const idRealPieza = (p) => {
+  const id = p?.id
+  if (id == null) return false
+  return !(typeof id === 'string' && id.startsWith('pieza-'))
+}
 const showPiezaModal = ref(false)
 const piezaEditando = ref(null)
 const piezaForm = reactive(defaultPiezaForm())
@@ -215,6 +222,7 @@ const abrirCrearPieza = () => {
   showPiezaModal.value = true
 }
 const abrirEditarPieza = (p) => {
+  if (!idRealPieza(p)) return
   piezaEditando.value = p
   Object.assign(piezaForm, {
     codigo: p.code || p.codigo || '',
@@ -265,6 +273,7 @@ const guardarPieza = async () => {
   }
 }
 const abrirEntrada = (p) => {
+  if (!idRealPieza(p)) return
   entradaPieza.value = p
   entradaForm.cantidad = null
   entradaForm.motivo = ''
@@ -394,7 +403,8 @@ const menuItems = computed(() => [
 .inv-admin-head { font-weight: 700; color: var(--text-secondary); font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; }
 .inv-admin-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .inv-admin-actions button { display: inline-flex; align-items: center; gap: 4px; background: transparent; border: 1px solid var(--border-color); border-radius: 8px; padding: 4px 8px; font-size: 12px; cursor: pointer; color: var(--text-primary); }
-.inv-admin-actions button:hover { border-color: #E67E22; color: #E67E22; }
+.inv-admin-actions button:hover:not(:disabled) { border-color: #E67E22; color: #E67E22; }
+.inv-admin-actions button:disabled { opacity: 0.4; cursor: not-allowed; }
 .inv-form { display: flex; flex-direction: column; gap: 4px; }
 .inv-form label { font-size: 13px; font-weight: 600; color: var(--text-secondary); margin-top: 6px; }
 .inv-input { background: var(--input-bg); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 10px; padding: 9px 12px; font-size: 14px; }
