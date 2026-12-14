@@ -379,14 +379,22 @@ export const ordenesService = {
     }
   },
 
-  async crearOrdenTecnico({ vehiculoId, mecanicoAsignadoId, descripcionIngreso, costoManoObra = 0 }) {
+  async crearOrdenTecnico({ vehiculoId, mecanicoAsignadoId, descripcionIngreso, costoManoObra = 0, prioridad = '', kilometrajeIngreso = null }) {
     try {
-      const { data } = await api.post('/ordenes', {
+      const cuerpo = {
         vehiculoId,
         mecanicoAsignadoId,
         descripcionIngreso,
         costoManoObra: Math.max(0, Number(costoManoObra) || 0)
-      })
+      }
+      // prioridad y kilometrajeIngreso son opcionales en el backend (PR #57). Se
+      // envían solo si son válidos; si van vacíos se omiten, de modo que el cableado
+      // es seguro aunque el backend aún no los soporte.
+      const prio = String(prioridad || '').trim().toUpperCase()
+      if (['ALTA', 'MEDIA', 'BAJA'].includes(prio)) cuerpo.prioridad = prio
+      const km = Number(kilometrajeIngreso)
+      if (Number.isInteger(km) && km >= 0) cuerpo.kilometrajeIngreso = km
+      const { data } = await api.post('/ordenes', cuerpo)
       return data?.data && typeof data.data === 'object' ? data.data : data
     } catch (err) {
       throw new Error(extraerMensajeErrorApi(err, 'No se pudo registrar la orden.'))

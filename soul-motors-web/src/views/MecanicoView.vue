@@ -1170,7 +1170,9 @@ const saveRepair = async () => {
         vehiculoId: motoEncontrada.value.id,
         mecanicoAsignadoId,
         descripcionIngreso: f.servicio.trim(),
-        costoManoObra: 0
+        costoManoObra: 0,
+        prioridad: f.prioridad, // 'Alta'/'Media'/'Baja'; el servicio lo normaliza a ALTA/MEDIA/BAJA
+        kilometrajeIngreso: f.km // entero ya validado en el formulario
       })
       const nuevoId = creada?.id ?? null // id real devuelto por POST /ordenes
       const iniciarCronometro = f.startTimer
