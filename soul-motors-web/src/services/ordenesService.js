@@ -392,8 +392,12 @@ export const ordenesService = {
       // es seguro aunque el backend aún no los soporte.
       const prio = String(prioridad || '').trim().toUpperCase()
       if (['ALTA', 'MEDIA', 'BAJA'].includes(prio)) cuerpo.prioridad = prio
-      const km = Number(kilometrajeIngreso)
-      if (Number.isInteger(km) && km >= 0) cuerpo.kilometrajeIngreso = km
+      // Solo se convierte si hay un valor real: null/undefined/'' NO deben enviarse como 0
+      // (se conserva la posibilidad de un 0 explícito cuando corresponda).
+      if (kilometrajeIngreso !== null && kilometrajeIngreso !== undefined && String(kilometrajeIngreso).trim() !== '') {
+        const km = Number(kilometrajeIngreso)
+        if (Number.isInteger(km) && km >= 0) cuerpo.kilometrajeIngreso = km
+      }
       const { data } = await api.post('/ordenes', cuerpo)
       return data?.data && typeof data.data === 'object' ? data.data : data
     } catch (err) {
