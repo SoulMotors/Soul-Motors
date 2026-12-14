@@ -26,6 +26,7 @@ public record OrdenTrabajoDto(
         String prioridad,
         Integer kilometrajeIngreso,
         Integer tiempoTrabajadoMin,
+        Integer tiempoTrabajadoSeg,
         Boolean cronometroActivo,
         OffsetDateTime cronometroInicioAt,
         String descripcionIngreso,
@@ -79,6 +80,10 @@ public record OrdenTrabajoDto(
                 : "PENDIENTE";
         boolean tieneGarantia = !"PENDIENTE".equalsIgnoreCase(estadoGarantiaFinal);
 
+        Integer seg = o.getTiempoTrabajadoSeg() != null
+                ? o.getTiempoTrabajadoSeg()
+                : (o.getTiempoTrabajadoMin() != null ? o.getTiempoTrabajadoMin() * 60 : 0);
+
         return new OrdenTrabajoDto(
                 o.getId(),
                 clienteId,
@@ -97,6 +102,7 @@ public record OrdenTrabajoDto(
                 o.getPrioridad(),
                 o.getKilometrajeIngreso(),
                 o.getTiempoTrabajadoMin(),
+                seg,
                 o.getCronometroActivo(),
                 inicioUtc,
                 o.getDescripcionIngreso(),

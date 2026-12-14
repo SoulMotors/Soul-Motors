@@ -469,12 +469,15 @@ public class OrdenTrabajoService {
 
     public static void detenerCronometroSiActivo(OrdenTrabajo orden, LocalDateTime ahoraUtc) {
         if (Boolean.TRUE.equals(orden.getCronometroActivo())) {
-            int acumulado = orden.getTiempoTrabajadoMin() != null ? orden.getTiempoTrabajadoMin() : 0;
+            int segActual = orden.getTiempoTrabajadoSeg() != null ? orden.getTiempoTrabajadoSeg() : 0;
+            int minActualSeg = orden.getTiempoTrabajadoMin() != null ? orden.getTiempoTrabajadoMin() * 60 : 0;
+            int acumuladoSeg = Math.max(segActual, minActualSeg);
             if (orden.getCronometroInicioAt() != null) {
-                long transcurrido = Math.max(0, Duration.between(orden.getCronometroInicioAt(), ahoraUtc).toMinutes());
-                acumulado += (int) transcurrido;
+                long transcurridoSeg = Math.max(0L, Duration.between(orden.getCronometroInicioAt(), ahoraUtc).getSeconds());
+                acumuladoSeg += (int) transcurridoSeg;
             }
-            orden.setTiempoTrabajadoMin(acumulado);
+            orden.setTiempoTrabajadoSeg(acumuladoSeg);
+            orden.setTiempoTrabajadoMin(acumuladoSeg / 60);
             orden.setCronometroActivo(Boolean.FALSE);
             orden.setCronometroInicioAt(null);
         }

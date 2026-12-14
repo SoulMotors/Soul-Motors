@@ -3,6 +3,7 @@ package com.soulmotors.api.cita;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -96,15 +97,16 @@ public class CitaService {
         String moto = resolverMoto(req.moto(), vehiculo);
         String placa = resolverPlaca(req.placa(), vehiculo);
         String observaciones = Normalizar.opcional(req.observaciones());
+        LocalTime horaNormalizada = normalizarHora(req.hora());
 
-        verificarSinCitaActivaEnHorario(placa, req.fecha(), req.hora(), null);
+        verificarSinCitaActivaEnHorario(placa, req.fecha(), horaNormalizada, null);
 
         Cita cita = new Cita(
                 cliente,
                 vehiculo,
                 clienteNombre,
                 req.fecha(),
-                req.hora(),
+                horaNormalizada,
                 moto,
                 placa,
                 EstadoCita.PROGRAMADA,
@@ -116,7 +118,7 @@ public class CitaService {
         } catch (DataIntegrityViolationException ex) {
             if (esViolacionDuplicidadCita(ex)) {
                 throw new ConflictoException(
-                        "Ya existe una cita activa para la placa " + placa + " el " + req.fecha() + " a las " + req.hora() + ".");
+                        "Ya existe una cita activa para la placa " + placa + " el " + req.fecha() + " a las " + horaNormalizada + ".");
             }
             throw ex;
         }
@@ -134,6 +136,7 @@ public class CitaService {
         Vehiculo vehiculo = resolverVehiculo(req.vehiculoId(), cliente.getId());
         String moto = resolverMoto(req.moto(), vehiculo);
         String placa = resolverPlaca(req.placa(), vehiculo);
+        LocalTime horaNormalizada = normalizarHora(req.hora());
 
         Cita cita = buscarCitaParaActualizar(id);
         verificarHistorialEditable(cita);
@@ -145,7 +148,7 @@ public class CitaService {
         }
 
         if (nuevoEstado != EstadoCita.CANCELADA) {
-            verificarSinCitaActivaEnHorario(placa, req.fecha(), req.hora(), cita.getId());
+            verificarSinCitaActivaEnHorario(placa, req.fecha(), horaNormalizada, cita.getId());
         }
 
         cita.setEstado(nuevoEstado);
@@ -153,7 +156,7 @@ public class CitaService {
         cita.setVehiculo(vehiculo);
         cita.setClienteNombre(resolverClienteNombre(req.cliente(), cliente));
         cita.setFecha(req.fecha());
-        cita.setHora(req.hora());
+        cita.setHora(horaNormalizada);
         cita.setMoto(moto);
         cita.setPlaca(placa);
         if (req.observaciones() != null) {
@@ -165,7 +168,7 @@ public class CitaService {
         } catch (DataIntegrityViolationException ex) {
             if (esViolacionDuplicidadCita(ex)) {
                 throw new ConflictoException(
-                        "Ya existe una cita activa para la placa " + placa + " el " + req.fecha() + " a las " + req.hora() + ".");
+                        "Ya existe una cita activa para la placa " + placa + " el " + req.fecha() + " a las " + horaNormalizada + ".");
             }
             throw ex;
         }
@@ -207,6 +210,10 @@ public class CitaService {
 
         citaRepository.delete(cita);
         citaRepository.flush();
+    }
+
+    private static LocalTime normalizarHora(LocalTime hora) {
+        return hora != null ? hora.truncatedTo(ChronoUnit.MINUTES) : null;
     }
 
     private Cita buscarCitaDetalle(Long id) {

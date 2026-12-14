@@ -92,6 +92,12 @@ public class PiezaController {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.registrarEntrada(id, r));
     }
 
+    @PostMapping("/{id}/salidas")
+    @PreAuthorize("hasRole('ADMINISTRADOR')")
+    public ResponseEntity<PiezaResponse> salida(@PathVariable Long id, @Valid @RequestBody EntradaStockRequest r) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(service.registrarSalida(id, r));
+    }
+
     @GetMapping("/{id}/movimientos")
     @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'GERENTE')")
     public Page<MovimientoResponse> movimientos(@PathVariable Long id,

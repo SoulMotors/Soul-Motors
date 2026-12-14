@@ -57,7 +57,7 @@ class OrdenTrabajoControllerPermisosTest {
         OrdenTrabajoDto dto = new OrdenTrabajoDto(
                 50L, 5L, "Carlos Mendoza", 10L, "CCC789", "Honda", "CB190R", "Honda CB190R",
                 2L, "Mec\u00e1nico Juan", "Mec\u00e1nico Juan", 1L, null,
-                EstadoOrden.DIAGNOSTICO, "MEDIA", 12000, 0, false, null,
+                EstadoOrden.DIAGNOSTICO, "MEDIA", 12000, 0, 0, false, null,
                 "Mantenimiento preventivo general", true, new BigDecimal("50000"), new BigDecimal("50000"),
                 0, 0, false, "PENDIENTE", null, null, null
         );
