@@ -131,6 +131,7 @@
       </div>
 
       <p v-if="errorValidacion" class="error-texto">{{ errorValidacion }}</p>
+      <p v-if="errorBackend" class="error-texto" role="alert">{{ errorBackend }}</p>
 
       <div class="modal-footer">
         <button type="button" class="btn-secundario" :disabled="enviando" @click="cerrar">
@@ -172,6 +173,11 @@ const props = defineProps({
   enviando: {
     type: Boolean,
     default: false
+  },
+  // Error del backend (catch del padre) para mostrarlo dentro del modal (BUG-15).
+  errorBackend: {
+    type: String,
+    default: ''
   }
 });
 
