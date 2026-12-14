@@ -1714,7 +1714,9 @@ CREATE INDEX IF NOT EXISTS idx_cita_fecha_hora ON cita(fecha, hora);
 CREATE INDEX IF NOT EXISTS idx_cita_cliente ON cita(cliente_id);
 CREATE INDEX IF NOT EXISTS idx_cita_vehiculo ON cita(vehiculo_id) WHERE vehiculo_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_cita_placa ON cita(placa);
-
+CREATE UNIQUE INDEX IF NOT EXISTS uq_cita_activa_placa_fecha_hora
+    ON cita (UPPER(placa), fecha, hora)
+    WHERE estado <> 'CANCELADA';
 -- Trigger de actualización automática de actualizado_at
 DROP TRIGGER IF EXISTS trg_cita_actualizado_at ON cita;
 CREATE TRIGGER trg_cita_actualizado_at
@@ -1726,6 +1728,9 @@ DROP TRIGGER IF EXISTS trg_audit_cita ON cita;
 CREATE TRIGGER trg_audit_cita
     AFTER INSERT OR UPDATE OR DELETE ON cita
     FOR EACH ROW EXECUTE FUNCTION fn_audit_log_generico();
+
+
+
 
 
 -- ============================================================================

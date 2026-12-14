@@ -147,7 +147,7 @@ class TareaServiceTest {
     }
 
     @Test
-    void avanzarEstado_porTitular_avanzaDePendienteAEnProcesoYCompletada() {
+    void avanzarEstado_porTitular_adquiereBloqueoForUpdateYAvanzaEstados() {
         autenticar("empleado1");
         Tarea tarea = new Tarea();
         tarea.setId(20L);
@@ -157,15 +157,18 @@ class TareaServiceTest {
         tarea.setPrioridad(PrioridadTarea.BAJA);
         tarea.setEstado(EstadoTarea.PENDIENTE);
 
-        when(tareaRepository.findById(20L)).thenReturn(Optional.of(tarea));
         when(usuarioRepository.findByCorreoOrUsername("empleado1")).thenReturn(Optional.of(mecanico1));
-        when(tareaRepository.save(any(Tarea.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(tareaRepository.findByIdForUpdate(20L)).thenReturn(Optional.of(tarea));
+        when(tareaRepository.saveAndFlush(any(Tarea.class))).thenAnswer(inv -> inv.getArgument(0));
 
         TareaDto paso1 = tareaService.avanzarEstado(20L);
         assertEquals(EstadoTarea.EN_PROCESO, paso1.estado());
 
         TareaDto paso2 = tareaService.avanzarEstado(20L);
         assertEquals(EstadoTarea.COMPLETADA, paso2.estado());
+
+        verify(tareaRepository, times(2)).findByIdForUpdate(20L);
+        verify(tareaRepository, never()).findById(any());
     }
 
     @Test
@@ -176,14 +179,61 @@ class TareaServiceTest {
         tarea.setAsignadoA(mecanico1);
         tarea.setEstado(EstadoTarea.PENDIENTE);
 
-        when(tareaRepository.findById(21L)).thenReturn(Optional.of(tarea));
         when(usuarioRepository.findByCorreoOrUsername("empleado2")).thenReturn(Optional.of(mecanico2));
+        when(tareaRepository.findByIdForUpdate(21L)).thenReturn(Optional.of(tarea));
 
         assertThrows(AccessDeniedException.class, () -> tareaService.avanzarEstado(21L));
+        verify(tareaRepository, never()).saveAndFlush(any());
     }
 
     @Test
-    void transferirPorInasistencia_trasladaTareasActivasYRegistraReasignadoDe() {
+    void cancelar_adquiereBloqueoForUpdateYGuardaConFlush() {
+        Tarea tarea = new Tarea();
+        tarea.setId(22L);
+        tarea.setAsignadoA(mecanico1);
+        tarea.setCreadoPor(admin);
+        tarea.setTitulo("Ajuste de cadena");
+        tarea.setEstado(EstadoTarea.EN_PROCESO);
+
+        when(usuarioRepository.findByCorreoOrUsername("admin")).thenReturn(Optional.of(admin));
+        when(tareaRepository.findByIdForUpdate(22L)).thenReturn(Optional.of(tarea));
+        when(tareaRepository.saveAndFlush(any(Tarea.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        TareaDto res = tareaService.cancelar(22L);
+
+        assertEquals(EstadoTarea.CANCELADA, res.estado());
+        verify(tareaRepository).findByIdForUpdate(22L);
+        verify(tareaRepository).saveAndFlush(tarea);
+    }
+
+    @Test
+    void transferirAutomatico_adquiereBloqueoForUpdateYRegistraReasignadoDe() {
+        LocalDate hoy = LocalDate.now();
+        Tarea tarea = new Tarea();
+        tarea.setId(23L);
+        tarea.setAsignadoA(mecanico1);
+        tarea.setCreadoPor(admin);
+        tarea.setTitulo("Revisión frenos");
+        tarea.setEstado(EstadoTarea.PENDIENTE);
+        tarea.setFechaProgramada(hoy);
+
+        when(usuarioRepository.findByCorreoOrUsername("admin")).thenReturn(Optional.of(admin));
+        when(tareaRepository.findByIdForUpdate(23L)).thenReturn(Optional.of(tarea));
+        when(tareaRepository.consultarCargaEmpleados(eq(hoy), eq("MECANICO"), eq(2L)))
+                .thenReturn(List.<Object[]>of(new Object[]{5L, "Mecánico Pedro", "MECANICO", 0L, 0L, 0L}));
+        when(usuarioRepository.findById(5L)).thenReturn(Optional.of(mecanico2));
+        when(tareaRepository.saveAndFlush(any(Tarea.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        TareaDto res = tareaService.transferirAutomatico(23L);
+
+        assertEquals(Long.valueOf(5L), res.asignadoAId());
+        assertEquals(Long.valueOf(2L), res.reasignadoDeId());
+        verify(tareaRepository).findByIdForUpdate(23L);
+        verify(tareaRepository).saveAndFlush(tarea);
+    }
+
+    @Test
+    void transferirPorInasistencia_trasladaTareasActivasConBloqueoForUpdateYRegistraReasignadoDe() {
         LocalDate hoy = LocalDate.now();
         Tarea t1 = new Tarea();
         t1.setId(30L);
@@ -195,13 +245,13 @@ class TareaServiceTest {
 
         when(usuarioRepository.findByCorreoOrUsername("admin")).thenReturn(Optional.of(admin));
         when(usuarioRepository.findById(2L)).thenReturn(Optional.of(mecanico1));
-        when(tareaRepository.findByAsignadoAIdAndFechaProgramadaAndEstadoIn(
+        when(tareaRepository.findActivasPorAsignadoYFechaForUpdate(
                 eq(2L), eq(hoy), eq(List.of(EstadoTarea.PENDIENTE, EstadoTarea.EN_PROCESO))))
                 .thenReturn(List.of(t1));
         when(tareaRepository.consultarCargaEmpleados(eq(hoy), eq("MECANICO"), eq(2L)))
                 .thenReturn(List.<Object[]>of(new Object[]{5L, "Mecánico Pedro", "MECANICO", 1L, 0L, 1L}));
         when(usuarioRepository.findById(5L)).thenReturn(Optional.of(mecanico2));
-        when(tareaRepository.saveAll(anyList())).thenAnswer(inv -> inv.getArgument(0));
+        when(tareaRepository.saveAllAndFlush(anyList())).thenAnswer(inv -> inv.getArgument(0));
 
         ResultadoTransferenciaDto res = tareaService.transferirPorInasistencia(
                 new TransferirTareasRequest(2L, hoy, false)
@@ -214,7 +264,25 @@ class TareaServiceTest {
         assertEquals(Long.valueOf(5L), t1.getAsignadoA().getId());
         assertEquals(Long.valueOf(2L), t1.getReasignadoDe().getId());
         assertEquals(Long.valueOf(2L), res.detalleTareas().get(0).reasignadoDeId());
+        verify(tareaRepository).findActivasPorAsignadoYFechaForUpdate(
+                2L, hoy, List.of(EstadoTarea.PENDIENTE, EstadoTarea.EN_PROCESO));
+        verify(tareaRepository, never()).findByAsignadoAIdAndFechaProgramadaAndEstadoIn(any(), any(), any());
         verify(ordenTrabajoRepository, never()).findActivasPorMecanicoForUpdate(any(), any());
+    }
+
+    @Test
+    void transferirPorInasistencia_sinTareasNiOrdenesActivasTrasBloqueo_lanzaConflicto() {
+        LocalDate hoy = LocalDate.now();
+        when(usuarioRepository.findByCorreoOrUsername("admin")).thenReturn(Optional.of(admin));
+        when(usuarioRepository.findById(2L)).thenReturn(Optional.of(mecanico1));
+        when(tareaRepository.findActivasPorAsignadoYFechaForUpdate(
+                eq(2L), eq(hoy), eq(List.of(EstadoTarea.PENDIENTE, EstadoTarea.EN_PROCESO))))
+                .thenReturn(List.of());
+
+        assertThrows(ConflictoException.class, () -> tareaService.transferirPorInasistencia(
+                new TransferirTareasRequest(2L, hoy, false)
+        ));
+        verify(tareaRepository, never()).saveAllAndFlush(anyList());
     }
 
     @Test
@@ -255,7 +323,7 @@ class TareaServiceTest {
 
         when(usuarioRepository.findByCorreoOrUsername("admin")).thenReturn(Optional.of(admin));
         when(usuarioRepository.findById(2L)).thenReturn(Optional.of(mecanico1));
-        when(tareaRepository.findByAsignadoAIdAndFechaProgramadaAndEstadoIn(
+        when(tareaRepository.findActivasPorAsignadoYFechaForUpdate(
                 eq(2L), eq(hoy), eq(List.of(EstadoTarea.PENDIENTE, EstadoTarea.EN_PROCESO))))
                 .thenReturn(List.of());
         when(ordenTrabajoRepository.findActivasPorMecanicoForUpdate(2L, estadosTransferibles))
@@ -263,7 +331,6 @@ class TareaServiceTest {
         when(tareaRepository.consultarCargaEmpleados(eq(hoy), eq("MECANICO"), eq(2L)))
                 .thenReturn(List.<Object[]>of(new Object[]{5L, "Mecánico Pedro", "MECANICO", 0L, 0L, 0L}));
         when(usuarioRepository.findById(5L)).thenReturn(Optional.of(mecanico2));
-        when(tareaRepository.saveAll(anyList())).thenReturn(List.of());
         when(ordenTrabajoRepository.saveAllAndFlush(anyList())).thenAnswer(inv -> inv.getArgument(0));
 
         ResultadoTransferenciaDto res = tareaService.transferirPorInasistencia(
@@ -283,6 +350,7 @@ class TareaServiceTest {
         ordenBloqueos.verify(qAdvLock).getSingleResult();
         ordenBloqueos.verify(ordenTrabajoRepository).findActivasPorMecanicoForUpdate(2L, estadosTransferibles);
         ordenBloqueos.verify(ordenTrabajoRepository).saveAllAndFlush(List.of(otConCronometro, otSinCronometro));
+        verify(tareaRepository, never()).saveAllAndFlush(anyList());
         verify(ordenTrabajoRepository, never()).findByMecanicoAsignadoIdOrderByCreadoAtDesc(any());
     }
 
