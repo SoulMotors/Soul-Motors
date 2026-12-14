@@ -4,8 +4,8 @@
     :navItems="navItems"
     :activeKey="activeSection"
     :finanzasAlterno="apartadoFinanzas === 'movimientos'"
-    :title="apartadoFinanzas === 'gerencial' ? 'Panel Gerencial - Dirección General' : 'Panel Administrativo - Control Total'"
-    :subtitle="apartadoFinanzas === 'gerencial' ? 'Análisis de Pérdidas de Ventas, Ingresos del Taller y Comportamiento por Periodo' : 'Supervisión de finanzas, inventario y gestión completa de personal'"
+    :title="tituloPanel"
+    :subtitle="subtituloPanel"
     @navigate="handleNavigate"
     @toggle-finanzas="onToggleFinanzasSidebar"
     @toggle-theme="$emit('toggle-theme')"
@@ -818,6 +818,29 @@ const indicadoresFinanzas = computed(() => {
 
 const activeSection = ref('finanzas')
 const apartadoFinanzas = ref('gerencial')
+
+// Encabezado según la sección activa (BUG-16: Clientes y Credenciales ya no quedan
+// con el título gerencial fijo; cada sección muestra su propio título/subtítulo).
+const META_SECCION = {
+  finanzas: {
+    gerencial: { t: 'Panel Gerencial - Dirección General', s: 'Análisis de Pérdidas de Ventas, Ingresos del Taller y Comportamiento por Periodo' },
+    movimientos: { t: 'Panel Administrativo - Control Total', s: 'Supervisión de finanzas, inventario y gestión completa de personal' }
+  },
+  inventario: { t: 'Inventario de Repuestos', s: 'Catálogo, precios y control de stock del taller' },
+  clientes: { t: 'Fichas de Clientes', s: 'Consulta y registro de clientes del taller' },
+  credenciales: { t: 'Credenciales de Acceso', s: 'Gestión de usuarios y credenciales del sistema' },
+  trabajadores: { t: 'Gestión de Personal', s: 'Administración del equipo de trabajo del taller' }
+}
+const tituloPanel = computed(() => {
+  const m = META_SECCION[activeSection.value]
+  if (!m) return 'Panel Administrativo - Control Total'
+  return activeSection.value === 'finanzas' ? m[apartadoFinanzas.value].t : m.t
+})
+const subtituloPanel = computed(() => {
+  const m = META_SECCION[activeSection.value]
+  if (!m) return 'Supervisión de finanzas, inventario y gestión completa de personal'
+  return activeSection.value === 'finanzas' ? m[apartadoFinanzas.value].s : m.s
+})
 const modoGerencial = ref('ventas')
 const rotacionFiltro = ref('mes')
 const rotacionRango = reactive({ desde: '', hasta: '' })
