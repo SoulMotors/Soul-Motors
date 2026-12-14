@@ -363,6 +363,7 @@ import SolicitudPiezasModal from '../components/SolicitudPiezasModal.vue'
 import { ordenesService, calcularTotalOrden } from '../services/ordenesService'
 import { obtenerRolActual } from '../utils/authRol'
 import { navItemsPorRol } from '../config/navItems'
+import { extraerMensajeError } from '../utils/apiError'
 
 defineProps({ isDarkMode: Boolean })
 const emit = defineEmits(['change-view', 'toggle-theme'])
@@ -434,8 +435,9 @@ const registrarPago = async () => {
     tipoFeedback.value = 'ok'
     pagoExitosoMsg.value = `Pago registrado (${metodoPagoOrden.value}) por ${formatCOP(montoActual)}.`
   } catch (err) {
-    // Muestra el mensaje real del servidor (incluido 409 Conflict) en un banner visible.
-    const msg = err?.response?.data?.message || err?.message || 'No se pudo registrar el pago de la orden.'
+    // Muestra el mensaje real del servidor (formato ApiError: `mensaje`, incluido 409
+    // Conflict) en un banner visible.
+    const msg = extraerMensajeError(err, 'No se pudo registrar el pago de la orden.')
     tipoFeedback.value = 'error'
     mensajeFeedback.value = msg
     pagoError.value = msg
