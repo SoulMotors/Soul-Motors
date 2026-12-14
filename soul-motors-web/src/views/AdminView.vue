@@ -137,27 +137,37 @@
             </div>
           </div>
 
+          <div v-if="resumenBiError" class="fin-aviso">
+            <span>No se pudieron obtener los indicadores del periodo desde el servidor.</span>
+            <button type="button" class="fin-retry" @click="cargarResumenBi">Reintentar</button>
+          </div>
+
           <div class="kpi-top-strip">
             <div class="kpi-top-item">
-              <span>INGRESOS DEL PERIODO</span>
-              <div class="kpi-top-val"><strong>$ {{ formatCOP(kpisResumen.ingresos) }}</strong></div>
+              <span>INGRESOS DEL PERIODO ({{ activeTimeframe.toLowerCase() }})</span>
+              <div class="kpi-top-val"><strong>{{ kpisResumen.ingresos }}</strong></div>
             </div>
             <div class="kpi-top-item">
-              <span>ÓRDENES ATENDIDAS</span>
+              <span>ÓRDENES ATENDIDAS ({{ activeTimeframe.toLowerCase() }})</span>
               <div class="kpi-top-val"><strong>{{ kpisResumen.ordenesAtendidas }}</strong></div>
             </div>
             <div class="kpi-top-item">
               <span>CUMPLIMIENTO DE ENTREGA</span>
-              <div class="kpi-top-val"><strong>{{ kpisResumen.cumplimiento }}%</strong></div>
+              <div class="kpi-top-val"><strong>{{ kpisResumen.cumplimiento }}</strong></div>
             </div>
           </div>
 
           <div v-if="resumenTurno" class="turno-strip">
-            <span class="turno-title">TURNO DE CAJA</span>
+            <span class="turno-title">TURNO DE CAJA (arqueo)</span>
             <span class="turno-metric">Saldo: <strong>$ {{ formatCOP(resumenTurno.saldoTurno) }}</strong></span>
             <span class="turno-metric">Ingresos: <strong class="text-success">$ {{ formatCOP(resumenTurno.ingresos) }}</strong></span>
             <span class="turno-metric">Egresos: <strong class="text-danger">$ {{ formatCOP(resumenTurno.egresos) }}</strong></span>
             <span class="turno-metric">Movimientos: <strong>{{ resumenTurno.totalMovimientos }}</strong></span>
+          </div>
+          <div v-else-if="resumenTurnoError" class="turno-strip fin-aviso">
+            <span class="turno-title">TURNO DE CAJA (arqueo)</span>
+            <span>No disponible desde el servidor.</span>
+            <button type="button" class="fin-retry" @click="cargarResumenTurno">Reintentar</button>
           </div>
 
           <div class="mode-stage">
@@ -788,17 +798,29 @@ const navItems = computed(() => navItemsPorRol(normalizarRol(obtenerRolActual())
 // BUG-11: indicadores reales de Finanzas desde GET /bi/resumen y GET /caja/resumen-turno.
 const esAdministrador = computed(() => normalizarRol(obtenerRolActual()) === 'ADMINISTRADOR')
 const resumenBi = ref(null)
+const resumenBiError = ref(false)   // true = no se pudo obtener del servidor (no es un 0 real)
 const resumenTurno = ref(null)
+const resumenTurnoError = ref(false)
 const kpiFin = computed(() => resumenBi.value?.kpis || {})
+
+// Mapea el selector de periodo del panel al contrato soportado por /bi/resumen.
+const periodoBi = computed(() => ({ Semana: '7d', Mes: '30d', Trimestre: 'mes', 'Año': 'mes' }[activeTimeframe.value] || '30d'))
+
+// Indicadores del periodo seleccionado. Solo se consideran válidos si vienen del backend
+// (desdeApi); el respaldo local se trata como "no disponible" para no confundir un 0 real.
+const biDisponible = computed(() => !resumenBiError.value && !!resumenBi.value)
+const ETIQUETAS_INDICADORES = ['Cumplimiento de entrega', 'Margen del periodo', 'Órdenes en proceso', 'Piezas en alerta de stock']
 const kpisResumen = computed(() => {
+  if (!biDisponible.value) return { ingresos: '—', ordenesAtendidas: '—', cumplimiento: '—' }
   const k = kpiFin.value
   return {
-    ingresos: Number(k.ingresos || 0),
-    ordenesAtendidas: Number(k.ordenesAtendidas || 0),
-    cumplimiento: Math.round(Number(k.cumplimientoEntrega || 0))
+    ingresos: '$ ' + formatCOP(Number(k.ingresos || 0)),
+    ordenesAtendidas: String(Number(k.ordenesAtendidas || 0)),
+    cumplimiento: Math.round(Number(k.cumplimientoEntrega || 0)) + '%'
   }
 })
 const indicadoresFinanzas = computed(() => {
+  if (!biDisponible.value) return ETIQUETAS_INDICADORES.map((label) => ({ label, valor: '—', pct: 0 }))
   const k = kpiFin.value
   const ingresos = Number(k.ingresos || 0)
   const egresos = Number(k.egresos || 0)
@@ -809,12 +831,25 @@ const indicadoresFinanzas = computed(() => {
   const totalOrd = atendidas + enProceso
   const clamp = (n) => Math.max(0, Math.min(100, Math.round(Number(n) || 0)))
   return [
-    { label: 'Cumplimiento de entrega', valor: `${clamp(k.cumplimientoEntrega)}%`, pct: clamp(k.cumplimientoEntrega) },
-    { label: 'Margen del periodo', valor: `${margen}%`, pct: clamp(margen) },
-    { label: 'Órdenes en proceso', valor: String(enProceso), pct: totalOrd > 0 ? clamp((enProceso / totalOrd) * 100) : 0 },
-    { label: 'Piezas en alerta de stock', valor: String(Number(k.stockCritico || 0)), pct: clamp(Number(k.stockCritico || 0) * 20) }
+    { label: ETIQUETAS_INDICADORES[0], valor: `${clamp(k.cumplimientoEntrega)}%`, pct: clamp(k.cumplimientoEntrega) },
+    { label: ETIQUETAS_INDICADORES[1], valor: `${margen}%`, pct: clamp(margen) },
+    { label: ETIQUETAS_INDICADORES[2], valor: String(enProceso), pct: totalOrd > 0 ? clamp((enProceso / totalOrd) * 100) : 0 },
+    { label: ETIQUETAS_INDICADORES[3], valor: String(Number(k.stockCritico || 0)), pct: clamp(Number(k.stockCritico || 0) * 20) }
   ]
 })
+
+// Indicadores del periodo (BI) y arqueo del turno se cargan por separado.
+const cargarResumenBi = async () => {
+  try {
+    const r = await obtenerResumenDashboardBi(periodoBi.value)
+    if (r?.desdeApi) { resumenBi.value = r.datos; resumenBiError.value = false }
+    else { resumenBi.value = null; resumenBiError.value = true }
+  } catch { resumenBi.value = null; resumenBiError.value = true }
+}
+const cargarResumenTurno = async () => {
+  try { resumenTurno.value = await obtenerResumenTurno(); resumenTurnoError.value = false }
+  catch { resumenTurno.value = null; resumenTurnoError.value = true }
+}
 
 const activeSection = ref('finanzas')
 const apartadoFinanzas = ref('gerencial')
@@ -952,10 +987,9 @@ const cargarDatosFinanzas = async () => {
 
     gastosBase.value = Object.entries(gastosDesdeApi).map(([cat, amount]) => ({ cat, amount }))
 
-    // BUG-11: indicadores reales (bi/resumen) y resumen del turno. No bloquean la caja:
-    // si alguno falla, el panel sigue mostrando el resto con su propio respaldo.
-    try { resumenBi.value = (await obtenerResumenDashboardBi('30d'))?.datos || null } catch { resumenBi.value = null }
-    try { resumenTurno.value = await obtenerResumenTurno() } catch { resumenTurno.value = null }
+    // BUG-11: indicadores del periodo (bi/resumen) y arqueo del turno, por separado.
+    // No bloquean la caja: si alguno falla, el panel muestra "—" con opción de reintentar.
+    await Promise.all([cargarResumenBi(), cargarResumenTurno()])
   } catch (err) {
     saldoCajaApi.value = null
     financeTransactions.value = []
@@ -1222,6 +1256,12 @@ const applyFilter = () => {
 }
 const clearCustom = () => { customMode.value = null }
 const selectTimeframe = (t) => { activeTimeframe.value = t }
+
+// BUG-11: al cambiar el periodo se recargan solo los indicadores del periodo (BI),
+// no el arqueo del turno, que es independiente del selector.
+watch(activeTimeframe, () => {
+  if (activeSection.value === 'finanzas') cargarResumenBi()
+})
 watch(activeTimeframe, () => { customMode.value = null })
 
 const hash01 = (str) => {
@@ -1644,6 +1684,30 @@ onUnmounted(() => {
   border-radius: 12px;
   font-size: 13px;
 }
+.fin-aviso {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 10px;
+  padding: 10px 16px;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: rgba(231, 76, 60, 0.08);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.fin-retry {
+  background: transparent;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 4px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--text-primary);
+}
+.fin-retry:hover { border-color: #E67E22; color: #E67E22; }
 .turno-strip .turno-title { font-weight: 700; letter-spacing: 0.04em; color: var(--text-secondary); font-size: 11px; }
 .turno-strip .turno-metric { color: var(--text-secondary); }
 .turno-strip .turno-metric strong { color: var(--text-primary); }
