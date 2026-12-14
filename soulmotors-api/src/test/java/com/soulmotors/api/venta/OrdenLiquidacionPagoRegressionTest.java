@@ -5,6 +5,7 @@ import com.soulmotors.api.detalleorden.ActualizarManoObraRequest;
 import com.soulmotors.api.detalleorden.DetalleOrdenController;
 import com.soulmotors.api.detalleorden.DetalleOrdenRepository;
 import com.soulmotors.api.detalleorden.DetalleOrdenService;
+import com.soulmotors.api.garantia.GarantiaOrdenService;
 import com.soulmotors.api.inventario.repository.PiezaRepository;
 import com.soulmotors.api.orden.EstadoOrden;
 import com.soulmotors.api.orden.OrdenTrabajo;
@@ -35,6 +36,7 @@ class OrdenLiquidacionPagoRegressionTest {
     private MovimientoCajaRepository movRepo;
     private PagoRepository pagoRepo;
     private UsuarioRepository usuarioRepo;
+    private GarantiaOrdenService garantiaOrdenService;
     private EntityManager em;
     private CajaFinanzasService service;
     private Validator validator;
@@ -44,9 +46,10 @@ class OrdenLiquidacionPagoRegressionTest {
         movRepo = mock(MovimientoCajaRepository.class);
         pagoRepo = mock(PagoRepository.class);
         usuarioRepo = mock(UsuarioRepository.class);
+        garantiaOrdenService = mock(GarantiaOrdenService.class);
         em = mock(EntityManager.class);
 
-        service = new CajaFinanzasService(movRepo, pagoRepo, usuarioRepo);
+        service = new CajaFinanzasService(movRepo, pagoRepo, usuarioRepo, garantiaOrdenService);
         ReflectionTestUtils.setField(service, "em", em);
 
         validator = Validation.buildDefaultValidatorFactory().getValidator();
@@ -85,6 +88,20 @@ class OrdenLiquidacionPagoRegressionTest {
         assertEquals("ENTREGADA", resp.get("estado"));
         assertEquals("PAGADO", resp.get("estadoPago"));
         assertEquals(new BigDecimal("40000.00"), resp.get("totalOrden"));
+        verify(garantiaOrdenService).validarChecklistYGarantiaCompletos(19L, "cobrar y entregar");
+    }
+
+    @Test
+    void pagarOrdenConGarantiaIncompletaLanzaConflictoYNoRegistraPago() {
+        configurarEscenarioOrdenFinalizada(19L, "FINALIZADA", false, false, new BigDecimal("40000.00"));
+
+        PagarOrdenRequest req = new PagarOrdenRequest(
+                new BigDecimal("40000.00"), "EFECTIVO", true, null
+        );
+
+        assertThrows(ConflictoException.class, () -> service.cobrarOrdenTrabajo(19L, req, "admin"));
+        verify(pagoRepo, never()).save(any());
+        verify(movRepo, never()).save(any());
     }
 
     @Test
@@ -223,10 +240,12 @@ class OrdenLiquidacionPagoRegressionTest {
         when(qPago.getSingleResult()).thenReturn(yaPagada);
         when(em.createNativeQuery("SELECT EXISTS(SELECT 1 FROM pago WHERE orden_id = :id)")).thenReturn(qPago);
 
-        Query qGarantia = mock(Query.class);
-        when(qGarantia.setParameter("id", ordenId)).thenReturn(qGarantia);
-        when(qGarantia.getSingleResult()).thenReturn(tieneGarantia);
-        when(em.createNativeQuery("SELECT EXISTS(SELECT 1 FROM garantia_orden WHERE orden_id = :id)")).thenReturn(qGarantia);
+        if (!tieneGarantia) {
+            doThrow(new ConflictoException("Debe registrar el Checklist T\u00e9cnico de calidad y los datos de garant\u00eda antes de cobrar y entregar la orden."))
+                    .when(garantiaOrdenService).validarChecklistYGarantiaCompletos(ordenId, "cobrar y entregar");
+        } else {
+            doNothing().when(garantiaOrdenService).validarChecklistYGarantiaCompletos(ordenId, "cobrar y entregar");
+        }
 
         Query qTotal = mock(Query.class);
         when(qTotal.setParameter("id", ordenId)).thenReturn(qTotal);

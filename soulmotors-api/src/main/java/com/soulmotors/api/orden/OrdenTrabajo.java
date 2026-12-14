@@ -1,4 +1,4 @@
- package com.soulmotors.api.orden;
+package com.soulmotors.api.orden;
 
 import com.soulmotors.api.moto.Vehiculo;
 import com.soulmotors.api.usuario.Usuario;
@@ -43,6 +43,9 @@ public class OrdenTrabajo {
     @Column(name = "tiempo_trabajado_min")
     private Integer tiempoTrabajadoMin = 0;
 
+    @Column(name = "tiempo_trabajado_seg", nullable = false)
+    private Integer tiempoTrabajadoSeg = 0;
+
     @Column(name = "cronometro_activo")
     private Boolean cronometroActivo = Boolean.FALSE;
 
@@ -77,6 +80,7 @@ public class OrdenTrabajo {
         this.actualizadoAt = now;
         if (this.prioridad == null) this.prioridad = "MEDIA";
         if (this.tiempoTrabajadoMin == null) this.tiempoTrabajadoMin = 0;
+        if (this.tiempoTrabajadoSeg == null) this.tiempoTrabajadoSeg = 0;
         if (this.cronometroActivo == null) this.cronometroActivo = Boolean.FALSE;
     }
 
@@ -102,6 +106,8 @@ public class OrdenTrabajo {
     public void setKilometrajeIngreso(Integer kilometrajeIngreso) { this.kilometrajeIngreso = kilometrajeIngreso; }
     public Integer getTiempoTrabajadoMin() { return tiempoTrabajadoMin; }
     public void setTiempoTrabajadoMin(Integer tiempoTrabajadoMin) { this.tiempoTrabajadoMin = tiempoTrabajadoMin; }
+    public Integer getTiempoTrabajadoSeg() { return tiempoTrabajadoSeg; }
+    public void setTiempoTrabajadoSeg(Integer tiempoTrabajadoSeg) { this.tiempoTrabajadoSeg = tiempoTrabajadoSeg; }
     public Boolean getCronometroActivo() { return cronometroActivo; }
     public void setCronometroActivo(Boolean cronometroActivo) { this.cronometroActivo = cronometroActivo; }
     public LocalDateTime getCronometroInicioAt() { return cronometroInicioAt; }
