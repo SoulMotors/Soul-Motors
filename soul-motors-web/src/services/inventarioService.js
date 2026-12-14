@@ -107,7 +107,8 @@ export function normalizarProductoInventario(raw, index = 0) {
     nombre: name,
     categoria: category,
     precio: price,
-    imagen: fuente?.imagen || fuente?.image || fuente?.foto || fuente?.urlImagen || '',
+    imagen: fuente?.imagenUrl || fuente?.imagen || fuente?.image || fuente?.foto || fuente?.urlImagen || '',
+    imagenUrl: fuente?.imagenUrl || fuente?.imagen || fuente?.image || fuente?.foto || fuente?.urlImagen || '',
     raw: fuente
   }
 }
@@ -154,6 +155,10 @@ export async function crearPiezaInventario(payload) {
   const stock = Math.max(0, Number(payload?.stock ?? payload?.stockActual ?? 0) || 0)
   const stockMinimo = Math.max(0, Number(payload?.stockMinimo ?? payload?.minStock ?? 3) || 0)
   const precio = Math.max(0, Number(payload?.precio ?? payload?.price ?? 0) || 0)
+  // BUG-12 imágenes: se incluye imagenUrl solo si viene en el payload (puede ser null para
+  // crear sin imagen). Si no viene, no se toca el campo.
+  const incluyeImagen = Object.prototype.hasOwnProperty.call(payload || {}, 'imagenUrl')
+  const imagenUrl = incluyeImagen ? (payload.imagenUrl || null) : undefined
 
   try {
     const { data } = await api.post('/piezas', {
@@ -165,7 +170,8 @@ export async function crearPiezaInventario(payload) {
       stockActual: stock,
       stockMinimo,
       precio,
-      precioVenta: precio
+      precioVenta: precio,
+      ...(incluyeImagen ? { imagenUrl } : {})
     })
     const item = data?.data && typeof data.data === 'object' ? data.data : data
     return normalizarProductoInventario(item && typeof item === 'object' ? item : {
@@ -188,6 +194,10 @@ export async function actualizarPiezaInventario(id, payload) {
   const stock = Math.max(0, Number(payload?.stock ?? payload?.stockActual ?? 0) || 0)
   const stockMinimo = Math.max(0, Number(payload?.stockMinimo ?? payload?.minStock ?? 3) || 0)
   const precio = Math.max(0, Number(payload?.precio ?? payload?.price ?? 0) || 0)
+  // BUG-12 imágenes: en edición se envía imagenUrl solo si viene en el payload. La vista
+  // conserva la URL existente cuando no se cambia la imagen y envía null al retirarla.
+  const incluyeImagen = Object.prototype.hasOwnProperty.call(payload || {}, 'imagenUrl')
+  const imagenUrl = incluyeImagen ? (payload.imagenUrl || null) : undefined
 
   try {
     const { data } = await api.put(`/piezas/${id}`, {
@@ -199,7 +209,8 @@ export async function actualizarPiezaInventario(id, payload) {
       stockActual: stock,
       stockMinimo,
       precio,
-      precioVenta: precio
+      precioVenta: precio,
+      ...(incluyeImagen ? { imagenUrl } : {})
     })
     const item = data?.data && typeof data.data === 'object' ? data.data : data
     return normalizarProductoInventario(item && typeof item === 'object' ? item : {
