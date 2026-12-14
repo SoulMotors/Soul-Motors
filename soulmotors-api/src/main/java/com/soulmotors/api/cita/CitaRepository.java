@@ -47,4 +47,10 @@ public interface CitaRepository extends JpaRepository<Cita, Long> {
             @Param("fecha") LocalDate fecha,
             @Param("hora") LocalTime hora
     );
+
+    boolean existsByPlacaIgnoreCaseAndFechaAndHoraAndEstadoNot(
+            String placa, LocalDate fecha, LocalTime hora, EstadoCita estado);
+
+    boolean existsByPlacaIgnoreCaseAndFechaAndHoraAndEstadoNotAndIdNot(
+            String placa, LocalDate fecha, LocalTime hora, EstadoCita estado, Long id);
 }
