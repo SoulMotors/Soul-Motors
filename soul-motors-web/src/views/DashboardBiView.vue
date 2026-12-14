@@ -20,10 +20,6 @@
         </div>
 
         <div class="bi-controls">
-          <span class="bi-badge" :class="{ online: conectadoApi }">
-            {{ conectadoApi ? 'API BI conectada' : 'Respaldo local (S3-T07 pendiente)' }}
-          </span>
-
           <label class="sr-only" for="selector-periodo">Periodo</label>
           <select id="selector-periodo" v-model="periodo" class="bi-select" :disabled="cargando" @change="cargarDatos">
             <option value="7d">Últimos 7 días</option>

@@ -5,6 +5,7 @@ import com.soulmotors.api.common.NoEncontradoException;
 import com.soulmotors.api.orden.EstadoOrden;
 import com.soulmotors.api.orden.OrdenTrabajo;
 import com.soulmotors.api.orden.OrdenTrabajoRepository;
+import com.soulmotors.api.orden.OrdenTrabajoService;
 import com.soulmotors.api.usuario.Rol;
 import com.soulmotors.api.usuario.Usuario;
 import com.soulmotors.api.usuario.UsuarioRepository;
@@ -17,11 +18,18 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
 
 @Service
 public class TareaService {
+
+    private static final List<EstadoOrden> ESTADOS_ORDEN_TRANSFERIBLES = List.of(
+            EstadoOrden.DIAGNOSTICO,
+            EstadoOrden.PENDIENTE,
+            EstadoOrden.EN_PROCESO
+    );
 
     private final TareaRepository tareaRepository;
     private final UsuarioRepository usuarioRepository;
@@ -120,9 +128,9 @@ public class TareaService {
 
     @Transactional
     public TareaDto avanzarEstado(Long id) {
-        Tarea tarea = buscarTarea(id);
         Usuario actual = obtenerUsuarioAutenticado();
         registrarActorEnSesionBd(actual);
+        Tarea tarea = buscarTareaConBloqueo(id);
 
         boolean esTitular = tarea.getAsignadoA() != null && tarea.getAsignadoA().getId().equals(actual.getId());
         if (!esTitular && actual.getRol() != Rol.ADMINISTRADOR) {
@@ -137,14 +145,14 @@ public class TareaService {
         };
 
         tarea.setEstado(siguiente);
-        return TareaDto.from(tareaRepository.save(tarea));
+        return TareaDto.from(tareaRepository.saveAndFlush(tarea));
     }
 
     @Transactional
     public TareaDto cancelar(Long id) {
-        Tarea tarea = buscarTarea(id);
         Usuario actual = obtenerUsuarioAutenticado();
         registrarActorEnSesionBd(actual);
+        Tarea tarea = buscarTareaConBloqueo(id);
 
         if (tarea.getEstado() == EstadoTarea.COMPLETADA) {
             throw new ConflictoException("No se puede cancelar una tarea que ya fue COMPLETADA.");
@@ -154,14 +162,14 @@ public class TareaService {
         }
 
         tarea.setEstado(EstadoTarea.CANCELADA);
-        return TareaDto.from(tareaRepository.save(tarea));
+        return TareaDto.from(tareaRepository.saveAndFlush(tarea));
     }
 
     @Transactional
     public TareaDto transferirAutomatico(Long id) {
-        Tarea tarea = buscarTarea(id);
         Usuario actual = obtenerUsuarioAutenticado();
         registrarActorEnSesionBd(actual);
+        Tarea tarea = buscarTareaConBloqueo(id);
 
         if (tarea.getEstado() == EstadoTarea.COMPLETADA || tarea.getEstado() == EstadoTarea.CANCELADA) {
             throw new ConflictoException("Solo se pueden transferir tareas en estado PENDIENTE o EN_PROCESO.");
@@ -175,12 +183,15 @@ public class TareaService {
 
         tarea.setReasignadoDe(tarea.getAsignadoA());
         tarea.setAsignadoA(receptor);
-        return TareaDto.from(tareaRepository.save(tarea));
+        return TareaDto.from(tareaRepository.saveAndFlush(tarea));
     }
 
     @Transactional
     public ResultadoTransferenciaDto transferirPorInasistencia(TransferirTareasRequest req) {
         Usuario actual = obtenerUsuarioAutenticado();
+        if (actual.getRol() != Rol.ADMINISTRADOR) {
+            throw new AccessDeniedException("Solo un ADMINISTRADOR puede transferir carga por inasistencia.");
+        }
         registrarActorEnSesionBd(actual);
 
         Usuario ausente = usuarioRepository.findById(req.empleadoAusenteId())
@@ -189,16 +200,15 @@ public class TareaService {
         LocalDate fecha = req.fecha() != null ? req.fecha() : LocalDate.now();
         List<EstadoTarea> estadosActivos = List.of(EstadoTarea.PENDIENTE, EstadoTarea.EN_PROCESO);
 
-        List<Tarea> tareasActivas = tareaRepository.findByAsignadoAIdAndFechaProgramadaAndEstadoIn(
+        List<Tarea> tareasActivas = tareaRepository.findActivasPorAsignadoYFechaForUpdate(
                 ausente.getId(), fecha, estadosActivos);
 
-        List<OrdenTrabajo> ordenesActivas = req.incluirOrdenesTrabajo()
-                ? ordenTrabajoRepository.findByMecanicoAsignadoIdOrderByCreadoAtDesc(ausente.getId()).stream()
-                        .filter(o -> o.getEstado() == EstadoOrden.DIAGNOSTICO
-                                || o.getEstado() == EstadoOrden.PENDIENTE
-                                || o.getEstado() == EstadoOrden.EN_PROCESO)
-                        .toList()
-                : List.of();
+        List<OrdenTrabajo> ordenesActivas = List.of();
+        if (req.incluirOrdenesTrabajo()) {
+            OrdenTrabajoService.adquirirLockCronometroMecanico(entityManager, ausente.getId());
+            ordenesActivas = ordenTrabajoRepository.findActivasPorMecanicoForUpdate(
+                    ausente.getId(), ESTADOS_ORDEN_TRANSFERIBLES);
+        }
 
         if (tareasActivas.isEmpty() && ordenesActivas.isEmpty()) {
             throw new ConflictoException("El mecánico " + ausente.getNombre() + " no tiene tareas ni órdenes activas para transferir.");
@@ -208,17 +218,29 @@ public class TareaService {
         Usuario receptor = usuarioRepository.findById(menorCarga.usuarioId())
                 .orElseThrow(() -> new NoEncontradoException("No existe el mecánico receptor con id=" + menorCarga.usuarioId()));
 
-        for (Tarea t : tareasActivas) {
-            t.setReasignadoDe(t.getAsignadoA());
-            t.setAsignadoA(receptor);
+        if (!receptor.isActivo() || receptor.getRol() != Rol.MECANICO) {
+            throw new ConflictoException("El mecánico receptor debe tener rol MECANICO y estar activo.");
         }
-        List<Tarea> tareasGuardadas = tareaRepository.saveAll(tareasActivas);
 
-        for (OrdenTrabajo ot : ordenesActivas) {
-            ot.setMecanicoAsignado(receptor);
+        List<Tarea> tareasGuardadas = List.of();
+        if (!tareasActivas.isEmpty()) {
+            for (Tarea t : tareasActivas) {
+                t.setReasignadoDe(t.getAsignadoA());
+                t.setAsignadoA(receptor);
+            }
+            tareasGuardadas = tareaRepository.saveAllAndFlush(tareasActivas);
         }
+
         if (!ordenesActivas.isEmpty()) {
-            ordenTrabajoRepository.saveAll(ordenesActivas);
+            LocalDateTime ahoraUtc = OrdenTrabajoService.ahoraUtc();
+            for (OrdenTrabajo ot : ordenesActivas) {
+                if (ot.getMecanicoAsignado() == null
+                        || !ot.getMecanicoAsignado().getId().equals(receptor.getId())) {
+                    OrdenTrabajoService.detenerCronometroSiActivo(ot, ahoraUtc);
+                }
+                ot.setMecanicoAsignado(receptor);
+            }
+            ordenTrabajoRepository.saveAllAndFlush(ordenesActivas);
         }
 
         return new ResultadoTransferenciaDto(
@@ -240,18 +262,20 @@ public class TareaService {
         return candidatos.get(0);
     }
 
-    private Tarea buscarTarea(Long id) {
-        return tareaRepository.findById(id)
+    private Tarea buscarTareaConBloqueo(Long id) {
+        return tareaRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new NoEncontradoException("No existe la tarea con id=" + id));
     }
 
     private Usuario obtenerUsuarioAutenticado() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null || auth.getName() == null) {
+        if (auth == null || !auth.isAuthenticated()
+                || auth.getName() == null || auth.getName().isBlank()
+                || "anonymousUser".equalsIgnoreCase(auth.getName())) {
             throw new AccessDeniedException("Usuario no autenticado.");
         }
-        return usuarioRepository.findByUsername(auth.getName())
-                .orElseThrow(() -> new NoEncontradoException("Usuario autenticado no encontrado: " + auth.getName()));
+        return usuarioRepository.findByCorreoOrUsername(auth.getName())
+                .orElseThrow(() -> new AccessDeniedException("No se pudo verificar la identidad del usuario autenticado."));
     }
 
     private void registrarActorEnSesionBd(Usuario usuario) {

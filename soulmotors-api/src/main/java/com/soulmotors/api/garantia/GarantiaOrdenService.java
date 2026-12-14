@@ -8,6 +8,7 @@ import com.soulmotors.api.orden.OrdenTrabajoRepository;
 import com.soulmotors.api.usuario.Rol;
 import com.soulmotors.api.usuario.Usuario;
 import com.soulmotors.api.usuario.UsuarioRepository;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -36,11 +37,10 @@ public class GarantiaOrdenService {
         OrdenTrabajo orden = ordenRepository.findById(ordenId)
                 .orElseThrow(() -> new NoEncontradoException("No existe la orden de trabajo con id=" + ordenId));
 
-        Usuario actual = obtenerUsuarioAutenticado();
-        if (actual != null && actual.getRol() == Rol.MECANICO
-                && !orden.getMecanicoAsignado().getId().equals(actual.getId())) {
-            throw new AccessDeniedException("No tienes permiso para consultar la garantía de una orden asignada a otro mecánico.");
-        }
+        validarTitularidadMecanico(
+                orden,
+                "No tienes permiso para consultar la garantía de una orden asignada a otro mecánico."
+        );
 
         GarantiaOrden garantia = garantiaRepository.findByOrdenId(ordenId)
                 .orElseThrow(() -> new NoEncontradoException("La orden id=" + ordenId + " aún no tiene certificado de garantía."));
@@ -49,17 +49,22 @@ public class GarantiaOrdenService {
 
     @Transactional
     public GarantiaDto registrarChecklistYGarantia(Long ordenId, EmitirGarantiaRequest req) {
-        OrdenTrabajo orden = ordenRepository.findById(ordenId)
+        OrdenTrabajo orden = ordenRepository.findByIdForUpdate(ordenId)
                 .orElseThrow(() -> new NoEncontradoException("No existe la orden de trabajo con id=" + ordenId));
+
+        validarTitularidadMecanico(
+                orden,
+                "Solo el mecánico asignado o un administrador puede registrar el checklist."
+        );
 
         if (orden.getEstado() == EstadoOrden.ENTREGADA || orden.getEstado() == EstadoOrden.CANCELADA) {
             throw new ConflictoException("No se puede modificar el checklist de una orden en estado " + orden.getEstado());
         }
 
-        Usuario actual = obtenerUsuarioAutenticado();
-        if (actual != null && actual.getRol() == Rol.MECANICO
-                && !orden.getMecanicoAsignado().getId().equals(actual.getId())) {
-            throw new AccessDeniedException("Solo el mecánico asignado o un administrador puede registrar el checklist.");
+        if (garantiaRepository.existsByOrdenId(ordenId)) {
+            throw new ConflictoException(
+                    "La orden id=" + ordenId + " ya cuenta con un certificado de garantía registrado y no puede recertificarse."
+            );
         }
 
         boolean todosAprobados = Boolean.TRUE.equals(req.chkTorqueSeguridad())
@@ -78,7 +83,7 @@ public class GarantiaOrdenService {
 
         int dias = (req.diasCobertura() != null) ? req.diasCobertura() : 30;
 
-        GarantiaOrden garantia = garantiaRepository.findByOrdenId(ordenId).orElseGet(GarantiaOrden::new);
+        GarantiaOrden garantia = new GarantiaOrden();
         garantia.setOrden(orden);
         garantia.setKmEntrega(req.kmEntrega());
         garantia.setDiasCobertura(dias);
@@ -93,7 +98,13 @@ public class GarantiaOrdenService {
         garantia.setObservacionesTecnicas(req.observacionesTecnicas());
         garantia.setEstadoGarantia(EstadoGarantia.VIGENTE);
 
-        return GarantiaDto.from(garantiaRepository.save(garantia));
+        try {
+            return GarantiaDto.from(garantiaRepository.saveAndFlush(garantia));
+        } catch (DataIntegrityViolationException ex) {
+            throw new ConflictoException(
+                    "La orden id=" + ordenId + " ya cuenta con un certificado de garantía registrado y no puede recertificarse."
+            );
+        }
     }
 
     @Transactional
@@ -104,11 +115,23 @@ public class GarantiaOrdenService {
         return GarantiaDto.from(garantiaRepository.save(garantia));
     }
 
-    private Usuario obtenerUsuarioAutenticado() {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null || !auth.isAuthenticated()) {
-            return null;
+    private void validarTitularidadMecanico(OrdenTrabajo orden, String mensajeDenegado) {
+        Usuario actual = obtenerUsuarioAutenticadoRequerido();
+        if (actual.getRol() == Rol.MECANICO
+                && (orden.getMecanicoAsignado() == null
+                || !orden.getMecanicoAsignado().getId().equals(actual.getId()))) {
+            throw new AccessDeniedException(mensajeDenegado);
         }
-        return usuarioRepository.findByUsername(auth.getName()).orElse(null);
+    }
+
+    private Usuario obtenerUsuarioAutenticadoRequerido() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !auth.isAuthenticated()
+                || auth.getName() == null || auth.getName().isBlank()
+                || "anonymousUser".equalsIgnoreCase(auth.getName())) {
+            throw new AccessDeniedException("Usuario no autenticado.");
+        }
+        return usuarioRepository.findByCorreoOrUsername(auth.getName())
+                .orElseThrow(() -> new AccessDeniedException("No se pudo verificar la identidad del usuario autenticado."));
     }
 }

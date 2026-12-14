@@ -9,7 +9,6 @@
     <div class="modal-card">
       <div class="modal-header">
         <div>
-          <p class="modal-eyebrow">S3-T06b · Reasignación de Proveedor</p>
           <h3 id="titulo-modal-reasignar">
             Pedido #{{ pedido.id }} — {{ pedido.proveedorNombre }}
           </h3>
@@ -132,6 +131,7 @@
       </div>
 
       <p v-if="errorValidacion" class="error-texto">{{ errorValidacion }}</p>
+      <p v-if="errorBackend" class="error-texto" role="alert">{{ errorBackend }}</p>
 
       <div class="modal-footer">
         <button type="button" class="btn-secundario" :disabled="enviando" @click="cerrar">
@@ -173,6 +173,11 @@ const props = defineProps({
   enviando: {
     type: Boolean,
     default: false
+  },
+  // Error del backend (catch del padre) para mostrarlo dentro del modal (BUG-15).
+  errorBackend: {
+    type: String,
+    default: ''
   }
 });
 

@@ -23,7 +23,7 @@ public class OrdenTrabajoController {
         this.tareaService = tareaService;
     }
 
-   @GetMapping
+    @GetMapping
     @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'MECANICO', 'GERENTE')")
     public List<OrdenTrabajoDto> listar(@RequestParam(required = false) EstadoOrden estado) {
         return ordenService.listar(estado);
@@ -37,7 +37,7 @@ public class OrdenTrabajoController {
         return ordenService.listarMisOrdenesTecnico(q, soloActivas);
     }
 
-  @GetMapping("/{id}")
+    @GetMapping("/{id}")
     @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'MECANICO', 'GERENTE')")
     public OrdenTrabajoDto obtener(@PathVariable Long id) {
         return ordenService.obtenerPorId(id);
@@ -81,7 +81,6 @@ public class OrdenTrabajoController {
                                              @Valid @RequestBody ReasignarMecanicoRequest request) {
         return ordenService.reasignarMecanico(id, request.mecanicoAsignadoId());
     }
-
 
     @PatchMapping("/{id}/avanzar")
     @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'MECANICO')")
