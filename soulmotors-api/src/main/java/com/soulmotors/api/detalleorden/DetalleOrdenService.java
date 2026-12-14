@@ -89,6 +89,7 @@ public class DetalleOrdenService {
         detalle.setCubiertoPorGarantia(cubiertoPorGarantia);
         detalle.setEstadoSolicitud(EstadoSolicitud.SOLICITADA);
 
+        registrarActorEnSesionBd(actual);
         return toDto(detalleRepository.save(detalle));
     }
 
@@ -115,6 +116,7 @@ public class DetalleOrdenService {
 
         // Invoca la función SQL atómica de Leider (valida rol, stock, descuenta, congela precio y audita)
         try {
+        registrarActorEnSesionBd(admin);
             detalleRepository.ejecutarAprobacionAtomica(detalle.getId(), admin.getId());
         } catch (DataAccessException ex) {
             Throwable causa = ex.getMostSpecificCause();
@@ -155,6 +157,7 @@ public class DetalleOrdenService {
         }
 
         detalle.setEstadoSolicitud(EstadoSolicitud.RECHAZADA);
+        registrarActorActualEnSesionBd();
         return toDto(detalleRepository.save(detalle));
     }
 
@@ -172,6 +175,7 @@ public class DetalleOrdenService {
         }
 
         orden.setCostoManoObra(request.costoManoObra());
+        registrarActorActualEnSesionBd();
         ordenRepository.save(orden);
 
         return recalcularTotalOrden(ordenId);
@@ -191,6 +195,24 @@ public class DetalleOrdenService {
         orden.setTotalOrden(resumen.totalOrden());
         ordenRepository.save(orden);
         return resumen;
+    }
+
+    private void registrarActorActualEnSesionBd() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !auth.isAuthenticated() || auth.getName() == null) {
+            return;
+        }
+        usuarioRepository.findByCorreoOrUsername(auth.getName())
+                .ifPresent(this::registrarActorEnSesionBd);
+    }
+
+    private void registrarActorEnSesionBd(Usuario actual) {
+        if (actual != null && actual.getId() != null && entityManager != null) {
+            var q = entityManager.createNativeQuery("SELECT set_config('app.current_user_id', :uid, true)");
+            if (q != null) {
+                q.setParameter("uid", actual.getId().toString()).getSingleResult();
+            }
+        }
     }
 
     private boolean tienePagoRegistrado(Long ordenId) {

@@ -8,6 +8,8 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,7 +27,10 @@ import com.soulmotors.api.inventario.model.TipoMovimiento;
 import com.soulmotors.api.inventario.model.TipoPieza;
 import com.soulmotors.api.inventario.repository.MovInventarioRepository;
 import com.soulmotors.api.inventario.repository.PiezaRepository;
+import com.soulmotors.api.usuario.UsuarioRepository;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 
@@ -35,9 +40,14 @@ public class PiezaService {
 
     private final PiezaRepository piezaRepo;
     private final MovInventarioRepository movRepo;
+    private final UsuarioRepository usuarioRepository;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     @Transactional
     public PiezaResponse crear(PiezaRequest r) {
+        registrarActorActualEnSesionBd();
         String skuLimpio = r.sku().trim();
         if (piezaRepo.existsBySkuIgnoreCase(skuLimpio)) {
             throw new ConflictException("Ya existe una pieza con el SKU " + skuLimpio);
@@ -113,6 +123,7 @@ public class PiezaService {
 
     @Transactional
     public PiezaResponse actualizar(Long id, PiezaRequest r) {
+        registrarActorActualEnSesionBd();
         Pieza p = buscar(id);
         String skuLimpio = r.sku().trim();
         if (piezaRepo.existsBySkuIgnoreCaseAndIdNot(skuLimpio, id)) {
@@ -133,12 +144,14 @@ public class PiezaService {
 
     @Transactional
     public void desactivar(Long id) {
+        registrarActorActualEnSesionBd();
         Pieza p = buscar(id);
         piezaRepo.delete(p);
     }
 
     @Transactional
     public PiezaResponse registrarEntrada(Long id, EntradaStockRequest r) {
+        registrarActorActualEnSesionBd();
         if (r.cantidad() == null || r.cantidad() <= 0) {
             throw new BusinessException("La cantidad debe ser mayor a 0");
         }
@@ -163,6 +176,22 @@ public class PiezaService {
                         m.getTipoMovimiento(),
                         m.getCantidad(),
                         m.getCreadoAt()));
+    }
+
+    private void registrarActorActualEnSesionBd() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !auth.isAuthenticated() || auth.getName() == null || entityManager == null) {
+            return;
+        }
+        usuarioRepository.findByCorreoOrUsername(auth.getName())
+                .ifPresent(u -> {
+                    if (u.getId() != null) {
+                        var q = entityManager.createNativeQuery("SELECT set_config('app.current_user_id', :uid, true)");
+                        if (q != null) {
+                            q.setParameter("uid", u.getId().toString()).getSingleResult();
+                        }
+                    }
+                });
     }
 
     private Pieza buscar(Long id) {

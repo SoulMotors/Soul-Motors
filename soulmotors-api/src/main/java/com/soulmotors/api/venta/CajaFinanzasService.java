@@ -344,6 +344,15 @@ public class CajaFinanzasService {
         }).toList();
     }
 
+    private void registrarActorEnSesionBd(Usuario actual) {
+        if (actual != null && actual.getId() != null && em != null) {
+            var q = em.createNativeQuery("SELECT set_config('app.current_user_id', :uid, true)");
+            if (q != null) {
+                q.setParameter("uid", actual.getId().toString()).getSingleResult();
+            }
+        }
+    }
+
     private BigDecimal toBigDecimal(Object val) {
         if (val == null) return BigDecimal.ZERO;
         if (val instanceof BigDecimal bd) return bd;
