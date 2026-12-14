@@ -1389,11 +1389,16 @@ ALTER TABLE pieza
     ADD CONSTRAINT chk_pieza_stock_maximo
     CHECK (stock_maximo IS NULL OR stock_maximo >= stock_minimo);
 
+-- ============================================================================
+-- AJUSTE CRONÓMETRO ORDEN_TRABAJO — Precisión en segundos (PR #57)
+-- 100 % aditivo y compatible con spring.jpa.hibernate.ddl-auto=validate
+-- ============================================================================
 -- 3. Brecha #6: Prioridad, kilometraje y cronómetro real en orden_trabajo
 ALTER TABLE orden_trabajo
     ADD COLUMN IF NOT EXISTS prioridad VARCHAR(15) NOT NULL DEFAULT 'MEDIA',
     ADD COLUMN IF NOT EXISTS kilometraje_ingreso INT NULL,
     ADD COLUMN IF NOT EXISTS tiempo_trabajado_min INT NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS tiempo_trabajado_seg INT NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS cronometro_activo BOOLEAN NOT NULL DEFAULT FALSE,
     ADD COLUMN IF NOT EXISTS cronometro_inicio_at TIMESTAMP NULL;
 
@@ -1406,6 +1411,11 @@ ALTER TABLE orden_trabajo DROP CONSTRAINT IF EXISTS chk_ot_tiempo_trabajado;
 ALTER TABLE orden_trabajo
     ADD CONSTRAINT chk_ot_tiempo_trabajado
     CHECK (tiempo_trabajado_min >= 0);
+
+ALTER TABLE orden_trabajo DROP CONSTRAINT IF EXISTS chk_ot_tiempo_trabajado_seg;
+ALTER TABLE orden_trabajo
+    ADD CONSTRAINT chk_ot_tiempo_trabajado_seg
+    CHECK (tiempo_trabajado_seg >= 0);
 
 -- 4. Brecha #8: Urgencia en solicitudes de repuestos (detalle_orden)
 ALTER TABLE detalle_orden
