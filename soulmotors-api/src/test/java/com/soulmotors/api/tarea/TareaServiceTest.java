@@ -1,14 +1,20 @@
 package com.soulmotors.api.tarea;
 
 import com.soulmotors.api.common.ConflictoException;
+import com.soulmotors.api.orden.EstadoOrden;
+import com.soulmotors.api.orden.OrdenTrabajo;
 import com.soulmotors.api.orden.OrdenTrabajoRepository;
+import com.soulmotors.api.orden.OrdenTrabajoService;
 import com.soulmotors.api.usuario.Rol;
 import com.soulmotors.api.usuario.Usuario;
 import com.soulmotors.api.usuario.UsuarioRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.Query;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -19,6 +25,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 
@@ -60,7 +68,7 @@ class TareaServiceTest {
 
     @Test
     void crear_sinAsignadoExplicito_asignaAlMecanicoConMenorCarga() {
-        when(usuarioRepository.findByUsername("admin")).thenReturn(Optional.of(admin));
+        when(usuarioRepository.findByCorreoOrUsername("admin")).thenReturn(Optional.of(admin));
         List<Object[]> carga = List.<Object[]>of(
                 new Object[]{5L, "Mecánico Pedro", "MECANICO", 0L, 1L, 1L},
                 new Object[]{2L, "Mecánico Juan", "MECANICO", 2L, 2L, 4L}
@@ -89,7 +97,7 @@ class TareaServiceTest {
     @Test
     void crear_aUsuarioNoMecanicoOInactivo_lanzaConflicto() {
         Usuario gerente = crearUsuario(3L, "Gerente", "gerente1", Rol.GERENTE, true);
-        when(usuarioRepository.findByUsername("admin")).thenReturn(Optional.of(admin));
+        when(usuarioRepository.findByCorreoOrUsername("admin")).thenReturn(Optional.of(admin));
         when(usuarioRepository.findById(3L)).thenReturn(Optional.of(gerente));
 
         CrearTareaRequest req = new CrearTareaRequest(
@@ -126,7 +134,7 @@ class TareaServiceTest {
         media.setEstado(EstadoTarea.PENDIENTE);
         media.setFechaProgramada(hoy);
 
-        when(usuarioRepository.findByUsername("empleado1")).thenReturn(Optional.of(mecanico1));
+        when(usuarioRepository.findByCorreoOrUsername("empleado1")).thenReturn(Optional.of(mecanico1));
         when(tareaRepository.findByAsignadoAIdOrderByFechaProgramadaAscIdDesc(2L))
                 .thenReturn(List.of(baja, media, alta));
 
@@ -150,7 +158,7 @@ class TareaServiceTest {
         tarea.setEstado(EstadoTarea.PENDIENTE);
 
         when(tareaRepository.findById(20L)).thenReturn(Optional.of(tarea));
-        when(usuarioRepository.findByUsername("empleado1")).thenReturn(Optional.of(mecanico1));
+        when(usuarioRepository.findByCorreoOrUsername("empleado1")).thenReturn(Optional.of(mecanico1));
         when(tareaRepository.save(any(Tarea.class))).thenAnswer(inv -> inv.getArgument(0));
 
         TareaDto paso1 = tareaService.avanzarEstado(20L);
@@ -169,7 +177,7 @@ class TareaServiceTest {
         tarea.setEstado(EstadoTarea.PENDIENTE);
 
         when(tareaRepository.findById(21L)).thenReturn(Optional.of(tarea));
-        when(usuarioRepository.findByUsername("empleado2")).thenReturn(Optional.of(mecanico2));
+        when(usuarioRepository.findByCorreoOrUsername("empleado2")).thenReturn(Optional.of(mecanico2));
 
         assertThrows(AccessDeniedException.class, () -> tareaService.avanzarEstado(21L));
     }
@@ -185,7 +193,7 @@ class TareaServiceTest {
         t1.setEstado(EstadoTarea.PENDIENTE);
         t1.setFechaProgramada(hoy);
 
-        when(usuarioRepository.findByUsername("admin")).thenReturn(Optional.of(admin));
+        when(usuarioRepository.findByCorreoOrUsername("admin")).thenReturn(Optional.of(admin));
         when(usuarioRepository.findById(2L)).thenReturn(Optional.of(mecanico1));
         when(tareaRepository.findByAsignadoAIdAndFechaProgramadaAndEstadoIn(
                 eq(2L), eq(hoy), eq(List.of(EstadoTarea.PENDIENTE, EstadoTarea.EN_PROCESO))))
@@ -202,9 +210,91 @@ class TareaServiceTest {
         assertEquals(Long.valueOf(2L), res.empleadoAusenteId());
         assertEquals(Long.valueOf(5L), res.empleadoReceptorId());
         assertEquals(1, res.tareasTransferidas());
+        assertEquals(0, res.ordenesTransferidas());
         assertEquals(Long.valueOf(5L), t1.getAsignadoA().getId());
         assertEquals(Long.valueOf(2L), t1.getReasignadoDe().getId());
         assertEquals(Long.valueOf(2L), res.detalleTareas().get(0).reasignadoDeId());
+        verify(ordenTrabajoRepository, never()).findActivasPorMecanicoForUpdate(any(), any());
+    }
+
+    @Test
+    void transferirPorInasistencia_conOrdenesActivas_adquiereLockDetieneCronometroYReasignaForUpdate() {
+        LocalDate hoy = LocalDate.now();
+        EntityManager em = mock(EntityManager.class);
+        ReflectionTestUtils.setField(tareaService, "entityManager", em);
+
+        Query qSetActor = mock(Query.class);
+        Query qAdvLock = mock(Query.class);
+
+        when(em.createNativeQuery("SELECT set_config('app.current_user_id', :uid, true)")).thenReturn(qSetActor);
+        when(qSetActor.setParameter("uid", "1")).thenReturn(qSetActor);
+        when(qSetActor.getSingleResult()).thenReturn("1");
+
+        when(em.createNativeQuery("SELECT 1 FROM (SELECT pg_advisory_xact_lock(:lockKey)) AS l")).thenReturn(qAdvLock);
+        when(qAdvLock.setParameter("lockKey", OrdenTrabajoService.LOCK_CRONOMETRO_NAMESPACE + 2L)).thenReturn(qAdvLock);
+        when(qAdvLock.getSingleResult()).thenReturn(1);
+
+        OrdenTrabajo otConCronometro = new OrdenTrabajo();
+        ReflectionTestUtils.setField(otConCronometro, "id", 101L);
+        otConCronometro.setMecanicoAsignado(mecanico1);
+        otConCronometro.setEstado(EstadoOrden.EN_PROCESO);
+        otConCronometro.setTiempoTrabajadoMin(10);
+        otConCronometro.setCronometroActivo(Boolean.TRUE);
+        otConCronometro.setCronometroInicioAt(LocalDateTime.now(ZoneOffset.UTC).minusMinutes(12));
+
+        OrdenTrabajo otSinCronometro = new OrdenTrabajo();
+        ReflectionTestUtils.setField(otSinCronometro, "id", 102L);
+        otSinCronometro.setMecanicoAsignado(mecanico1);
+        otSinCronometro.setEstado(EstadoOrden.PENDIENTE);
+        otSinCronometro.setTiempoTrabajadoMin(0);
+        otSinCronometro.setCronometroActivo(Boolean.FALSE);
+
+        List<EstadoOrden> estadosTransferibles = List.of(
+                EstadoOrden.DIAGNOSTICO, EstadoOrden.PENDIENTE, EstadoOrden.EN_PROCESO
+        );
+
+        when(usuarioRepository.findByCorreoOrUsername("admin")).thenReturn(Optional.of(admin));
+        when(usuarioRepository.findById(2L)).thenReturn(Optional.of(mecanico1));
+        when(tareaRepository.findByAsignadoAIdAndFechaProgramadaAndEstadoIn(
+                eq(2L), eq(hoy), eq(List.of(EstadoTarea.PENDIENTE, EstadoTarea.EN_PROCESO))))
+                .thenReturn(List.of());
+        when(ordenTrabajoRepository.findActivasPorMecanicoForUpdate(2L, estadosTransferibles))
+                .thenReturn(List.of(otConCronometro, otSinCronometro));
+        when(tareaRepository.consultarCargaEmpleados(eq(hoy), eq("MECANICO"), eq(2L)))
+                .thenReturn(List.<Object[]>of(new Object[]{5L, "Mecánico Pedro", "MECANICO", 0L, 0L, 0L}));
+        when(usuarioRepository.findById(5L)).thenReturn(Optional.of(mecanico2));
+        when(tareaRepository.saveAll(anyList())).thenReturn(List.of());
+        when(ordenTrabajoRepository.saveAllAndFlush(anyList())).thenAnswer(inv -> inv.getArgument(0));
+
+        ResultadoTransferenciaDto res = tareaService.transferirPorInasistencia(
+                new TransferirTareasRequest(2L, hoy, true)
+        );
+
+        assertEquals(2, res.ordenesTransferidas());
+        assertEquals(Long.valueOf(5L), otConCronometro.getMecanicoAsignado().getId());
+        assertEquals(Boolean.FALSE, otConCronometro.getCronometroActivo());
+        assertNull(otConCronometro.getCronometroInicioAt());
+        assertTrue(otConCronometro.getTiempoTrabajadoMin() >= 22, "Debe acumular 10 min previos + >=12 min transcurridos");
+
+        assertEquals(Long.valueOf(5L), otSinCronometro.getMecanicoAsignado().getId());
+        assertEquals(Boolean.FALSE, otSinCronometro.getCronometroActivo());
+
+        InOrder ordenBloqueos = inOrder(qAdvLock, ordenTrabajoRepository);
+        ordenBloqueos.verify(qAdvLock).getSingleResult();
+        ordenBloqueos.verify(ordenTrabajoRepository).findActivasPorMecanicoForUpdate(2L, estadosTransferibles);
+        ordenBloqueos.verify(ordenTrabajoRepository).saveAllAndFlush(List.of(otConCronometro, otSinCronometro));
+        verify(ordenTrabajoRepository, never()).findByMecanicoAsignadoIdOrderByCreadoAtDesc(any());
+    }
+
+    @Test
+    void transferirPorInasistencia_porNoAdministrador_lanzaAccessDenied() {
+        autenticar("empleado1");
+        when(usuarioRepository.findByCorreoOrUsername("empleado1")).thenReturn(Optional.of(mecanico1));
+
+        assertThrows(AccessDeniedException.class, () -> tareaService.transferirPorInasistencia(
+                new TransferirTareasRequest(2L, LocalDate.now(), true)
+        ));
+        verify(ordenTrabajoRepository, never()).findActivasPorMecanicoForUpdate(any(), any());
     }
 
     private void autenticar(String username) {
