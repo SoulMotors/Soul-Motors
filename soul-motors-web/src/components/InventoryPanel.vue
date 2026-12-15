@@ -162,9 +162,14 @@
             </div>
             <div>
               <label>Stock máximo</label>
-              <input v-model.number="piezaForm.stockMaximo" type="number" min="0" class="inv-input" />
+              <input v-model.number="piezaForm.stockMaximo" type="number" min="1" class="inv-input" placeholder="Opcional" />
             </div>
           </div>
+          <p class="inv-hint">
+            {{ piezaEditando
+              ? 'Si dejas el stock máximo vacío, el servidor conserva el máximo anterior.'
+              : 'Si dejas el stock máximo vacío, el servidor asigna 50 por defecto.' }}
+          </p>
           <label>Precio</label>
           <input v-model.number="piezaForm.precio" type="number" min="0" class="inv-input" />
         </div>

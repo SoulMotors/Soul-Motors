@@ -188,16 +188,16 @@ export async function crearPiezaInventario(payload) {
   const imagenUrl = incluyeImagen ? (payload.imagenUrl || null) : undefined
 
   try {
-    // Campos exactos de PiezaRequest, sin alias.
+    // Campos exactos de PiezaRequest: sku y precioVenta (no codigo/precio), sin alias.
     const { data } = await api.post('/piezas', {
-      codigo,
+      sku: codigo,
       nombre,
       categoria,
       sistema,
       stockInicial,
       stockMinimo,
       stockMaximo,
-      precio,
+      precioVenta: precio,
       ...(incluyeImagen ? { imagenUrl } : {})
     })
     const item = data?.data && typeof data.data === 'object' ? data.data : data
@@ -234,16 +234,17 @@ export async function actualizarPiezaInventario(id, payload) {
   const imagenUrl = incluyeImagen ? (payload.imagenUrl || null) : undefined
 
   try {
-    // Campos exactos de PiezaRequest, sin alias. Se conservan 'sistema' e 'imagenUrl'.
+    // Campos exactos de PiezaRequest: sku y precioVenta (no codigo/precio), sin alias.
+    // Se conservan 'sistema' e 'imagenUrl'.
     const { data } = await api.put(`/piezas/${id}`, {
-      codigo,
+      sku: codigo,
       nombre,
       categoria,
       sistema,
       stockInicial,
       stockMinimo,
       stockMaximo,
-      precio,
+      precioVenta: precio,
       ...(incluyeImagen ? { imagenUrl } : {})
     })
     const item = data?.data && typeof data.data === 'object' ? data.data : data
