@@ -139,7 +139,10 @@
             </div>
           </div>
 
-          <div v-if="resumenBiError" class="fin-aviso">
+          <div v-if="cargandoBi" class="fin-aviso fin-cargando">
+            <span>Cargando indicadores del periodo…</span>
+          </div>
+          <div v-else-if="resumenBiError" class="fin-aviso">
             <span>No se pudieron obtener los indicadores del periodo desde el servidor.</span>
             <button type="button" class="fin-retry" @click="cargarResumenBi">Reintentar</button>
           </div>
@@ -311,7 +314,7 @@
             <div v-for="ind in indicadoresFinanzas" :key="ind.label" class="kpi-bottom-card">
               <div class="kpi-bottom-head"><span>{{ ind.label }}</span></div>
               <strong>{{ ind.valor }}</strong>
-              <div class="kpi-bar"><i :style="{ width: ind.pct + '%' }"></i></div>
+              <div v-if="ind.pct != null" class="kpi-bar"><i :style="{ width: ind.pct + '%' }"></i></div>
             </div>
           </div>
 
@@ -803,6 +806,7 @@ const navItems = computed(() => navItemsPorRol(normalizarRol(obtenerRolActual())
 const esAdministrador = computed(() => normalizarRol(obtenerRolActual()) === 'ADMINISTRADOR')
 const resumenBi = ref(null)
 const resumenBiError = ref(false)   // true = no se pudo obtener del servidor (no es un 0 real)
+const cargandoBi = ref(false)       // true mientras se consulta el periodo (evita ver datos previos)
 const resumenTurno = ref(null)
 const resumenTurnoError = ref(false)
 const kpiFin = computed(() => resumenBi.value?.kpis || {})
@@ -822,16 +826,21 @@ const fmtNumTurno = (v) => (v === null || v === undefined ? '—' : String(v))
 // (desdeApi); el respaldo local se trata como "no disponible" para no confundir un 0 real.
 const biDisponible = computed(() => !resumenBiError.value && !!resumenBi.value)
 const ETIQUETAS_INDICADORES = ['Cumplimiento de entrega', 'Margen del periodo', 'Órdenes en proceso', 'Piezas en alerta de stock']
+// Formatea cumplimientoEntrega: null/sin dato → «—» (sin fallback simulado).
+const fmtCumplimiento = (v) => (v == null || !Number.isFinite(Number(v))) ? '—' : `${Math.round(Number(v))}%`
 const kpisResumen = computed(() => {
+  // Al cambiar de periodo se muestra estado de carga, no los indicadores del periodo anterior.
+  if (cargandoBi.value) return { ingresos: '…', ordenesAtendidas: '…', cumplimiento: '…' }
   if (!biDisponible.value) return { ingresos: '—', ordenesAtendidas: '—', cumplimiento: '—' }
   const k = kpiFin.value
   return {
     ingresos: '$ ' + formatCOP(Number(k.ingresos || 0)),
     ordenesAtendidas: String(Number(k.ordenesAtendidas || 0)),
-    cumplimiento: Math.round(Number(k.cumplimientoEntrega || 0)) + '%'
+    cumplimiento: fmtCumplimiento(k.cumplimientoEntrega)
   }
 })
 const indicadoresFinanzas = computed(() => {
+  if (cargandoBi.value) return ETIQUETAS_INDICADORES.map((label) => ({ label, valor: '…', pct: 0 }))
   if (!biDisponible.value) return ETIQUETAS_INDICADORES.map((label) => ({ label, valor: '—', pct: 0 }))
   const k = kpiFin.value
   const ingresos = Number(k.ingresos || 0)
@@ -842,11 +851,15 @@ const indicadoresFinanzas = computed(() => {
   const enProceso = Number(k.ordenesEnProceso || 0)
   const totalOrd = atendidas + enProceso
   const clamp = (n) => Math.max(0, Math.min(100, Math.round(Number(n) || 0)))
+  const cumple = k.cumplimientoEntrega
   return [
-    { label: ETIQUETAS_INDICADORES[0], valor: `${clamp(k.cumplimientoEntrega)}%`, pct: clamp(k.cumplimientoEntrega) },
+    // Cumplimiento: «—» sin dato real; la barra solo si hay porcentaje real.
+    { label: ETIQUETAS_INDICADORES[0], valor: fmtCumplimiento(cumple), pct: (cumple == null || !Number.isFinite(Number(cumple))) ? null : clamp(cumple) },
     { label: ETIQUETAS_INDICADORES[1], valor: `${margen}%`, pct: clamp(margen) },
     { label: ETIQUETAS_INDICADORES[2], valor: String(enProceso), pct: totalOrd > 0 ? clamp((enProceso / totalOrd) * 100) : 0 },
-    { label: ETIQUETAS_INDICADORES[3], valor: String(Number(k.stockCritico || 0)), pct: clamp(Number(k.stockCritico || 0) * 20) }
+    // Piezas en alerta de stock es un conteo, no un porcentaje: sin barra (pct null) para no
+    // inventar una referencia (antes se multiplicaba el número de alertas por 20).
+    { label: ETIQUETAS_INDICADORES[3], valor: String(Number(k.stockCritico || 0)), pct: null }
   ]
 })
 
@@ -855,6 +868,7 @@ const indicadoresFinanzas = computed(() => {
 let biSeq = 0
 const cargarResumenBi = async () => {
   const seq = ++biSeq
+  cargandoBi.value = true
   try {
     const r = await obtenerResumenDashboardBi(periodoBi.value)
     if (seq !== biSeq) return
@@ -863,6 +877,8 @@ const cargarResumenBi = async () => {
   } catch {
     if (seq !== biSeq) return
     resumenBi.value = null; resumenBiError.value = true
+  } finally {
+    if (seq === biSeq) cargandoBi.value = false
   }
 }
 const cargarResumenTurno = async () => {
