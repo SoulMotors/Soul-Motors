@@ -37,6 +37,14 @@ public class OrdenTrabajoController {
         return ordenService.listarMisOrdenesTecnico(q, soloActivas);
     }
 
+    @GetMapping("/historial")
+    @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'GERENTE', 'MECANICO')")
+    public List<OrdenTrabajoDto> historialPorPlaca(
+            @RequestParam String placa,
+            @RequestParam(required = false, defaultValue = "false") Boolean soloEntregadas) {
+        return ordenService.consultarHistorialPorPlaca(placa, soloEntregadas);
+    }
+
     @GetMapping("/{id}")
     @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'MECANICO', 'GERENTE')")
     public OrdenTrabajoDto obtener(@PathVariable Long id) {
@@ -56,7 +64,7 @@ public class OrdenTrabajoController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'VENDEDOR', 'MECANICO')")
+    @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'VENDEDOR')")
     public ResponseEntity<OrdenTrabajoDto> crear(@Valid @RequestBody CrearOrdenRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(ordenService.crear(request));
     }
