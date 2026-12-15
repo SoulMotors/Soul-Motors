@@ -1,6 +1,7 @@
- package com.soulmotors.api.orden;
+package com.soulmotors.api.orden;
 
 import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -36,11 +37,23 @@ public interface OrdenTrabajoRepository extends JpaRepository<OrdenTrabajo, Long
     List<OrdenTrabajo> findActivasPorMecanicoForUpdate(@Param("mecanicoId") Long mecanicoId,
                                                        @Param("estados") Collection<EstadoOrden> estados);
 
+    @EntityGraph(attributePaths = {"vehiculo", "vehiculo.cliente", "mecanicoAsignado", "vendedor"})
     List<OrdenTrabajo> findByMecanicoAsignadoIdOrderByCreadoAtDesc(Long mecanicoId);
 
+    @EntityGraph(attributePaths = {"vehiculo", "vehiculo.cliente", "mecanicoAsignado", "vendedor"})
     List<OrdenTrabajo> findByEstadoOrderByCreadoAtDesc(EstadoOrden estado);
 
+    @EntityGraph(attributePaths = {"vehiculo", "vehiculo.cliente", "mecanicoAsignado", "vendedor"})
     List<OrdenTrabajo> findAllByOrderByCreadoAtDesc();
+
+    @EntityGraph(attributePaths = {"vehiculo", "vehiculo.cliente", "mecanicoAsignado", "vendedor"})
+    @Query("""
+            SELECT o FROM OrdenTrabajo o
+            JOIN o.vehiculo v
+            WHERE REPLACE(REPLACE(UPPER(v.placa), '-', ''), ' ', '') = :placaNorm
+            ORDER BY o.creadoAt DESC
+            """)
+    List<OrdenTrabajo> findHistorialPorPlacaNormalizada(@Param("placaNorm") String placaNorm);
 
     @Query(value = """
             SELECT COUNT(*) FROM detalle_orden d

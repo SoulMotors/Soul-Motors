@@ -182,8 +182,10 @@ class AuditoriaUsuarioPostgresTest {
         jdbcTemplate.update(
                 """
                 INSERT INTO garantia_orden (
-                    orden_id, km_entrega, dias_cobertura, km_limite_cobertura, fecha_vencimiento
-                ) VALUES (?, 15000, 30, 16500, ?)
+                    orden_id, km_entrega, dias_cobertura, km_limite_cobertura, fecha_vencimiento,
+                    chk_torque_seguridad, chk_frenos_transmision, chk_sistema_electrico,
+                    chk_estanqueidad_empaques, chk_prueba_ruta_aprobada
+                ) VALUES (?, 15000, 30, 16500, ?, TRUE, TRUE, TRUE, TRUE, TRUE)
                 """,
                 ordenId,
                 Date.valueOf(LocalDate.now().plusDays(30))

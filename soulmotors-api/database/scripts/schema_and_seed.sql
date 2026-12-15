@@ -1389,11 +1389,16 @@ ALTER TABLE pieza
     ADD CONSTRAINT chk_pieza_stock_maximo
     CHECK (stock_maximo IS NULL OR stock_maximo >= stock_minimo);
 
+-- ============================================================================
+-- AJUSTE CRONÓMETRO ORDEN_TRABAJO — Precisión en segundos (PR #57)
+-- 100 % aditivo y compatible con spring.jpa.hibernate.ddl-auto=validate
+-- ============================================================================
 -- 3. Brecha #6: Prioridad, kilometraje y cronómetro real en orden_trabajo
 ALTER TABLE orden_trabajo
     ADD COLUMN IF NOT EXISTS prioridad VARCHAR(15) NOT NULL DEFAULT 'MEDIA',
     ADD COLUMN IF NOT EXISTS kilometraje_ingreso INT NULL,
     ADD COLUMN IF NOT EXISTS tiempo_trabajado_min INT NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS tiempo_trabajado_seg INT NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS cronometro_activo BOOLEAN NOT NULL DEFAULT FALSE,
     ADD COLUMN IF NOT EXISTS cronometro_inicio_at TIMESTAMP NULL;
 
@@ -1406,6 +1411,11 @@ ALTER TABLE orden_trabajo DROP CONSTRAINT IF EXISTS chk_ot_tiempo_trabajado;
 ALTER TABLE orden_trabajo
     ADD CONSTRAINT chk_ot_tiempo_trabajado
     CHECK (tiempo_trabajado_min >= 0);
+
+ALTER TABLE orden_trabajo DROP CONSTRAINT IF EXISTS chk_ot_tiempo_trabajado_seg;
+ALTER TABLE orden_trabajo
+    ADD CONSTRAINT chk_ot_tiempo_trabajado_seg
+    CHECK (tiempo_trabajado_seg >= 0);
 
 -- 4. Brecha #8: Urgencia en solicitudes de repuestos (detalle_orden)
 ALTER TABLE detalle_orden
@@ -1714,7 +1724,9 @@ CREATE INDEX IF NOT EXISTS idx_cita_fecha_hora ON cita(fecha, hora);
 CREATE INDEX IF NOT EXISTS idx_cita_cliente ON cita(cliente_id);
 CREATE INDEX IF NOT EXISTS idx_cita_vehiculo ON cita(vehiculo_id) WHERE vehiculo_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_cita_placa ON cita(placa);
-
+CREATE UNIQUE INDEX IF NOT EXISTS uq_cita_activa_placa_fecha_hora
+    ON cita (UPPER(placa), fecha, hora)
+    WHERE estado <> 'CANCELADA';
 -- Trigger de actualización automática de actualizado_at
 DROP TRIGGER IF EXISTS trg_cita_actualizado_at ON cita;
 CREATE TRIGGER trg_cita_actualizado_at
@@ -1726,6 +1738,9 @@ DROP TRIGGER IF EXISTS trg_audit_cita ON cita;
 CREATE TRIGGER trg_audit_cita
     AFTER INSERT OR UPDATE OR DELETE ON cita
     FOR EACH ROW EXECUTE FUNCTION fn_audit_log_generico();
+
+
+
 
 
 -- ============================================================================

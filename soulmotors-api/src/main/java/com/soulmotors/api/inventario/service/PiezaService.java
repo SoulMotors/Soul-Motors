@@ -168,6 +168,28 @@ public class PiezaService {
         return toResponse(p);
     }
 
+    @Transactional
+    public PiezaResponse registrarSalida(Long id, EntradaStockRequest r) {
+        registrarActorActualEnSesionBd();
+        if (r.cantidad() == null || r.cantidad() <= 0) {
+            throw new BusinessException("La cantidad debe ser mayor a 0");
+        }
+        Pieza p = piezaRepo.findByIdForUpdate(id)
+                .orElseThrow(() -> new NotFoundException("Pieza " + id + " no existe"));
+
+        int actual = p.getStockActual() != null ? p.getStockActual() : 0;
+        if (actual < r.cantidad()) {
+            throw new BusinessException("Stock insuficiente para disminuir " + r.cantidad()
+                    + " unidad(es). Disponible: " + actual);
+        }
+
+        p.setStockActual(actual - r.cantidad());
+        piezaRepo.save(p);
+
+        guardarMovimiento(p, TipoMovimiento.Salida, r.cantidad());
+        return toResponse(p);
+    }
+
     @Transactional(readOnly = true)
     public Page<MovimientoResponse> movimientos(Long piezaId, Pageable pageable) {
         buscar(piezaId);
@@ -183,7 +205,6 @@ public class PiezaService {
     private void registrarActorActualEnSesionBd() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth == null) {
-            // Operaci\u00f3n ejecutada internamente por el sistema sin sesi\u00f3n web autenticada
             return;
         }
         if (!auth.isAuthenticated()
