@@ -150,18 +150,27 @@ const marcaModelo = computed(() =>
   vehiculo.value ? [vehiculo.value.marca, vehiculo.value.modelo].filter(Boolean).join(' ').trim() : ''
 )
 
+const normalizarPlaca = (p) => String(p || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+
+// El vehículo encontrado debe corresponder a la placa actualmente escrita para poder crear.
+const placaCoincide = computed(() =>
+  Boolean(vehiculo.value?.placa) && normalizarPlaca(vehiculo.value.placa) === normalizarPlaca(placa.value)
+)
+
 const puedeCrear = computed(() =>
   Boolean(vehiculo.value?.id) &&
+  placaCoincide.value &&
   Boolean(mecanicoAsignadoId.value) &&
   mecanicos.value.length > 0 &&
   descripcionIngreso.value.trim().length > 0
 )
 
-const normalizarPlaca = (p) => String(p || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
-
 const onPlacaInput = () => {
   placa.value = placa.value.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 7)
-  // Si cambia la placa, se invalida el vehículo encontrado para no crear con datos viejos.
+  // Al modificar la placa se invalida cualquier búsqueda pendiente (su respuesta ya no
+  // corresponde a lo escrito) y el vehículo encontrado si deja de coincidir.
+  busquedaSeq++
+  buscando.value = false
   if (vehiculo.value && normalizarPlaca(vehiculo.value.placa) !== normalizarPlaca(placa.value)) {
     vehiculo.value = null
   }
