@@ -27,6 +27,12 @@ public class Pieza {
     @Column(nullable = false, length = 50)
     private TipoPieza categoria;
 
+    @Column(length = 50)
+    private String sistema;
+
+    @Column(name = "imagen_url", columnDefinition = "TEXT")
+    private String imagenUrl;
+
     @Column(name = "precio_venta", nullable = false, precision = 10, scale = 2)
     private BigDecimal precioVenta;
 
@@ -36,6 +42,9 @@ public class Pieza {
     @Column(name = "stock_minimo", nullable = false)
     private Integer stockMinimo;
 
+    @Column(name = "stock_maximo")
+    private Integer stockMaximo;
+
     @Column(name = "creado_at", updatable = false)
     private LocalDateTime creadoAt;
 
@@ -44,6 +53,9 @@ public class Pieza {
 
     @PrePersist
     protected void onCreate() {
+        if (stockMaximo == null) {
+            stockMaximo = 50;
+        }
         creadoAt = LocalDateTime.now();
         actualizadoAt = LocalDateTime.now();
     }

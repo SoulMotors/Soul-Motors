@@ -26,7 +26,7 @@ public class DetalleOrdenController {
     }
 
     @GetMapping("/costos")
-    @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'VENDEDOR', 'MECANICO', 'GERENTE')")
+    @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'VENDEDOR', 'GERENTE')")
     public ResumenCostosOrdenDto obtenerCostos(@PathVariable Long ordenId) {
         return detalleService.obtenerResumenCostos(ordenId);
     }

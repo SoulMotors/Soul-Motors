@@ -7,6 +7,7 @@ import com.soulmotors.api.inventario.repository.PiezaRepository;
 import com.soulmotors.api.orden.EstadoOrden;
 import com.soulmotors.api.orden.OrdenTrabajo;
 import com.soulmotors.api.orden.OrdenTrabajoRepository;
+import com.soulmotors.api.usuario.Rol;
 import com.soulmotors.api.usuario.Usuario;
 import com.soulmotors.api.usuario.UsuarioRepository;
 import jakarta.persistence.EntityManager;
@@ -55,8 +56,8 @@ public class DetalleOrdenService {
 
     @Transactional
     public DetalleOrdenDto solicitarPieza(Long ordenId, SolicitarPiezaRequest request) {
-        OrdenTrabajo orden = buscarOrden(ordenId);
-        validarTitularidadMecanico(orden);
+        OrdenTrabajo orden = buscarOrdenConBloqueo(ordenId);
+        Usuario actual = validarTitularidadMecanico(orden);
 
         if (orden.getEstado() == EstadoOrden.FINALIZADA
                 || orden.getEstado() == EstadoOrden.ENTREGADA
@@ -64,15 +65,23 @@ public class DetalleOrdenService {
             throw new ConflictoException(
                     "No se pueden solicitar piezas para una orden en estado " + orden.getEstado());
         }
+        if (tienePagoRegistrado(ordenId)) {
+            throw new ConflictoException(
+                    "No se pueden solicitar piezas para una orden que ya tiene un pago registrado.");
+        }
 
         boolean cubiertoPorGarantia = Boolean.TRUE.equals(request.cubiertoPorGarantia());
-        if (cubiertoPorGarantia && !esAdministrador() && orden.getOrdenPadreGarantia() == null) {
+        if (cubiertoPorGarantia
+                && actual.getRol() != Rol.ADMINISTRADOR
+                && orden.getOrdenPadreGarantia() == null) {
             throw new ConflictoException(
-                    "Solo un administrador o una orden de reingreso por garantía puede marcar piezas cubiertas por garantía.");
+                    "Solo un administrador o una orden de reingreso por garant\u00eda puede marcar piezas cubiertas por garant\u00eda.");
         }
 
         Pieza pieza = piezaRepository.findById(request.piezaId())
                 .orElseThrow(() -> new NoEncontradoException("Pieza no encontrada"));
+
+        registrarActorEnSesionBd(actual);
 
         DetalleOrden detalle = new DetalleOrden();
         detalle.setOrden(orden);
@@ -86,14 +95,29 @@ public class DetalleOrdenService {
     }
 
     @Transactional
-    public DetalleOrdenDto aprobarPieza(Long ordenId, Long detalleId, String usernameAdmin) {
-        Usuario admin = usuarioRepository.findByUsername(usernameAdmin)
+    public DetalleOrdenDto aprobarPieza(Long ordenId, Long detalleId, String identificadorAdmin) {
+        if (identificadorAdmin == null || identificadorAdmin.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Usuario no autenticado");
+        }
+        Usuario admin = usuarioRepository.findByCorreoOrUsername(identificadorAdmin)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Usuario no encontrado"));
+
+        OrdenTrabajo orden = buscarOrdenConBloqueo(ordenId);
+        if (orden.getEstado() == EstadoOrden.ENTREGADA || orden.getEstado() == EstadoOrden.CANCELADA) {
+            throw new ConflictoException(
+                    "No se pueden aprobar repuestos en una orden " + orden.getEstado());
+        }
+        if (tienePagoRegistrado(ordenId)) {
+            throw new ConflictoException(
+                    "No se pueden aprobar repuestos en una orden que ya tiene un pago registrado.");
+        }
 
         DetalleOrden detalle = detalleRepository.findByIdAndOrdenId(detalleId, ordenId)
                 .orElseThrow(() -> new NoEncontradoException("Detalle de orden no encontrado"));
 
-        // Invoca la función SQL atómica de Leider (valida rol, stock, descuenta, congela precio y audita)
+        registrarActorEnSesionBd(admin);
+
+        // Invoca la funci\u00f3n SQL at\u00f3mica de Leider (valida rol, stock, descuenta, congela precio y audita)
         try {
             detalleRepository.ejecutarAprobacionAtomica(detalle.getId(), admin.getId());
         } catch (DataAccessException ex) {
@@ -104,7 +128,7 @@ public class DetalleOrdenService {
             throw new ConflictoException(mensaje);
         }
 
-        // Limpia caché de Hibernate para leer el estado actualizado por la función SQL
+        // Limpia cach\u00e9 de Hibernate para leer el estado actualizado por la funci\u00f3n SQL
         entityManager.flush();
         entityManager.clear();
 
@@ -117,6 +141,16 @@ public class DetalleOrdenService {
 
     @Transactional
     public DetalleOrdenDto rechazarPieza(Long ordenId, Long detalleId) {
+        OrdenTrabajo orden = buscarOrdenConBloqueo(ordenId);
+        if (orden.getEstado() == EstadoOrden.ENTREGADA || orden.getEstado() == EstadoOrden.CANCELADA) {
+            throw new ConflictoException(
+                    "No se pueden rechazar repuestos en una orden " + orden.getEstado());
+        }
+        if (tienePagoRegistrado(ordenId)) {
+            throw new ConflictoException(
+                    "No se pueden rechazar repuestos en una orden que ya tiene un pago registrado.");
+        }
+
         DetalleOrden detalle = detalleRepository.findByIdAndOrdenId(detalleId, ordenId)
                 .orElseThrow(() -> new NoEncontradoException("Detalle de orden no encontrado"));
 
@@ -124,18 +158,25 @@ public class DetalleOrdenService {
             throw new ConflictoException("Solo se pueden rechazar solicitudes en estado SOLICITADA");
         }
 
+        registrarActorActualEnSesionBd();
         detalle.setEstadoSolicitud(EstadoSolicitud.RECHAZADA);
         return toDto(detalleRepository.save(detalle));
     }
 
     @Transactional
     public ResumenCostosOrdenDto actualizarManoObra(Long ordenId, ActualizarManoObraRequest request) {
-        OrdenTrabajo orden = buscarOrden(ordenId);
+        OrdenTrabajo orden = buscarOrdenConBloqueo(ordenId);
         if (orden.getEstado() == EstadoOrden.ENTREGADA || orden.getEstado() == EstadoOrden.CANCELADA) {
             throw new ConflictoException(
                     "No se puede modificar la mano de obra de una orden " + orden.getEstado());
         }
 
+        if (tienePagoRegistrado(ordenId)) {
+            throw new ConflictoException(
+                    "No se puede modificar la mano de obra de una orden que ya tiene un pago registrado.");
+        }
+
+        registrarActorActualEnSesionBd();
         orden.setCostoManoObra(request.costoManoObra());
         ordenRepository.save(orden);
 
@@ -158,27 +199,58 @@ public class DetalleOrdenService {
         return resumen;
     }
 
-    private void validarTitularidadMecanico(OrdenTrabajo orden) {
+    private void registrarActorActualEnSesionBd() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null) return;
+        if (auth == null) {
+            // Operaci\u00f3n ejecutada internamente por el sistema sin sesi\u00f3n web autenticada
+            return;
+        }
+        Usuario actual = obtenerUsuarioAutenticadoRequerido();
+        registrarActorEnSesionBd(actual);
+    }
 
-        boolean esMecanico = auth.getAuthorities().stream()
-                .anyMatch(a -> a.getAuthority().equals("ROLE_MECANICO"));
+    private void registrarActorEnSesionBd(Usuario actual) {
+        if (actual == null || actual.getId() == null) {
+            throw new AccessDeniedException("No se pudo verificar la identidad del usuario autenticado.");
+        }
+        if (entityManager != null) {
+            var q = entityManager.createNativeQuery("SELECT set_config('app.current_user_id', :uid, true)");
+            if (q != null) {
+                q.setParameter("uid", actual.getId().toString()).getSingleResult();
+            }
+        }
+    }
 
-        if (esMecanico) {
-            String usernameAutenticado = auth.getName();
+    private boolean tienePagoRegistrado(Long ordenId) {
+        Boolean yaPagada = (Boolean) entityManager.createNativeQuery(
+                        "SELECT EXISTS(SELECT 1 FROM pago WHERE orden_id = :id)")
+                .setParameter("id", ordenId)
+                .getSingleResult();
+        return Boolean.TRUE.equals(yaPagada);
+    }
+
+    private Usuario validarTitularidadMecanico(OrdenTrabajo orden) {
+        Usuario actual = obtenerUsuarioAutenticadoRequerido();
+        if (actual.getRol() == Rol.MECANICO) {
             if (orden.getMecanicoAsignado() == null
-                      || !usernameAutenticado.equalsIgnoreCase(orden.getMecanicoAsignado().getUsername())) {
-               throw new AccessDeniedException(
-                        "No tienes permiso para acceder a una orden que no está asignada a ti.");
-    }
-}
+                    || !actual.getId().equals(orden.getMecanicoAsignado().getId())) {
+                throw new AccessDeniedException(
+                        "No tienes permiso para acceder a una orden que no est\u00e1 asignada a ti.");
+            }
+        }
+        return actual;
     }
 
-    private boolean esAdministrador() {
+    private Usuario obtenerUsuarioAutenticadoRequerido() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        return auth != null && auth.getAuthorities().stream()
-                .anyMatch(a -> a.getAuthority().equals("ROLE_ADMINISTRADOR"));
+        if (auth == null || !auth.isAuthenticated()
+                || auth.getName() == null || auth.getName().isBlank()
+                || "anonymousUser".equalsIgnoreCase(auth.getName())) {
+            throw new AccessDeniedException("Usuario no autenticado.");
+        }
+        return usuarioRepository.findByCorreoOrUsername(auth.getName())
+                .orElseThrow(() -> new AccessDeniedException(
+                        "No se pudo verificar la identidad del usuario autenticado."));
     }
 
     private ResumenCostosOrdenDto calcularResumen(OrdenTrabajo orden) {
@@ -215,6 +287,11 @@ public class DetalleOrdenService {
 
     private OrdenTrabajo buscarOrden(Long ordenId) {
         return ordenRepository.findById(ordenId)
+                .orElseThrow(() -> new NoEncontradoException("Orden de trabajo no encontrada"));
+    }
+
+    private OrdenTrabajo buscarOrdenConBloqueo(Long ordenId) {
+        return ordenRepository.findByIdForUpdate(ordenId)
                 .orElseThrow(() -> new NoEncontradoException("Orden de trabajo no encontrada"));
     }
 

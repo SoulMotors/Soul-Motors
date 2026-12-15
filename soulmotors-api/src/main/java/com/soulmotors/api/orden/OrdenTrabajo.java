@@ -34,6 +34,24 @@ public class OrdenTrabajo {
     @Column(nullable = false, length = 20)
     private EstadoOrden estado = EstadoOrden.DIAGNOSTICO;
 
+    @Column(length = 10)
+    private String prioridad = "MEDIA";
+
+    @Column(name = "kilometraje_ingreso")
+    private Integer kilometrajeIngreso;
+
+    @Column(name = "tiempo_trabajado_min")
+    private Integer tiempoTrabajadoMin = 0;
+
+    @Column(name = "tiempo_trabajado_seg", nullable = false)
+    private Integer tiempoTrabajadoSeg = 0;
+
+    @Column(name = "cronometro_activo")
+    private Boolean cronometroActivo = Boolean.FALSE;
+
+    @Column(name = "cronometro_inicio_at")
+    private LocalDateTime cronometroInicioAt;
+
     @Column(name = "descripcion_ingreso", nullable = false, columnDefinition = "TEXT")
     private String descripcionIngreso;
 
@@ -60,6 +78,10 @@ public class OrdenTrabajo {
         LocalDateTime now = LocalDateTime.now();
         this.creadoAt = now;
         this.actualizadoAt = now;
+        if (this.prioridad == null) this.prioridad = "MEDIA";
+        if (this.tiempoTrabajadoMin == null) this.tiempoTrabajadoMin = 0;
+        if (this.tiempoTrabajadoSeg == null) this.tiempoTrabajadoSeg = 0;
+        if (this.cronometroActivo == null) this.cronometroActivo = Boolean.FALSE;
     }
 
     @PreUpdate
@@ -78,6 +100,18 @@ public class OrdenTrabajo {
     public void setOrdenPadreGarantia(OrdenTrabajo ordenPadreGarantia) { this.ordenPadreGarantia = ordenPadreGarantia; }
     public EstadoOrden getEstado() { return estado; }
     public void setEstado(EstadoOrden estado) { this.estado = estado; }
+    public String getPrioridad() { return prioridad; }
+    public void setPrioridad(String prioridad) { this.prioridad = prioridad; }
+    public Integer getKilometrajeIngreso() { return kilometrajeIngreso; }
+    public void setKilometrajeIngreso(Integer kilometrajeIngreso) { this.kilometrajeIngreso = kilometrajeIngreso; }
+    public Integer getTiempoTrabajadoMin() { return tiempoTrabajadoMin; }
+    public void setTiempoTrabajadoMin(Integer tiempoTrabajadoMin) { this.tiempoTrabajadoMin = tiempoTrabajadoMin; }
+    public Integer getTiempoTrabajadoSeg() { return tiempoTrabajadoSeg; }
+    public void setTiempoTrabajadoSeg(Integer tiempoTrabajadoSeg) { this.tiempoTrabajadoSeg = tiempoTrabajadoSeg; }
+    public Boolean getCronometroActivo() { return cronometroActivo; }
+    public void setCronometroActivo(Boolean cronometroActivo) { this.cronometroActivo = cronometroActivo; }
+    public LocalDateTime getCronometroInicioAt() { return cronometroInicioAt; }
+    public void setCronometroInicioAt(LocalDateTime cronometroInicioAt) { this.cronometroInicioAt = cronometroInicioAt; }
     public String getDescripcionIngreso() { return descripcionIngreso; }
     public void setDescripcionIngreso(String descripcionIngreso) { this.descripcionIngreso = descripcionIngreso; }
     public Boolean getViabilidadTecnica() { return viabilidadTecnica; }

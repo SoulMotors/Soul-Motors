@@ -13,35 +13,57 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
+import { guardarSesionLocal } from './utils/authRol'
 
 const router = useRouter()
 const isDarkMode = ref(true)
-const email = ref('') // correo con el que se inició sesión (lo usa MecanicoView)
+const email = ref('')
 
 const applyTheme = (dark) => {
-  const root = document.documentElement
-  root.classList.remove('dark', 'light')
-  root.classList.add(dark ? 'dark' : 'light')
+  document.documentElement.classList.toggle('dark', dark)
+  document.documentElement.classList.toggle('light', !dark)
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
+  document.body.classList.toggle('dark-mode', dark)
+  document.body.classList.toggle('light-mode', !dark)
 }
 
-const toggleTheme = () => { 
+const toggleTheme = () => {
   isDarkMode.value = !isDarkMode.value
   applyTheme(isDarkMode.value)
 }
 
 onMounted(() => {
+  const savedEmail = localStorage.getItem('sm_email')
+  if (savedEmail) {
+    email.value = savedEmail
+    guardarSesionLocal(savedEmail)
+  }
   applyTheme(isDarkMode.value)
 })
 
-// Las vistas emiten 'change-view' con 'login', 'inventario', 'gerente', etc.
-const changeView = (name) => { router.push('/' + name) }
+const changeView = (name) => {
+  if (name === 'login') {
+    localStorage.removeItem('sm_user')
+    localStorage.removeItem('sm_role')
+    localStorage.removeItem('sm_email')
+    localStorage.removeItem('sm_token')
+    email.value = ''
+  }
+  // Clientes/Credenciales viven como secciones del panel de administrador.
+  if (name === 'clientes' || name === 'credenciales') {
+    router.push({ path: '/admin', query: { seccion: name } })
+    return
+  }
+  router.push('/' + name)
+}
 
-// LoginView avisa con qué correo entró
-const onLogin = (mail) => { email.value = mail }
+const onLogin = (mail) => {
+  email.value = mail
+  guardarSesionLocal(mail)
+}
 </script>
 
 <style>
-/* Eliminamos los duplicados y dejamos que tokens.css mande las variables globales */
 .app-wrapper {
   min-height: 100vh;
   background-color: var(--bg-canvas);

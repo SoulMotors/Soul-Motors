@@ -47,9 +47,10 @@ class AuthControllerTest {
 
     @BeforeEach
     void setUp() {
-        mecanico = usuario(2L, "Mecánico Juan", Rol.MECANICO, "empleado1", true);
-        when(usuarios.findByUsername(anyString())).thenReturn(Optional.empty());
-        when(usuarios.findByUsername("empleado1")).thenReturn(Optional.of(mecanico));
+        mecanico = usuario(2L, "Mecánico Juan", Rol.MECANICO, "empleado1", "juan@soulmotors.co", true);
+        when(usuarios.findByCorreoOrUsername(anyString())).thenReturn(Optional.empty());
+        when(usuarios.findByCorreoOrUsername("empleado1")).thenReturn(Optional.of(mecanico));
+        when(usuarios.findByCorreoOrUsername("juan@soulmotors.co")).thenReturn(Optional.of(mecanico));
     }
 
     @Test
@@ -60,6 +61,17 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.tipo").value("Bearer"))
                 .andExpect(jsonPath("$.usuario.rol").value("MECANICO"))
                 .andExpect(jsonPath("$.usuario.password").doesNotExist());
+    }
+
+    @Test
+    void loginPorCorreoDevuelveTokenYRol() throws Exception {
+        mockMvc.perform(post("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"correo\":\"juan@soulmotors.co\",\"password\":\"SoulMotors2026*\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token").value(not(emptyString())))
+                .andExpect(jsonPath("$.usuario.correo").value("juan@soulmotors.co"))
+                .andExpect(jsonPath("$.usuario.rol").value("MECANICO"));
     }
 
     @Test
@@ -87,7 +99,7 @@ class AuthControllerTest {
     void camposVaciosDan400() throws Exception {
         mockMvc.perform(login("", ""))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.campos.username").exists())
+                .andExpect(jsonPath("$.campos.identificadorValido").exists())
                 .andExpect(jsonPath("$.campos.password").exists());
     }
 
@@ -120,9 +132,10 @@ class AuthControllerTest {
                 .content("{\"username\":\"" + user + "\",\"password\":\"" + pass + "\"}");
     }
 
-    private static Usuario usuario(Long id, String nombre, Rol rol, String username, boolean activo) {
+    private static Usuario usuario(Long id, String nombre, Rol rol, String username, String correo, boolean activo) {
         Usuario u = new Usuario(nombre, rol, username, HASH);
         ReflectionTestUtils.setField(u, "id", id);
+        ReflectionTestUtils.setField(u, "correo", correo);
         ReflectionTestUtils.setField(u, "activo", activo);
         return u;
     }

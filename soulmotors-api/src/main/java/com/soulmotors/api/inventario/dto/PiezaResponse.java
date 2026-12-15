@@ -8,8 +8,11 @@ public record PiezaResponse(
         String sku,
         String nombre,
         TipoPieza categoria,
+        String sistema,
+        String imagenUrl,
         BigDecimal precioVenta,
         Integer stockActual,
         Integer stockMinimo,
+        Integer stockMaximo,
         boolean bajoMinimo
 ) {}

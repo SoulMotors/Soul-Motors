@@ -1,5 +1,5 @@
 <template>
-  <div class="modal-backdrop" @click.self="$emit('close')">
+  <div class="modal-backdrop">
     <div class="modal-box">
       <div class="modal-head">
         <div>
@@ -133,7 +133,7 @@
                   >
                     <X :size="14" />
                   </button>
-                  <span v-if="!esAdministrador" class="role-hint">Solo ADMIN</span>
+                  <span v-if="!esAdministrador" class="role-hint">Solo ADMINISTRADOR</span>
                 </td>
               </tr>
               <tr v-if="!solicitudes.length">
@@ -155,6 +155,7 @@
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { X, Plus, Check } from 'lucide-vue-next'
 import { ordenesService, ESTADOS_ORDEN_BLOQUEADOS_PIEZAS } from '../services/ordenesService'
+import { obtenerRolActual } from '../utils/authRol'
 
 const props = defineProps({ orden: { type: Object, required: true } })
 const emit = defineEmits(['close', 'update-parts'])
@@ -171,28 +172,7 @@ const nuevo = reactive({
   cubiertoPorGarantia: false
 })
 
-const resolverRolSesion = () => {
-  try {
-    const rawUser = localStorage.getItem('sm_user')
-    if (rawUser) {
-      const parsed = JSON.parse(rawUser)
-      const rol = parsed?.rol || parsed?.role
-      if (rol) return String(rol).toUpperCase()
-      const correo = String(parsed?.email || parsed?.correo || '').toLowerCase()
-      if (correo.includes('admin')) return 'ADMINISTRADOR'
-      if (correo.includes('mecanico')) return 'MECANICO'
-      if (correo.includes('vendedor')) return 'VENDEDOR'
-      if (correo.includes('gerente')) return 'GERENTE'
-    }
-    const rolDirecto = localStorage.getItem('sm_role')
-    if (rolDirecto) return String(rolDirecto).toUpperCase()
-  } catch {
-    // Ignora error de lectura en storage
-  }
-  return 'ADMINISTRADOR'
-}
-
-const esAdministrador = computed(() => resolverRolSesion() === 'ADMINISTRADOR')
+const esAdministrador = computed(() => obtenerRolActual() === 'ADMINISTRADOR')
 
 watch(
   () => props.orden,

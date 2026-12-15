@@ -1,36 +1,42 @@
-<template>
+﻿<template>
   <div :class="['login-container', isDarkMode ? 'dark-theme' : 'light-theme']">
     <div class="login-card">
       <div class="login-logo">
         <BrandLogo :isDarkMode="isDarkMode" :height="72" />
       </div>
-      
-      <div class="login-form">
+
+      <form class="login-form" @submit.prevent="handleLogin">
         <div class="form-group">
-          <label>Correo Electrónico</label>
-          <input 
-            type="email" 
-            v-model="email" 
+          <label>Correo Electrónico o Usuario</label>
+          <input
+            type="text"
+            v-model="email"
             placeholder="ejemplo@soulmotors.com"
+            autocomplete="username"
             required
           />
         </div>
 
         <div class="form-group">
           <label>Contraseña</label>
-          <input 
-            type="password" 
-            v-model="password" 
+          <input
+            type="password"
+            v-model="password"
             placeholder="••••••••"
+            autocomplete="current-password"
             required
           />
         </div>
 
-        <button type="button" @click="handleLogin" class="btn-submit">Ingresar al Sistema</button>
-      </div>
+        <p v-if="errorMsg" class="error-text">{{ errorMsg }}</p>
+
+        <button type="submit" :disabled="cargando" class="btn-submit">
+          {{ cargando ? 'Ingresando...' : 'Ingresar al Sistema' }}
+        </button>
+      </form>
 
       <div class="login-footer">
-        <button class="theme-toggle-btn" @click="toggleTheme">
+        <button type="button" class="theme-toggle-btn" @click="toggleTheme">
           <Sun v-if="isDarkMode" :size="16" />
           <Moon v-else :size="16" />
           <span>{{ isDarkMode ? 'Modo Claro' : 'Modo Oscuro' }}</span>
@@ -45,34 +51,69 @@ import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Sun, Moon } from 'lucide-vue-next'
 import BrandLogo from '../components/BrandLogo.vue'
+import api from '../services/api'
+import { guardarSesionAuth, obtenerRutaPorRol } from '../utils/authRol'
 
 const router = useRouter()
 defineProps({ isDarkMode: Boolean })
 const emit = defineEmits(['toggle-theme', 'login'])
 
-const email = ref('administrador@soulmotors.com')
+const email = ref('')
 const password = ref('')
+const cargando = ref(false)
+const errorMsg = ref('')
 
 const toggleTheme = () => emit('toggle-theme')
 
-const handleLogin = () => {
-  const mail = email.value.trim().toLowerCase()
-  emit('login', email.value.trim())
+const resolverMensajeError = (err) => {
+  const status = err?.response?.status
+  const msgBackend = err?.response?.data?.message || err?.response?.data?.error
 
-  if (mail.includes('admin')) {
-    router.push('/admin')
-  } else if (mail.includes('finanzas')) {
-    router.push('/finanzas')
-  } else if (mail.includes('inventario')) {
-    router.push('/inventario')
-  } else if (mail.includes('mecanico')) {
-    router.push('/mecanico')
-  } else if (mail.includes('trabajador')) {
-    router.push('/trabajadores')
-  } else if (mail.includes('vendedor')) {
-    router.push('/vendedor')
-  } else {
-    router.push('/gerente')
+  if (!err?.response) {
+    if (err?.code === 'ECONNABORTED') {
+      return 'La conexión tardó demasiado (el servidor puede estar iniciando). Intenta de nuevo en unos segundos.'
+    }
+    return 'No hubo respuesta del servidor. Revisa tu conexión e intenta de nuevo.'
+  }
+  if (status >= 500) {
+    return 'El servidor presentó un inconveniente temporal (error interno). Intenta de nuevo en unos segundos.'
+  }
+  if (status === 401) {
+    return typeof msgBackend === 'string' && msgBackend.trim()
+      ? msgBackend.trim()
+      : 'No fue posible iniciar sesión. Verifica tu correo/usuario y contraseña.'
+  }
+  if (typeof msgBackend === 'string' && msgBackend.trim()) {
+    return msgBackend.trim()
+  }
+  return 'No fue posible iniciar sesión. Verifica tus credenciales.'
+}
+
+const handleLogin = async () => {
+  if (cargando.value) return
+  errorMsg.value = ''
+
+  const identificador = email.value.trim()
+  if (!identificador || !password.value) {
+    errorMsg.value = 'Ingresa tu correo/usuario y contraseña.'
+    return
+  }
+
+  cargando.value = true
+  try {
+    const { data } = await api.post('/auth/login', {
+      correo: identificador,
+      username: identificador,
+      password: password.value
+    })
+
+    const sesion = guardarSesionAuth(data, identificador)
+    emit('login', sesion.correo || identificador)
+    await router.push(obtenerRutaPorRol(sesion.rol))
+  } catch (err) {
+    errorMsg.value = resolverMensajeError(err)
+  } finally {
+    cargando.value = false
   }
 }
 </script>
@@ -166,6 +207,31 @@ const handleLogin = () => {
   border-color: #E67E22;
 }
 
+/* El autofill de Chrome/Edge pinta fondo claro; lo forzamos al color del tema activo. */
+.login-container.dark-theme .form-group input:-webkit-autofill,
+.login-container.dark-theme .form-group input:-webkit-autofill:hover,
+.login-container.dark-theme .form-group input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px #232428 inset;
+  -webkit-text-fill-color: #F2F2F2;
+  caret-color: #F2F2F2;
+  transition: background-color 5000s ease-in-out 0s;
+}
+
+.login-container.light-theme .form-group input:-webkit-autofill,
+.login-container.light-theme .form-group input:-webkit-autofill:hover,
+.login-container.light-theme .form-group input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px #FFFFFF inset;
+  -webkit-text-fill-color: #1E293B;
+  caret-color: #1E293B;
+  transition: background-color 5000s ease-in-out 0s;
+}
+
+.error-text {
+  margin: 0;
+  color: #ef4444;
+  font-size: 13px;
+}
+
 .btn-submit {
   background-color: #E67E22;
   color: #FFFFFF;
@@ -175,12 +241,17 @@ const handleLogin = () => {
   font-size: 15px;
   font-weight: 600;
   cursor: pointer;
-  margin-top: 10px;
+  margin-top: 6px;
   transition: background-color 0.2s;
 }
 
-.btn-submit:hover {
+.btn-submit:hover:not(:disabled) {
   background-color: #D35400;
+}
+
+.btn-submit:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 
 .login-footer {

@@ -1,30 +1,28 @@
-<template>
+﻿<template>
   <AppShell
     :isDarkMode="isDarkMode"
     :navItems="navItems"
-    activeKey="gerente"
+    activeKey="finanzas"
     title="Panel Gerencial - Dirección General"
     subtitle="Análisis de Pérdidas, Ganancias y Rendimiento del Taller"
-    @navigate="$emit('change-view', $event)"
+    @navigate="handleNavigate"
     @toggle-theme="$emit('toggle-theme')"
     @logout="$emit('change-view', 'login')"
   >
-    <!-- Encabezado exclusivo para la versión PDF / Impresión -->
     <div class="print-header-only">
       <h2>SOUL MOTORS - INFORME GERENCIAL Y FINANCIERO</h2>
-      <p>Fecha de Generación: {{ currentDateFormatted }} | Filtro: {{ activeTimeframe }}</p>
+      <p>Fecha de Generación: {{ currentDateFormatted }} | Filtro: {{ activeTab === 'rotacion' ? rangoPresetLabel : activeTimeframe }}</p>
       <hr />
     </div>
 
-    <!-- DASHBOARD DE GRÁFICOS INTERACTIVO -->
     <section class="card analytics-dashboard-section">
-      <div class="analytics-header">
+      <div class="analytics-header gerencial-header">
         <div class="analytics-left">
           <div class="hide-on-print">
             <MetricsMenu :items="menuItems">
               <template #ingresos>
                 <div class="mm-seg">
-                  <button v-for="t in timeframes" :key="t" :class="{ active: activeTimeframe === t }" @click="activeTimeframe = t">{{ t }}</button>
+                  <button v-for="t in timeframes" :key="t" type="button" :class="{ active: activeTimeframe === t }" @click="activeTimeframe = t">{{ t }}</button>
                 </div>
                 <div class="mm-stats">
                   <div class="mm-stat"><span>Ingresos</span><strong class="mm-green">$ {{ fmt(currentMetrics.ingresos) }}</strong></div>
@@ -48,11 +46,11 @@
 
               <template #egresos>
                 <div class="mm-seg">
-                  <button v-for="t in timeframes" :key="t" :class="{ active: activeTimeframe === t }" @click="activeTimeframe = t">{{ t }}</button>
+                  <button v-for="t in timeframes" :key="t" type="button" :class="{ active: activeTimeframe === t }" @click="activeTimeframe = t">{{ t }}</button>
                 </div>
                 <div class="mm-stats">
                   <div class="mm-stat"><span>Pérdidas</span><strong class="mm-red">$ {{ fmt(currentMetrics.egresos) }}</strong></div>
-                  <div class="mm-stat"><span>% de los ingresos</span><strong>{{ Math.round((currentMetrics.egresos / currentMetrics.ingresos) * 100) }}%</strong></div>
+                  <div class="mm-stat"><span>% de los ingresos</span><strong>{{ pctOfIncome(currentMetrics.egresos) }}%</strong></div>
                 </div>
                 <h4 class="mm-section-title">Pérdidas por origen</h4>
                 <div class="mm-list">
@@ -72,7 +70,7 @@
 
               <template #balance>
                 <div class="mm-seg">
-                  <button v-for="t in timeframes" :key="t" :class="{ active: activeTimeframe === t }" @click="activeTimeframe = t">{{ t }}</button>
+                  <button v-for="t in timeframes" :key="t" type="button" :class="{ active: activeTimeframe === t }" @click="activeTimeframe = t">{{ t }}</button>
                 </div>
                 <div class="mm-stats">
                   <div class="mm-stat"><span>Balance neto</span><strong class="mm-yellow">$ {{ fmt(currentMetrics.balance) }}</strong></div>
@@ -85,11 +83,11 @@
                     <div class="mm-row-end mm-green">$ {{ fmt(currentMetrics.ingresos) }}</div>
                   </div>
                   <div class="mm-row">
-                    <div class="mm-row-main"><strong>Pérdidas</strong><div class="mm-bar"><i :style="{ width: Math.round((currentMetrics.egresos / currentMetrics.ingresos) * 100) + '%', background: '#E74C3C' }"></i></div></div>
+                    <div class="mm-row-main"><strong>Pérdidas</strong><div class="mm-bar"><i :style="{ width: pctOfIncome(currentMetrics.egresos) + '%', background: '#E74C3C' }"></i></div></div>
                     <div class="mm-row-end mm-red">$ {{ fmt(currentMetrics.egresos) }}</div>
                   </div>
                   <div class="mm-row">
-                    <div class="mm-row-main"><strong>Balance</strong><div class="mm-bar"><i :style="{ width: margin + '%', background: '#F1C40F' }"></i></div></div>
+                    <div class="mm-row-main"><strong>Balance</strong><div class="mm-bar"><i :style="{ width: Math.max(0, margin) + '%', background: '#F1C40F' }"></i></div></div>
                     <div class="mm-row-end mm-yellow">$ {{ fmt(currentMetrics.balance) }}</div>
                   </div>
                 </div>
@@ -98,88 +96,131 @@
           </div>
 
           <div class="analytics-title-group">
-            <h3>Rendimiento y Tendencias del Negocio</h3>
-            <p>Monitoreo continuo de experiencias de servicio, volumen de reparación y efectividad</p>
+            <h3>{{ activeTab === 'ventas' ? 'Ventas por periodo' : 'Rotación de inventario' }}</h3>
+            <p>
+              {{
+                activeTab === 'ventas'
+                  ? 'Monitoreo continuo de ventas, ingresos del taller y comportamiento por periodo'
+                  : `Comparativa de consumo y unidades vendidas (${rangoPresetLabel})`
+              }}
+            </p>
           </div>
         </div>
 
         <div class="header-right hide-on-print">
-        <div class="analytics-timeframe-selector">
-          <button
-            v-for="timeframe in timeframes"
-            :key="timeframe"
-            :class="['time-tab', activeTimeframe === timeframe && !customMode ? 'active' : '']"
-            @click="selectTimeframe(timeframe)"
-          >
-            {{ timeframe }}
-          </button>
-        </div>
-        <div class="date-filter-wrap" @click.stop>
-          <button :class="['btn-filter', { active: customMode || filterOpen }]" @click="toggleFilter">
-            <CalendarRange :size="15" /><span>Filtrar fechas</span>
-          </button>
-
-          <div v-if="filterOpen" class="filter-pop">
-            <template v-if="filterStep === 'menu'">
-              <p class="pop-title">Filtrar la gráfica por fechas</p>
-              <button class="pop-option" @click="chooseMode('rango')">
-                <CalendarRange :size="18" />
-                <span><strong>Filtrar por fechas</strong><small>Elige una fecha inicial y una final</small></span>
-              </button>
-              <button class="pop-option" @click="chooseMode('comparar')">
-                <ArrowLeftRight :size="18" />
-                <span><strong>Comparar dos fechas</strong><small>Pon dos días uno encima del otro</small></span>
-              </button>
-            </template>
-
-            <template v-else>
-              <button class="pop-back" @click="filterStep = 'menu'">← Volver</button>
-              <p class="pop-title">{{ filterStep === 'rango' ? 'Filtrar por fechas' : 'Comparar dos fechas' }}</p>
-              <div v-for="slot in dateSlots" :key="slot.key" class="dd">
-                <label class="dd-label">{{ slot.label }}</label>
-                <button type="button" :class="['dd-field', { open: pickerOpen === slot.key }]" @click="togglePicker(slot.key)">
-                  <CalendarRange :size="15" />
-                  <span :class="{ placeholder: !dates[slot.key] }">{{ dates[slot.key] ? fmtLong(dates[slot.key]) : 'Seleccionar fecha' }}</span>
-                  <ChevronDown :size="15" class="chev" />
-                </button>
-
-                <div v-if="pickerOpen === slot.key" class="dd-panel">
-                  <div class="dd-crumbs">
-                    <button v-if="pickStep !== 'year'" type="button" class="dd-back" aria-label="Volver" @click="pickStep = pickStep === 'day' ? 'month' : 'year'"><ChevronLeft :size="14" /></button>
-                    <button type="button" :class="['dd-crumb', { act: pickStep === 'year' }]" @click="pickStep = 'year'">{{ pYear !== null ? pYear : 'Año' }}</button>
-                    <template v-if="pYear !== null && pickStep !== 'year'">
-                      <span class="dd-sep">›</span>
-                      <button type="button" :class="['dd-crumb', { act: pickStep === 'month' }]" @click="pickStep = 'month'">{{ pMonth !== null ? MONTHS_FULL[pMonth] : 'Mes' }}</button>
-                    </template>
-                    <template v-if="pickStep === 'day'"><span class="dd-sep">›</span><span class="dd-crumb act">Día</span></template>
-                  </div>
-
-                  <!-- 1) Año (se desplaza) -->
-                  <div v-if="pickStep === 'year'" class="dd-years">
-                    <button v-for="y in yearList" :key="y" type="button" :class="['dd-year', { sel: y === pYear }]" @click="pickYear(y)">{{ y }}</button>
-                  </div>
-                  <!-- 2) Los 12 meses -->
-                  <div v-else-if="pickStep === 'month'" class="dd-months">
-                    <button v-for="(m, i) in MONTHS_FULL" :key="m" type="button" :disabled="monthDisabled(i)" :class="['dd-cell', { sel: i === pMonth }]" @click="pickMonth(i)">{{ m.slice(0, 3) }}</button>
-                  </div>
-                  <!-- 3) Los días del mes -->
-                  <div v-else class="dd-days">
-                    <button v-for="d in daysInPickedMonth" :key="d" type="button" :disabled="dayDisabled(d)" :class="['dd-cell', { sel: isPickedDay(slot.key, d) }]" @click="pickDay(slot.key, d)">{{ d }}</button>
-                  </div>
-                </div>
-              </div>
-              <p v-if="filterError" class="pop-error">{{ filterError }}</p>
-              <div class="pop-actions">
-                <button class="pop-cancel" @click="filterOpen = false">Cancelar</button>
-                <button class="pop-apply" @click="applyFilter">Aplicar</button>
-              </div>
-            </template>
+          <div class="dashboard-tabs" role="tablist" aria-label="Tipo de gráfica">
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="activeTab === 'ventas'"
+              :class="['tab-pill', { active: activeTab === 'ventas' }]"
+              @click="activeTab = 'ventas'"
+            >
+              Ventas por periodo
+            </button>
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="activeTab === 'rotacion'"
+              :class="['tab-pill', { active: activeTab === 'rotacion' }]"
+              @click="activeTab = 'rotacion'"
+            >
+              Rotación de inventario
+            </button>
           </div>
-        </div>
+
+          <template v-if="activeTab === 'ventas'">
+            <div class="analytics-timeframe-selector">
+              <button
+                v-for="timeframe in timeframes"
+                :key="timeframe"
+                type="button"
+                :class="['time-tab', activeTimeframe === timeframe && !customMode ? 'active' : '']"
+                @click="selectTimeframe(timeframe)"
+              >
+                {{ timeframe }}
+              </button>
+            </div>
+
+            <div class="date-filter-wrap" @click.stop>
+              <button type="button" :class="['btn-filter', { active: customMode || filterOpen }]" @click="toggleFilter">
+                <CalendarRange :size="15" /><span>Filtrar fechas</span>
+              </button>
+
+              <div v-if="filterOpen" class="filter-pop">
+                <template v-if="filterStep === 'menu'">
+                  <p class="pop-title">Filtrar la gráfica por fechas</p>
+                  <button type="button" class="pop-option" @click="chooseMode('rango')">
+                    <CalendarRange :size="18" />
+                    <span><strong>Filtrar por fechas</strong><small>Elige una fecha inicial y una final</small></span>
+                  </button>
+                  <button type="button" class="pop-option" @click="chooseMode('comparar')">
+                    <ArrowLeftRight :size="18" />
+                    <span><strong>Comparar dos fechas</strong><small>Pon dos días uno encima del otro</small></span>
+                  </button>
+                </template>
+
+                <template v-else>
+                  <button type="button" class="pop-back" @click="filterStep = 'menu'">← Volver</button>
+                  <p class="pop-title">{{ filterStep === 'rango' ? 'Filtrar por fechas' : 'Comparar dos fechas' }}</p>
+                  <div v-for="slot in dateSlots" :key="slot.key" class="dd">
+                    <label class="dd-label">{{ slot.label }}</label>
+                    <button type="button" :class="['dd-field', { open: pickerOpen === slot.key }]" @click="togglePicker(slot.key)">
+                      <CalendarRange :size="15" />
+                      <span :class="{ placeholder: !dates[slot.key] }">{{ dates[slot.key] ? fmtLong(dates[slot.key]) : 'Seleccionar fecha' }}</span>
+                      <ChevronDown :size="15" class="chev" />
+                    </button>
+
+                    <div v-if="pickerOpen === slot.key" class="dd-panel">
+                      <div class="dd-crumbs">
+                        <button v-if="pickStep !== 'year'" type="button" class="dd-back" aria-label="Volver" @click="pickStep = pickStep === 'day' ? 'month' : 'year'"><ChevronLeft :size="14" /></button>
+                        <button type="button" :class="['dd-crumb', { act: pickStep === 'year' }]" @click="pickStep = 'year'">{{ pYear !== null ? pYear : 'Año' }}</button>
+                        <template v-if="pYear !== null && pickStep !== 'year'">
+                          <span class="dd-sep">›</span>
+                          <button type="button" :class="['dd-crumb', { act: pickStep === 'month' }]" @click="pickStep = 'month'">{{ pMonth !== null ? MONTHS_FULL[pMonth] : 'Mes' }}</button>
+                        </template>
+                        <template v-if="pickStep === 'day'"><span class="dd-sep">›</span><span class="dd-crumb act">Día</span></template>
+                      </div>
+
+                      <div v-if="pickStep === 'year'" class="dd-years">
+                        <button v-for="y in yearList" :key="y" type="button" :class="['dd-year', { sel: y === pYear }]" @click="pickYear(y)">{{ y }}</button>
+                      </div>
+                      <div v-else-if="pickStep === 'month'" class="dd-months">
+                        <button v-for="(m, i) in MONTHS_FULL" :key="m" type="button" :disabled="monthDisabled(i)" :class="['dd-cell', { sel: i === pMonth }]" @click="pickMonth(i)">{{ m.slice(0, 3) }}</button>
+                      </div>
+                      <div v-else class="dd-days">
+                        <button v-for="d in daysInPickedMonth" :key="d" type="button" :disabled="dayDisabled(d)" :class="['dd-cell', { sel: isPickedDay(slot.key, d) }]" @click="pickDay(slot.key, d)">{{ d }}</button>
+                      </div>
+                    </div>
+                  </div>
+                  <p v-if="filterError" class="pop-error">{{ filterError }}</p>
+                  <div class="pop-actions">
+                    <button type="button" class="pop-cancel" @click="filterOpen = false">Cancelar</button>
+                    <button type="button" class="pop-apply" @click="applyFilter">Aplicar</button>
+                  </div>
+                </template>
+              </div>
+            </div>
+          </template>
+
+          <template v-else>
+            <div class="preset-filter-group">
+              <label for="rotacionPreset">Filtrar por:</label>
+              <select id="rotacionPreset" v-model="rangoPreset" class="form-input preset-select">
+                <option value="hoy">Hoy</option>
+                <option value="7d">Últimos 7 días</option>
+                <option value="mes">Mes actual</option>
+                <option value="personalizado">Rango personalizado</option>
+              </select>
+              <template v-if="rangoPreset === 'personalizado'">
+                <input v-model="rangoDesde" type="date" class="form-input preset-date" />
+                <input v-model="rangoHasta" type="date" class="form-input preset-date" />
+              </template>
+            </div>
+          </template>
         </div>
       </div>
 
-      <!-- Indicadores Principales -->
       <div class="analytics-summary-bar">
         <div class="summary-metric">
           <span class="metric-label">Experiencia General</span>
@@ -197,60 +238,44 @@
         </div>
       </div>
 
-      <!-- Controles del gráfico: superponer la 2ª gráfica + filtro de fechas -->
       <div class="chart-toolbar hide-on-print">
-        <div class="series-controls">
-          <span class="series-chip s-first"><i></i>{{ seriesNames[0] }}</span>
-          <button :class="['series-toggle', { on: showSecond }]" @click="showSecond = !showSecond">
-            <Layers :size="14" />
-            <span>{{ showSecond ? 'Quitar ' + seriesNames[1] : 'Superponer ' + seriesNames[1] }}</span>
-          </button>
-        </div>
-
+        <template v-if="activeTab === 'ventas'">
+          <div class="series-controls">
+            <span class="series-chip s-first"><i></i>{{ seriesNames[0] }}</span>
+            <button type="button" :class="['series-toggle', { on: showSecond }]" @click="showSecond = !showSecond">
+              <Layers :size="14" />
+              <span>{{ showSecond ? 'Quitar ' + seriesNames[1] : 'Superponer ' + seriesNames[1] }}</span>
+            </button>
+          </div>
+        </template>
+        <template v-else>
+          <div class="series-controls">
+            <span class="series-chip s-first"><i></i>Consumo</span>
+            <span class="series-chip s-second"><i></i>Vendidas</span>
+          </div>
+        </template>
       </div>
 
-      <!-- Resumen del filtro activo -->
-      <div v-if="customMode && customSummary" class="custom-banner">
+      <div v-if="activeTab === 'ventas' && customMode && customSummary" class="custom-banner">
         <div class="banner-main">
           <strong>{{ customSummary.title }}</strong>
           <div v-if="customMode.type === 'comparar'" class="mm-seg-mini hide-on-print">
-            <button :class="{ active: compareMetric === 'ingresos' }" @click="compareMetric = 'ingresos'">Ingresos</button>
-            <button :class="{ active: compareMetric === 'egresos' }" @click="compareMetric = 'egresos'">Pérdidas</button>
+            <button type="button" :class="{ active: compareMetric === 'ingresos' }" @click="compareMetric = 'ingresos'">Ingresos</button>
+            <button type="button" :class="{ active: compareMetric === 'egresos' }" @click="compareMetric = 'egresos'">Pérdidas</button>
           </div>
         </div>
         <div class="banner-stats">
           <span v-for="st in customSummary.stats" :key="st.label" class="banner-stat">{{ st.label }}: <b :style="{ color: st.color }">{{ st.value }}</b></span>
         </div>
-        <button class="banner-clear hide-on-print" @click="clearCustom"><X :size="14" /> Quitar filtro</button>
+        <button type="button" class="banner-clear hide-on-print" @click="clearCustom"><X :size="14" /> Quitar filtro</button>
       </div>
 
-      <!-- Gráfico SVG (más grande): primero una sola gráfica; la otra se superpone al activarla -->
       <div class="chart-container">
-        <svg class="chart-svg" viewBox="0 0 900 220" preserveAspectRatio="none">
-          <defs>
-            <linearGradient id="gradIngresos" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#E67E22" stop-opacity="0.35" />
-              <stop offset="100%" stop-color="#E67E22" stop-opacity="0.0" />
-            </linearGradient>
-            <linearGradient id="gradEgresos" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#3498DB" stop-opacity="0.25" />
-              <stop offset="100%" stop-color="#3498DB" stop-opacity="0.0" />
-            </linearGradient>
-          </defs>
-          <line class="grid-line" x1="0" y1="40" x2="900" y2="40" />
-          <line class="grid-line" x1="0" y1="100" x2="900" y2="100" />
-          <line class="grid-line" x1="0" y1="160" x2="900" y2="160" />
-          <path :d="currentChartData.pathIngresosArea" fill="url(#gradIngresos)" />
-          <path :d="currentChartData.pathIngresosLine" class="line-ingresos" />
-          <g v-if="showSecond" class="second-series">
-            <path :d="currentChartData.pathEgresosArea" fill="url(#gradEgresos)" />
-            <path :d="currentChartData.pathEgresosLine" class="line-egresos" />
-          </g>
-        </svg>
-        <div :class="['chart-months-axis', { dense: !!customMode }]"><span v-for="(label, i) in currentChartData.labels" :key="i">{{ label }}</span></div>
+        <div class="chart-canvas-wrap">
+          <canvas ref="chartCanvasRef"></canvas>
+        </div>
       </div>
 
-      <!-- Tarjetas secundarias -->
       <div class="mini-kpi-grid">
         <div class="mini-kpi-card">
           <span class="mini-kpi-title">Efectividad Percibida</span>
@@ -275,19 +300,18 @@
       </div>
     </section>
 
-    <!-- FLUJO DE CAJA Y DESGLOSE FINANCIERO -->
     <section class="card display-section">
       <div class="card-header-flex">
         <div class="header-titles-group">
           <h3>Flujo de Caja y Desglose Financiero</h3>
-          <p>Supervisión detallada de transacciones (Filtro activo: <strong>{{ timeFilter.toUpperCase() }}</strong>)</p>
+          <p>Supervisión detallada de transacciones</p>
         </div>
 
         <div class="controls-right-group hide-on-print">
           <div class="time-filter-pills">
-            <button :class="['filter-pill', timeFilter === 'dia' ? 'active' : '']" @click="timeFilter = 'dia'">Día</button>
-            <button :class="['filter-pill', timeFilter === 'semana' ? 'active' : '']" @click="timeFilter = 'semana'">Semana</button>
-            <button :class="['filter-pill', timeFilter === 'mes' ? 'active' : '']" @click="timeFilter = 'mes'">Mes</button>
+            <button type="button" :class="['filter-pill', timeFilter === 'dia' ? 'active' : '']" @click="timeFilter = 'dia'">Día</button>
+            <button type="button" :class="['filter-pill', timeFilter === 'semana' ? 'active' : '']" @click="timeFilter = 'semana'">Semana</button>
+            <button type="button" :class="['filter-pill', timeFilter === 'mes' ? 'active' : '']" @click="timeFilter = 'mes'">Mes</button>
           </div>
 
           <div class="search-box-wrapper">
@@ -296,15 +320,15 @@
           </div>
 
           <div class="view-toggle-switch">
-            <button :class="['toggle-view-btn', viewMode === 'list' ? 'active' : '']" @click="viewMode = 'list'"><List :size="15" /><span>Lista</span></button>
-            <button :class="['toggle-view-btn', viewMode === 'cards' ? 'active' : '']" @click="viewMode = 'cards'"><LayoutGrid :size="15" /><span>Tarjetas</span></button>
+            <button type="button" :class="['toggle-view-btn', viewMode === 'list' ? 'active' : '']" @click="viewMode = 'list'"><List :size="15" /><span>Lista</span></button>
+            <button type="button" :class="['toggle-view-btn', viewMode === 'cards' ? 'active' : '']" @click="viewMode = 'cards'"><LayoutGrid :size="15" /><span>Tarjetas</span></button>
           </div>
-
-          <button class="btn-pdf-export" @click="generatePDF"><FileText :size="16" /><span>Reporte PDF</span></button>
         </div>
       </div>
 
-      <!-- Vista Lista -->
+      <p v-if="cargandoCaja" class="tx-date">Cargando flujo de caja...</p>
+      <p v-else-if="errorCaja" class="tx-date text-danger">{{ errorCaja }}</p>
+
       <div v-if="viewMode === 'list'" class="transactions-list">
         <div v-for="item in filteredTransactions" :key="item.id" class="transaction-row">
           <div class="tx-info-group">
@@ -314,13 +338,12 @@
           </div>
           <div class="tx-amount-group">
             <span :class="['tx-badge', item.type === 'income' ? 'badge-income' : 'badge-expense']">{{ item.type === 'income' ? 'Ganancia' : 'Pérdida / Gasto' }}</span>
-            <span :class="['tx-amount', item.type === 'income' ? 'text-success' : 'text-danger']">{{ item.type === 'income' ? '+ ' : '- ' }} $ {{ item.amount.toLocaleString() }}</span>
+            <span :class="['tx-amount', item.type === 'income' ? 'text-success' : 'text-danger']">{{ item.type === 'income' ? '+ ' : '- ' }} $ {{ fmt(item.amount) }}</span>
             <span class="tx-ref">Ref: {{ item.ref }}</span>
           </div>
         </div>
       </div>
 
-      <!-- Vista Tarjetas -->
       <div v-else class="transactions-cards-grid">
         <div v-for="item in filteredTransactions" :key="item.id" class="card tx-card">
           <div class="tx-card-header">
@@ -332,7 +355,7 @@
             <p class="tx-date">Fecha: {{ item.date }}</p>
           </div>
           <div class="tx-card-footer">
-            <span :class="['tx-amount', item.type === 'income' ? 'text-success' : 'text-danger']">{{ item.type === 'income' ? '+ ' : '- ' }} $ {{ item.amount.toLocaleString() }}</span>
+            <span :class="['tx-amount', item.type === 'income' ? 'text-success' : 'text-danger']">{{ item.type === 'income' ? '+ ' : '- ' }} $ {{ fmt(item.amount) }}</span>
             <span class="tx-ref">Ref: {{ item.ref }}</span>
           </div>
         </div>
@@ -342,30 +365,99 @@
 </template>
 
 <script setup>
-import {    ClipboardList } from 'lucide-vue-next'
+import { obtenerEstadoCaja } from '../services/finanzasService'
 import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
-import { LayoutDashboard, Package, Users, Search, List, LayoutGrid, FileText, DollarSign, TrendingUp, TrendingDown, ArrowUpRight, CalendarRange, ArrowLeftRight, Layers, X, ChevronDown, ChevronLeft } from 'lucide-vue-next'
+import { navItemsPorRol } from '../config/navItems'
+import { obtenerRolActual, normalizarRol } from '../utils/authRol'
+import {
+  Chart,
+  LineController,
+  LineElement,
+  PointElement,
+  LinearScale,
+  CategoryScale,
+  Filler,
+  Tooltip,
+  Legend
+} from 'chart.js'
+import {
+  ClipboardList,
+  DollarSign,
+  LayoutDashboard,
+  Package,
+  Users,
+  Search,
+  List,
+  LayoutGrid,
+  TrendingUp,
+  TrendingDown,
+  ArrowUpRight,
+  CalendarRange,
+  ArrowLeftRight,
+  Layers,
+  X,
+  ChevronDown,
+  ChevronLeft
+} from 'lucide-vue-next'
 import AppShell from '../components/AppShell.vue'
 import MetricsMenu from '../components/MetricsMenu.vue'
 
+Chart.register(
+  LineController,
+  LineElement,
+  PointElement,
+  LinearScale,
+  CategoryScale,
+  Filler,
+  Tooltip,
+  Legend
+)
+
 defineProps({ isDarkMode: Boolean })
-defineEmits(['change-view', 'toggle-theme'])
+const emit = defineEmits(['change-view', 'toggle-theme'])
 
-const navItems = [
-  { key: 'ordenes', label: 'Órdenes', icon: ClipboardList },
-  { key: 'gerente', label: 'Gerencia', icon: LayoutDashboard },
-  { key: 'inventario', label: 'Inventario', icon: Package },
-  { key: 'trabajadores', label: 'Trabajadores', icon: Users }
-]
+const navItems = computed(() => navItemsPorRol(normalizarRol(obtenerRolActual())))
 
+const handleNavigate = (key) => {
+  emit('change-view', key)
+}
+
+const activeTab = ref('ventas')
 const searchQuery = ref('')
 const viewMode = ref('cards')
 const timeFilter = ref('mes')
 const timeframes = ['Semana', 'Mes', 'Trimestre', 'Año']
 const activeTimeframe = ref('Mes')
 
+const rangoPreset = ref('mes')
+const rangoDesde = ref('')
+const rangoHasta = ref('')
+const rangoPresetLabel = computed(() => {
+  if (rangoPreset.value === 'hoy') return 'Hoy'
+  if (rangoPreset.value === '7d') return 'Últimos 7 días'
+  if (rangoPreset.value === 'personalizado') {
+    return rangoDesde.value && rangoHasta.value ? `${rangoDesde.value} a ${rangoHasta.value}` : 'Rango personalizado'
+  }
+  return 'Mes actual'
+})
+
+const rotacionSeries = computed(() => {
+  const factor = rangoPreset.value === 'hoy' ? 0.25 : rangoPreset.value === '7d' ? 0.6 : 1
+  const base = [
+    { etiqueta: 'Periodo 1', consumo: 42, vendidas: 36 },
+    { etiqueta: 'Periodo 2', consumo: 55, vendidas: 49 },
+    { etiqueta: 'Periodo 3', consumo: 48, vendidas: 44 },
+    { etiqueta: 'Periodo 4', consumo: 61, vendidas: 57 }
+  ]
+  return base.map(b => ({
+    etiqueta: b.etiqueta,
+    consumo: Math.max(1, Math.round(b.consumo * factor)),
+    vendidas: Math.max(1, Math.round(b.vendidas * factor))
+  }))
+})
+
 const currentDateFormatted = computed(() => new Date().toLocaleDateString('es-CO', { year: 'numeric', month: 'long', day: 'numeric' }))
-const fmt = (n) => Number(n).toLocaleString('es-CO')
+const fmt = (n) => Number(n || 0).toLocaleString('es-CO')
 
 const periodData = {
   Semana: { ingresos: 12400000, egresos: 3100000, exp: '96%', servicios: '4,120', motos: '85,400', efectividad: '88', satisfaccion: '82' },
@@ -377,9 +469,9 @@ const currentMetrics = computed(() => {
   const p = periodData[activeTimeframe.value]
   return { ...p, balance: p.ingresos - p.egresos }
 })
-const margin = computed(() => Math.round((currentMetrics.value.balance / currentMetrics.value.ingresos) * 100))
+const pctOfIncome = (val) => (currentMetrics.value.ingresos > 0 ? Math.round((val / currentMetrics.value.ingresos) * 100) : 0)
+const margin = computed(() => pctOfIncome(currentMetrics.value.balance))
 
-// Desgloses de ejemplo (porcentajes) aplicados al total del periodo
 const incomeSplit = [{ name: 'Servicios de taller', pct: 58 }, { name: 'Venta de repuestos', pct: 32 }, { name: 'Otros ingresos', pct: 10 }]
 const expenseSplit = [{ name: 'Nómina', pct: 38 }, { name: 'Compra de repuestos', pct: 34 }, { name: 'Gastos operativos', pct: 18 }, { name: 'Otros egresos', pct: 10 }]
 const splitRows = (split, total) => split.map(s => ({ ...s, amount: Math.round((total * s.pct) / 100) }))
@@ -390,55 +482,92 @@ const menuItems = computed(() => [
   { key: 'balance', label: 'Balance neto', value: `$ ${fmt(currentMetrics.value.balance)}`, icon: TrendingUp, tone: 'yellow' }
 ])
 
-const presetChartData = computed(() => {
+const presetVentasSeries = computed(() => {
   switch (activeTimeframe.value) {
     case 'Semana':
-      return { labels: ['LUN', 'MAR', 'MIE', 'JUE', 'VIE', 'SAB'], pathIngresosArea: 'M 0 140 Q 150 50, 300 100 T 600 60 T 900 90 L 900 220 L 0 220 Z', pathIngresosLine: 'M 0 140 Q 150 50, 300 100 T 600 60 T 900 90', pathEgresosArea: 'M 0 170 Q 150 110, 300 140 T 600 100 T 900 130 L 900 220 L 0 220 Z', pathEgresosLine: 'M 0 170 Q 150 110, 300 140 T 600 100 T 900 130' }
+      return {
+        labels: ['LUN', 'MAR', 'MIÉ', 'JUE', 'VIE', 'SÁB'],
+        first: [1800000, 2400000, 1950000, 3100000, 2750000, 3400000],
+        second: [620000, 810000, 740000, 1120000, 890000, 1050000]
+      }
     case 'Trimestre':
-      return { labels: ['MES 1', 'MES 2', 'MES 3'], pathIngresosArea: 'M 0 180 Q 250 40, 500 110 T 900 70 L 900 220 L 0 220 Z', pathIngresosLine: 'M 0 180 Q 250 40, 500 110 T 900 70', pathEgresosArea: 'M 0 190 Q 250 90, 500 140 T 900 110 L 900 220 L 0 220 Z', pathEgresosLine: 'M 0 190 Q 250 90, 500 140 T 900 110' }
+      return {
+        labels: ['MES 1', 'MES 2', 'MES 3'],
+        first: [38500000, 42100000, 47900000],
+        second: [11800000, 13400000, 14900000]
+      }
     case 'Año':
-      return { labels: ['Q1', 'Q2', 'Q3', 'Q4'], pathIngresosArea: 'M 0 120 Q 220 90, 450 40 T 900 100 L 900 220 L 0 220 Z', pathIngresosLine: 'M 0 120 Q 220 90, 450 40 T 900 100', pathEgresosArea: 'M 0 160 Q 220 120, 450 80 T 900 140 L 900 220 L 0 220 Z', pathEgresosLine: 'M 0 160 Q 220 120, 450 80 T 900 140' }
+      return {
+        labels: ['Q1', 'Q2', 'Q3', 'Q4'],
+        first: [112000000, 128500000, 141000000, 158500000],
+        second: [36000000, 41200000, 39800000, 48000000]
+      }
     default:
-      return { labels: ['FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO'], pathIngresosArea: 'M 0 160 Q 150 70, 300 130 T 600 80 T 900 110 L 900 220 L 0 220 Z', pathIngresosLine: 'M 0 160 Q 150 70, 300 130 T 600 80 T 900 110', pathEgresosArea: 'M 0 180 Q 150 130, 300 160 T 600 120 T 900 150 L 900 220 L 0 220 Z', pathEgresosLine: 'M 0 180 Q 150 130, 300 160 T 600 120 T 900 150' }
+      return {
+        labels: ['FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL'],
+        first: [6200000, 7800000, 6900000, 9400000, 8700000, 11200000],
+        second: [2100000, 2600000, 2300000, 3100000, 2900000, 3500000]
+      }
   }
 })
 
-const transactions = ref([
-  { id: 1, title: 'Reparación Motor Pulsar NS200', category: 'SERVICIOS TALLER', date: 'Hoy', amount: 850000, type: 'income', ref: '#101', filter: 'dia' },
-  { id: 2, title: 'Compra Repuestos Proveedor Central', category: 'INVENTARIO', date: 'Hoy', amount: 420000, type: 'expense', ref: '#102', filter: 'dia' },
-  { id: 3, title: 'Venta Kit de Arrastre FZ', category: 'VENTAS', date: 'Hoy', amount: 350000, type: 'income', ref: '#103', filter: 'dia' },
-  { id: 4, title: 'Mantenimiento preventivo flotilla', category: 'SERVICIOS TALLER', date: 'Hace 3 días', amount: 1200000, type: 'income', ref: '#104', filter: 'semana' },
-  { id: 5, title: 'Pago de Servicios Públicos Taller', category: 'GASTOS OPERATIVOS', date: 'Hace 4 días', amount: 690000, type: 'expense', ref: '#105', filter: 'semana' },
-  { id: 6, title: 'Nómina Quincenal Mecánicos', category: 'PERSONAL', date: 'Hace 15 días', amount: 9500000, type: 'expense', ref: '#106', filter: 'mes' }
-])
+const transactions = ref([])
+const cargandoCaja = ref(false)
+const errorCaja = ref('')
+
+const inferBucket = (dateStr) => {
+  if (!dateStr) return 'mes'
+  const hoy = new Date().toISOString().slice(0, 10)
+  if (dateStr === hoy) return 'dia'
+  return 'mes'
+}
+
+const cargarCajaGerente = async () => {
+  cargandoCaja.value = true
+  errorCaja.value = ''
+  try {
+    const cajaData = await obtenerEstadoCaja()
+    const movs = Array.isArray(cajaData.movimientos) ? cajaData.movimientos : []
+    transactions.value = movs.map((m, idx) => ({
+      ...m,
+      ref: m.ref || `#${m.id ?? idx + 1}`,
+      filter: m.filter || inferBucket(m.date)
+    }))
+  } catch (err) {
+    transactions.value = []
+    errorCaja.value = err?.message || 'No se pudo cargar el flujo de caja.'
+  } finally {
+    cargandoCaja.value = false
+  }
+}
+
 const recentByType = (type) => transactions.value.filter(t => t.type === type).slice(0, 4)
 
 const filteredTransactions = computed(() => {
   let result = transactions.value
   if (timeFilter.value === 'dia') result = result.filter(i => i.filter === 'dia')
-  else if (timeFilter.value === 'semana') result = result.filter(i => i.filter === 'dia' || i.filter === 'semana')
+  else if (timeFilter.value === 'semana') result = result.filter(i => i.filter === 'dia' || i.filter === 'semana' || i.filter === 'mes')
   if (searchQuery.value) {
     const q = searchQuery.value.toLowerCase()
-    result = result.filter(i => i.title.toLowerCase().includes(q) || i.category.toLowerCase().includes(q) || i.ref.toLowerCase().includes(q))
+    result = result.filter(i =>
+      String(i.title || '').toLowerCase().includes(q) ||
+      String(i.category || '').toLowerCase().includes(q) ||
+      String(i.ref || '').toLowerCase().includes(q)
+    )
   }
   return result
 })
 
-const generatePDF = () => { window.print() }
-
-/* =====================================================================
-   FILTRO DE FECHAS DE LA GRÁFICA (rango / comparar dos fechas)
-   ===================================================================== */
-const showSecond = ref(false)          // la 2ª gráfica (Pérdidas / Fecha B) arranca oculta
+const showSecond = ref(false)
 const filterOpen = ref(false)
-const filterStep = ref('menu')         // 'menu' | 'rango' | 'comparar'
+const filterStep = ref('menu')
 const dates = reactive({ a: '', b: '' })
-const pickerOpen = ref(null)        // 'a' | 'b' | null
-const pickStep = ref('year')        // 'year' | 'month' | 'day'
+const pickerOpen = ref(null)
+const pickStep = ref('year')
 const pYear = ref(null)
 const pMonth = ref(null)
 const filterError = ref('')
-const customMode = ref(null)           // null = periodos normales | { type, a, b }
+const customMode = ref(null)
 const compareMetric = ref('ingresos')
 
 const pad2 = (n) => String(n).padStart(2, '0')
@@ -449,7 +578,6 @@ const MONTH_SHORT = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'se
 const fmtLong = (iso) => { const d = parseISO(iso); return `${d.getDate()} ${MONTH_SHORT[d.getMonth()]} ${d.getFullYear()}` }
 const fmtShort = (iso) => { const d = parseISO(iso); return `${d.getDate()} ${MONTH_SHORT[d.getMonth()]}` }
 
-/* ---------- Selector de fecha: Año → 12 meses → días ---------- */
 const MONTHS_FULL = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
 const dateSlots = computed(() => [
   { key: 'a', label: filterStep.value === 'rango' ? 'Desde' : 'Fecha A' },
@@ -478,9 +606,6 @@ const pickMonth = (m) => { pMonth.value = m; pickStep.value = 'day' }
 const pickDay = (key, d) => { dates[key] = `${pYear.value}-${pad2(pMonth.value + 1)}-${pad2(d)}`; pickerOpen.value = null }
 
 const closeFilter = () => { filterOpen.value = false }
-onMounted(() => document.addEventListener('click', closeFilter))
-onUnmounted(() => document.removeEventListener('click', closeFilter))
-
 const toggleFilter = () => { filterOpen.value = !filterOpen.value; if (filterOpen.value) { filterStep.value = 'menu'; filterError.value = '' } }
 const chooseMode = (mode) => { filterStep.value = mode; dates.a = ''; dates.b = ''; pickerOpen.value = null; filterError.value = '' }
 
@@ -499,7 +624,6 @@ const clearCustom = () => { customMode.value = null }
 const selectTimeframe = (t) => { customMode.value = null; activeTimeframe.value = t }
 watch(activeTimeframe, () => { customMode.value = null })
 
-// Datos de ejemplo determinísticos (la misma fecha siempre da el mismo valor)
 const hash01 = (str) => {
   let h = 2166136261
   for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) }
@@ -524,7 +648,6 @@ const daysBetween = (a, b) => {
 }
 const sum = (arr) => arr.reduce((x, y) => x + y, 0)
 
-// Serie numérica del filtro activo: { labels, first, second }
 const customSeries = computed(() => {
   const c = customMode.value
   if (!c) return null
@@ -558,31 +681,6 @@ const customSeries = computed(() => {
     first: buckets.map((b) => sum(b.days.map(dayIncome))),
     second: buckets.map((b) => sum(b.days.map(dayExpense)))
   }
-})
-
-// Convierte una serie en las rutas del SVG (curvas suaves)
-const buildPaths = (first, second) => {
-  const n = first.length
-  const max = Math.max(...first, ...second, 1) * 1.1
-  const pts = (vals) => vals.map((v, i) => ({ x: ((i + 0.5) * 900) / n, y: 205 - (v / max) * 175 }))
-  const smooth = (p) => {
-    let d = `M ${p[0].x.toFixed(1)} ${p[0].y.toFixed(1)}`
-    for (let i = 0; i < p.length - 1; i++) {
-      const p0 = p[i - 1] || p[i], p1 = p[i], p2 = p[i + 1], p3 = p[i + 2] || p2
-      d += ` C ${(p1.x + (p2.x - p0.x) / 6).toFixed(1)} ${(p1.y + (p2.y - p0.y) / 6).toFixed(1)}, ${(p2.x - (p3.x - p1.x) / 6).toFixed(1)} ${(p2.y - (p3.y - p1.y) / 6).toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`
-    }
-    return d
-  }
-  const area = (p) => `${smooth(p)} L ${p[p.length - 1].x.toFixed(1)} 220 L ${p[0].x.toFixed(1)} 220 Z`
-  const a = pts(first), b = pts(second)
-  return { pathIngresosLine: smooth(a), pathIngresosArea: area(a), pathEgresosLine: smooth(b), pathEgresosArea: area(b) }
-}
-
-// Lo que realmente dibuja el gráfico: periodos normales o el filtro de fechas
-const currentChartData = computed(() => {
-  const cs = customSeries.value
-  if (!cs) return presetChartData.value
-  return { labels: cs.labels, ...buildPaths(cs.first, cs.second) }
 })
 
 const seriesNames = computed(() => {
@@ -619,6 +717,237 @@ const customSummary = computed(() => {
     ]
   }
 })
+
+const chartCanvasRef = ref(null)
+let chartInstance = null
+
+const buildAmberGradient = (ctx, height = 340) => {
+  const grad = ctx.createLinearGradient(0, 0, 0, height)
+  grad.addColorStop(0, 'rgba(230, 126, 34, 0.36)')
+  grad.addColorStop(1, 'rgba(230, 126, 34, 0.0)')
+  return grad
+}
+
+const buildBlueGradient = (ctx, height = 340) => {
+  const grad = ctx.createLinearGradient(0, 0, 0, height)
+  grad.addColorStop(0, 'rgba(52, 152, 219, 0.24)')
+  grad.addColorStop(1, 'rgba(52, 152, 219, 0.0)')
+  return grad
+}
+
+const buildChartConfig = (ctx) => {
+  if (activeTab.value === 'rotacion') {
+    const rows = rotacionSeries.value
+    return {
+      type: 'line',
+      data: {
+        labels: rows.map(r => r.etiqueta),
+        datasets: [
+          {
+            label: 'Consumo (u.)',
+            data: rows.map(r => r.consumo),
+            borderColor: '#E67E22',
+            backgroundColor: buildAmberGradient(ctx),
+            fill: true,
+            tension: 0.42,
+            borderWidth: 3,
+            pointRadius: 4,
+            pointHoverRadius: 6,
+            pointBackgroundColor: '#E67E22'
+          },
+          {
+            label: 'Vendidas (u.)',
+            data: rows.map(r => r.vendidas),
+            borderColor: '#3498DB',
+            backgroundColor: buildBlueGradient(ctx),
+            fill: true,
+            tension: 0.42,
+            borderWidth: 3,
+            pointRadius: 4,
+            pointHoverRadius: 6,
+            pointBackgroundColor: '#3498DB'
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: {
+            display: true,
+            labels: { color: '#94A3B8', usePointStyle: true, boxWidth: 10 }
+          },
+          tooltip: {
+            enabled: true,
+            backgroundColor: '#1E293B',
+            titleColor: '#F8FAFC',
+            bodyColor: '#E2E8F0',
+            borderColor: 'rgba(148, 163, 184, 0.25)',
+            borderWidth: 1,
+            padding: 10,
+            callbacks: {
+              label: (item) => ` ${item.dataset.label}: ${fmt(item.parsed.y)} u.`
+            }
+          }
+        },
+        scales: {
+          x: {
+            grid: { display: false },
+            border: { display: true, color: 'rgba(148, 163, 184, 0.25)' },
+            ticks: { color: '#94A3B8', font: { size: 11, weight: '600' } }
+          },
+          y: {
+            beginAtZero: true,
+            border: { display: false },
+            grid: { color: 'rgba(148, 163, 184, 0.14)', lineWidth: 1 },
+            ticks: {
+              color: '#94A3B8',
+              font: { size: 11 },
+              callback: (val) => `${fmt(val)} u.`
+            }
+          }
+        }
+      }
+    }
+  }
+
+  const source = customSeries.value || presetVentasSeries.value
+  const datasets = [
+    {
+      label: seriesNames.value[0],
+      data: source.first,
+      borderColor: '#E67E22',
+      backgroundColor: buildAmberGradient(ctx),
+      fill: true,
+      tension: 0.42,
+      borderWidth: 3,
+      pointRadius: 3.5,
+      pointHoverRadius: 6,
+      pointBackgroundColor: '#E67E22'
+    }
+  ]
+
+  if (showSecond.value) {
+    const isCmp = Boolean(customMode.value && customMode.value.type === 'comparar')
+    datasets.push({
+      label: seriesNames.value[1],
+      data: source.second,
+      borderColor: isCmp ? '#3498DB' : '#E74C3C',
+      backgroundColor: isCmp
+        ? buildBlueGradient(ctx)
+        : (() => {
+            const g = ctx.createLinearGradient(0, 0, 0, 340)
+            g.addColorStop(0, 'rgba(231, 76, 60, 0.22)')
+            g.addColorStop(1, 'rgba(231, 76, 60, 0.0)')
+            return g
+          })(),
+      fill: true,
+      tension: 0.42,
+      borderWidth: 2.5,
+      borderDash: isCmp ? [] : [5, 5],
+      pointRadius: 3,
+      pointHoverRadius: 5,
+      pointBackgroundColor: isCmp ? '#3498DB' : '#E74C3C'
+    })
+  }
+
+  return {
+    type: 'line',
+    data: {
+      labels: source.labels,
+      datasets
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: {
+          display: showSecond.value,
+          labels: { color: '#94A3B8', usePointStyle: true, boxWidth: 10 }
+        },
+        tooltip: {
+          enabled: true,
+          backgroundColor: '#1E293B',
+          titleColor: '#F8FAFC',
+          bodyColor: '#E2E8F0',
+          borderColor: 'rgba(148, 163, 184, 0.25)',
+          borderWidth: 1,
+          padding: 10,
+          callbacks: {
+            label: (item) => ` ${item.dataset.label}: $ ${fmt(item.parsed.y)}`
+          }
+        }
+      },
+      scales: {
+        x: {
+          grid: { display: false },
+          border: { display: true, color: 'rgba(148, 163, 184, 0.25)' },
+          ticks: { color: '#94A3B8', font: { size: 11, weight: '600' }, maxRotation: 0 }
+        },
+        y: {
+          beginAtZero: true,
+          border: { display: false },
+          grid: { color: 'rgba(148, 163, 184, 0.14)', lineWidth: 1 },
+          ticks: {
+            color: '#94A3B8',
+            font: { size: 11 },
+            callback: (val) => {
+              if (val >= 1000000) return `$ ${(val / 1000000).toFixed(1).replace(/\.0$/, '')}M`
+              if (val >= 1000) return `$ ${Math.round(val / 1000)}k`
+              return `$ ${val}`
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+const renderChart = async () => {
+  await nextTick()
+  const canvas = chartCanvasRef.value
+  if (!canvas) return
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+  if (chartInstance) {
+    chartInstance.destroy()
+    chartInstance = null
+  }
+  chartInstance = new Chart(ctx, buildChartConfig(ctx))
+}
+
+onMounted(() => {
+  document.addEventListener('click', closeFilter)
+  cargarCajaGerente()
+  renderChart()
+})
+
+watch(
+  [
+    activeTab,
+    activeTimeframe,
+    showSecond,
+    customMode,
+    compareMetric,
+    rangoPreset,
+    rangoDesde,
+    rangoHasta
+  ],
+  () => {
+    renderChart()
+  },
+  { deep: true }
+)
+
+onUnmounted(() => {
+  document.removeEventListener('click', closeFilter)
+  if (chartInstance) {
+    chartInstance.destroy()
+    chartInstance = null
+  }
+})
 </script>
 
 <style scoped>
@@ -629,13 +958,27 @@ const customSummary = computed(() => {
 
 .analytics-dashboard-section { display: flex; flex-direction: column; gap: 20px; }
 .analytics-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+.gerencial-header { flex-direction: column; align-items: stretch; }
+.gerencial-header .header-right { width: 100%; justify-content: flex-start; flex-wrap: wrap; min-height: 38px; }
 .analytics-left { display: flex; align-items: center; gap: 14px; }
-.analytics-title-group h3 { font-size: 17px; font-weight: 600; margin: 0 0 4px 0; }
+.analytics-title-group h3 { font-size: 17px; font-weight: 700; margin: 0 0 4px 0; }
 .analytics-title-group p { font-size: 12px; color: var(--text-secondary); margin: 0; }
+
+.dashboard-tabs { display: flex; background-color: var(--input-bg); border: 1px solid var(--border-color); border-radius: 10px; padding: 4px; gap: 4px; }
+.tab-pill { background: transparent; border: none; color: var(--text-secondary); padding: 7px 14px; border-radius: 7px; font-size: 12px; font-weight: 600; cursor: pointer; transition: background-color 0.15s ease, color 0.15s ease; }
+.tab-pill:hover { color: #E67E22; }
+.tab-pill.active { background-color: #E67E22; color: #FFFFFF; }
+
+.preset-filter-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.preset-filter-group label { font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+.preset-select { width: auto; min-width: 165px; padding: 7px 10px; font-size: 12px; border-radius: 8px; background: var(--input-bg); border: 1px solid var(--border-color); color: var(--text-primary); }
+.preset-date { width: auto; padding: 6px 10px; font-size: 12px; border-radius: 8px; background: var(--input-bg); border: 1px solid var(--border-color); color: var(--text-primary); }
+
 .analytics-timeframe-selector { display: flex; background-color: var(--input-bg); border: 1px solid var(--border-color); border-radius: 10px; padding: 4px; gap: 4px; }
-.time-tab { background: transparent; border: none; color: var(--text-secondary); padding: 6px 12px; border-radius: 6px; font-size: 12px; cursor: pointer; transition: all 0.2s; }
+.time-tab { background: transparent; border: none; color: var(--text-secondary); padding: 6px 12px; border-radius: 6px; font-size: 12px; cursor: pointer; transition: background-color 0.15s ease, color 0.15s ease; }
 .time-tab:hover { color: #E67E22; }
 .time-tab.active { background-color: #E67E22; color: #FFFFFF; font-weight: 600; }
+
 .analytics-summary-bar { display: flex; align-items: center; gap: 24px; background-color: var(--input-bg); border: 1px solid var(--border-color); border-radius: 14px; padding: 16px 24px; flex-wrap: wrap; }
 .summary-metric { display: flex; flex-direction: column; gap: 4px; }
 .metric-label { font-size: 11px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; }
@@ -643,12 +986,10 @@ const customSummary = computed(() => {
 .badge-growth { display: flex; align-items: center; gap: 2px; font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 6px; }
 .badge-growth.positive { background: rgba(46, 204, 113, 0.15); color: #2ECC71; }
 .summary-divider { width: 1px; height: 32px; background-color: var(--border-color); }
-.chart-container { display: flex; flex-direction: column; gap: 10px; background-color: var(--input-bg); border: 1px solid var(--border-color); border-radius: 14px; padding: 22px; }
-.chart-svg { width: 100%; height: 420px; }
-.grid-line { stroke: var(--border-color); stroke-dasharray: 4; stroke-width: 1; vector-effect: non-scaling-stroke; }
-.line-ingresos { fill: none; stroke: #E67E22; stroke-width: 3; stroke-linecap: round; vector-effect: non-scaling-stroke; }
-.line-egresos { fill: none; stroke: #3498DB; stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 2 2; vector-effect: non-scaling-stroke; }
-.chart-months-axis { display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; color: var(--text-secondary); padding: 0 10px; }
+
+.chart-container { background-color: var(--input-bg); border: 1px solid var(--border-color); border-radius: 14px; padding: 20px; }
+.chart-canvas-wrap { position: relative; width: 100%; height: 360px; }
+
 .mini-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; }
 .mini-kpi-card { background-color: var(--input-bg); border: 1px solid var(--border-color); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
 .mini-kpi-title { font-size: 11px; color: var(--text-secondary); font-weight: 600; }
@@ -670,8 +1011,6 @@ const customSummary = computed(() => {
 .view-toggle-switch { display: flex; background-color: var(--input-bg); border: 1px solid var(--border-color); padding: 4px; border-radius: 10px; gap: 4px; }
 .toggle-view-btn { background: transparent; border: none; color: var(--text-secondary); padding: 6px 12px; border-radius: 6px; font-size: 12px; cursor: pointer; display: flex; align-items: center; gap: 6px; }
 .toggle-view-btn.active { background-color: #E67E22; color: #FFFFFF; font-weight: 600; }
-.btn-pdf-export { background-color: #E67E22; color: #FFFFFF; border: none; border-radius: 10px; padding: 8px 14px; font-size: 12px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: background-color 0.2s; }
-.btn-pdf-export:hover { background-color: #d35400; }
 
 .transactions-list { display: flex; flex-direction: column; gap: 10px; }
 .transaction-row { display: flex; justify-content: space-between; align-items: center; background-color: var(--input-bg); border: 1px solid var(--border-color); border-radius: 12px; padding: 14px 18px; }
@@ -691,20 +1030,20 @@ const customSummary = computed(() => {
 .tx-card-body h4 { font-size: 14px; font-weight: 600; margin: 0 0 4px 0; }
 .tx-card-footer { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--border-color); padding-top: 10px; }
 
-/* Controles del gráfico y filtro de fechas */
 .chart-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
 .series-controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .series-chip { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--text-primary); background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 999px; padding: 7px 14px; }
-.series-chip i { width: 10px; height: 10px; border-radius: 50%; background: #E67E22; display: inline-block; }
-.series-toggle { display: flex; align-items: center; gap: 8px; background: transparent; border: 1px dashed #3498DB; color: #3498DB; border-radius: 999px; padding: 7px 14px; font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.2s; }
+.series-chip.s-first i { width: 10px; height: 10px; border-radius: 50%; background: #E67E22; display: inline-block; }
+.series-chip.s-second i { width: 10px; height: 10px; border-radius: 50%; background: #3498DB; display: inline-block; }
+.series-toggle { display: flex; align-items: center; gap: 8px; background: transparent; border: 1px dashed #3498DB; color: #3498DB; border-radius: 999px; padding: 7px 14px; font-size: 13px; font-weight: 600; cursor: pointer; transition: background-color 0.15s ease, color 0.15s ease; }
 .series-toggle:hover { background: rgba(52, 152, 219, 0.12); }
 .series-toggle.on { border-style: solid; background: rgba(52, 152, 219, 0.15); }
 .date-filter-wrap { position: relative; }
-.btn-filter { display: flex; align-items: center; gap: 8px; background: var(--input-bg); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 10px; padding: 9px 16px; font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.2s; }
+.btn-filter { display: flex; align-items: center; gap: 8px; background: var(--input-bg); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 10px; padding: 9px 16px; font-size: 13px; font-weight: 600; cursor: pointer; transition: border-color 0.15s ease, color 0.15s ease; }
 .btn-filter:hover, .btn-filter.active { border-color: #E67E22; color: #E67E22; }
 .filter-pop { position: absolute; right: 0; top: calc(100% + 8px); z-index: 60; width: 320px; max-width: 92vw; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 14px; padding: 16px; box-shadow: 0 14px 34px rgba(0, 0, 0, 0.35); display: flex; flex-direction: column; gap: 12px; }
 .pop-title { margin: 0; font-size: 14px; font-weight: 700; }
-.pop-option { display: flex; align-items: center; gap: 12px; text-align: left; background: var(--input-bg); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 12px; padding: 12px 14px; cursor: pointer; transition: all 0.2s; }
+.pop-option { display: flex; align-items: center; gap: 12px; text-align: left; background: var(--input-bg); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 12px; padding: 12px 14px; cursor: pointer; transition: border-color 0.15s ease; }
 .pop-option:hover { border-color: #E67E22; }
 .pop-option svg { color: #E67E22; flex-shrink: 0; }
 .pop-option span { display: flex; flex-direction: column; gap: 2px; }
@@ -729,9 +1068,6 @@ const customSummary = computed(() => {
 .banner-clear { display: flex; align-items: center; gap: 4px; background: transparent; border: 1px solid #E74C3C; color: #E74C3C; border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; }
 .banner-clear:hover { background: rgba(231, 76, 60, 0.1); }
 
-/* La 2ª gráfica entra "encima" de la primera */
-.second-series { transform-box: view-box; transform-origin: 50% 100%; animation: overlayIn 0.9s cubic-bezier(.2,.8,.2,1); }
-@keyframes overlayIn { from { opacity: 0; transform: scaleY(0.15); } to { opacity: 1; transform: scaleY(1); } }
 .header-right { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .dd { display: flex; flex-direction: column; gap: 6px; }
 .dd-label { font-size: 11px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.4px; }
@@ -739,7 +1075,7 @@ const customSummary = computed(() => {
 .dd-field:hover, .dd-field.open { border-color: #E67E22; }
 .dd-field span { flex: 1; }
 .dd-field .placeholder { color: var(--text-secondary); }
-.dd-field .chev { color: var(--text-secondary); transition: transform 0.2s; }
+.dd-field .chev { color: var(--text-secondary); transition: transform 0.15s ease; }
 .dd-field.open .chev { transform: rotate(180deg); }
 .dd-panel { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 10px; }
 .dd-crumbs { display: flex; align-items: center; gap: 4px; font-size: 12px; flex-wrap: wrap; }
@@ -758,10 +1094,7 @@ const customSummary = computed(() => {
 .dd-cell:hover:not(:disabled) { border-color: #E67E22; color: #E67E22; }
 .dd-cell.sel { background: #E67E22; border-color: #E67E22; color: #FFFFFF; }
 .dd-cell:disabled { opacity: 0.3; cursor: not-allowed; }
-.chart-months-axis.dense { padding: 0; }
-.chart-months-axis.dense span { flex: 1; text-align: center; min-width: 0; font-size: 10px; }
 
-/* REGLAS CSS PARA GENERACIÓN DE PDF / IMPRESIÓN */
 @media print {
   .hide-on-print { display: none !important; }
   .print-header-only { display: block !important; text-align: center; margin-bottom: 20px; }

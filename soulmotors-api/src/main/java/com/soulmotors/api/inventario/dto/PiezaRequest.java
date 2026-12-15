@@ -21,6 +21,11 @@ public record PiezaRequest(
         @NotNull(message = "La categoría es obligatoria (Repuesto o Accesorio)")
         TipoPieza categoria,
 
+        @Size(max = 50, message = "El sistema no puede superar 50 caracteres")
+        String sistema,
+
+        String imagenUrl,
+
         @NotNull(message = "El precio de venta es obligatorio")
         @DecimalMin(value = "0.00", message = "El precio de venta debe ser mayor o igual a 0")
         BigDecimal precioVenta,
@@ -30,5 +35,8 @@ public record PiezaRequest(
 
         @NotNull(message = "El stock mínimo es obligatorio")
         @Min(value = 0, message = "El stock mínimo no puede ser negativo")
-        Integer stockMinimo
+        Integer stockMinimo,
+
+        @Min(value = 1, message = "El stock máximo debe ser mayor a 0")
+        Integer stockMaximo
 ) {}
