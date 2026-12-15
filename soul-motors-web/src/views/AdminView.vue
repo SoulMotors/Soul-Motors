@@ -45,6 +45,8 @@
                     :key="t"
                     type="button"
                     :class="['time-tab', { active: activeTimeframe === t && !customMode }]"
+                    :disabled="!periodoBiSoportado(t)"
+                    :title="periodoBiSoportado(t) ? '' : 'Periodo no disponible (pendiente de contrato en Backend)'"
                     @click="selectTimeframe(t)"
                   >
                     {{ t }}
@@ -159,10 +161,11 @@
 
           <div v-if="resumenTurno" class="turno-strip">
             <span class="turno-title">TURNO DE CAJA (arqueo)</span>
-            <span class="turno-metric">Saldo: <strong>$ {{ formatCOP(resumenTurno.saldoTurno) }}</strong></span>
-            <span class="turno-metric">Ingresos: <strong class="text-success">$ {{ formatCOP(resumenTurno.ingresos) }}</strong></span>
-            <span class="turno-metric">Egresos: <strong class="text-danger">$ {{ formatCOP(resumenTurno.egresos) }}</strong></span>
-            <span class="turno-metric">Movimientos: <strong>{{ resumenTurno.totalMovimientos }}</strong></span>
+            <span class="turno-metric">Saldo: <strong>{{ fmtDineroTurno(resumenTurno.saldoTurno) }}</strong></span>
+            <span class="turno-metric">Ingresos: <strong class="text-success">{{ fmtDineroTurno(resumenTurno.ingresos) }}</strong></span>
+            <span class="turno-metric">Egresos: <strong class="text-danger">{{ fmtDineroTurno(resumenTurno.egresos) }}</strong></span>
+            <span class="turno-metric">Balance neto: <strong>{{ fmtDineroTurno(resumenTurno.balanceNeto) }}</strong></span>
+            <span class="turno-metric">Movimientos: <strong>{{ fmtNumTurno(resumenTurno.totalMovimientos) }}</strong></span>
           </div>
           <div v-else-if="resumenTurnoError" class="turno-strip fin-aviso">
             <span class="turno-title">TURNO DE CAJA (arqueo)</span>
@@ -399,7 +402,7 @@
                     <div class="mm-stat"><span>Neto ({{ activeTimeframe.toLowerCase() }})</span><strong class="mm-green">$ {{ formatCOP(chartTotals.income - chartTotals.expense) }}</strong></div>
                   </div>
                   <div class="mm-seg">
-                    <button v-for="t in timeframes" :key="t" type="button" :class="{ active: activeTimeframe === t }" @click="activeTimeframe = t">{{ t }}</button>
+                    <button v-for="t in timeframes" :key="t" type="button" :class="{ active: activeTimeframe === t }" :disabled="!periodoBiSoportado(t)" :title="periodoBiSoportado(t) ? '' : 'Periodo no disponible (pendiente de contrato en Backend)'" @click="activeTimeframe = t">{{ t }}</button>
                   </div>
                   <h4 class="mm-section-title">Últimos movimientos</h4>
                   <div class="mm-list">
@@ -468,7 +471,7 @@
 
             <div class="header-right">
               <div class="timeframe">
-                <button v-for="t in timeframes" :key="t" type="button" :class="['time-tab', { active: activeTimeframe === t && !customMode }]" @click="selectTimeframe(t)">{{ t }}</button>
+                <button v-for="t in timeframes" :key="t" type="button" :class="['time-tab', { active: activeTimeframe === t && !customMode }]" :disabled="!periodoBiSoportado(t)" :title="periodoBiSoportado(t) ? '' : 'Periodo no disponible (pendiente de contrato en Backend)'" @click="selectTimeframe(t)">{{ t }}</button>
               </div>
               <div class="date-filter-wrap" @click.stop>
                 <button type="button" :class="['btn-filter', { active: customMode || filterOpen }]" @click="toggleFilter">
@@ -803,8 +806,16 @@ const resumenTurno = ref(null)
 const resumenTurnoError = ref(false)
 const kpiFin = computed(() => resumenBi.value?.kpis || {})
 
-// Mapea el selector de periodo del panel al contrato soportado por /bi/resumen.
-const periodoBi = computed(() => ({ Semana: '7d', Mes: '30d', Trimestre: 'mes', 'Año': 'mes' }[activeTimeframe.value] || '30d'))
+// Periodos realmente soportados por /bi/resumen (7d, 30d, mes). Trimestre y Año no tienen
+// contrato propio: se deshabilitan temporalmente para no mostrar datos mensuales como si
+// fueran trimestrales/anuales (coordinar el contrato con Backend para habilitarlos).
+const PERIODOS_BI = { Semana: '7d', Mes: '30d' }
+const periodoBiSoportado = (t) => Object.prototype.hasOwnProperty.call(PERIODOS_BI, t)
+const periodoBi = computed(() => PERIODOS_BI[activeTimeframe.value] || '30d')
+
+// Arqueo del turno: un campo ausente (null) se muestra como "—", distinto de un 0 real.
+const fmtDineroTurno = (v) => (v === null || v === undefined ? '—' : '$ ' + formatCOP(v))
+const fmtNumTurno = (v) => (v === null || v === undefined ? '—' : String(v))
 
 // Indicadores del periodo seleccionado. Solo se consideran válidos si vienen del backend
 // (desdeApi); el respaldo local se trata como "no disponible" para no confundir un 0 real.
@@ -839,12 +850,19 @@ const indicadoresFinanzas = computed(() => {
 })
 
 // Indicadores del periodo (BI) y arqueo del turno se cargan por separado.
+// biSeq descarta respuestas tardías al cambiar de periodo rápidamente.
+let biSeq = 0
 const cargarResumenBi = async () => {
+  const seq = ++biSeq
   try {
     const r = await obtenerResumenDashboardBi(periodoBi.value)
+    if (seq !== biSeq) return
     if (r?.desdeApi) { resumenBi.value = r.datos; resumenBiError.value = false }
     else { resumenBi.value = null; resumenBiError.value = true }
-  } catch { resumenBi.value = null; resumenBiError.value = true }
+  } catch {
+    if (seq !== biSeq) return
+    resumenBi.value = null; resumenBiError.value = true
+  }
 }
 const cargarResumenTurno = async () => {
   try { resumenTurno.value = await obtenerResumenTurno(); resumenTurnoError.value = false }
@@ -1889,6 +1907,9 @@ onUnmounted(() => {
 .time-tab { background: transparent; border: none; color: var(--text-secondary); padding: 6px 12px; border-radius: 6px; font-size: 12px; cursor: pointer; transition: all 0.2s; }
 .time-tab:hover { color: #E67E22; }
 .time-tab.active { background-color: #E67E22; color: #FFFFFF; font-weight: 600; }
+.time-tab:disabled { opacity: 0.4; cursor: not-allowed; }
+.time-tab:disabled:hover { color: var(--text-secondary); }
+.mm-seg button:disabled { opacity: 0.4; cursor: not-allowed; }
 .chart-legend { display: flex; flex-wrap: wrap; gap: 20px; font-size: 12px; color: var(--text-secondary); }
 .legend-item { display: flex; align-items: center; gap: 6px; }
 .legend-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }

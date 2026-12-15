@@ -168,18 +168,28 @@ export async function obtenerResumenTurno() {
   try {
     const { data } = await api.get('/caja/resumen-turno')
     const base = data?.data && typeof data.data === 'object' ? data.data : data
+    // Distingue un campo AUSENTE (null) de un 0 real: solo se consideran candidatos
+    // presentes (no undefined/null) y finitos; si ninguno aplica, devuelve null.
     const num = (...candidatos) => {
       for (const c of candidatos) {
+        if (c === undefined || c === null || c === '') continue
         const n = Number(c)
         if (Number.isFinite(n)) return n
       }
-      return 0
+      return null
+    }
+    const ingresos = num(base?.ingresos, base?.totalIngresos, base?.ingresosTurno)
+    const egresos = num(base?.egresos, base?.totalEgresos, base?.egresosTurno)
+    let balanceNeto = num(base?.balanceNeto, base?.balance, base?.neto)
+    if (balanceNeto === null && ingresos !== null && egresos !== null) {
+      balanceNeto = ingresos - egresos
     }
     return {
       raw: base,
-      saldoTurno: num(base?.saldoTurno, base?.saldo, base?.saldoActual, base?.balance),
-      ingresos: num(base?.ingresos, base?.totalIngresos, base?.ingresosTurno),
-      egresos: num(base?.egresos, base?.totalEgresos, base?.egresosTurno),
+      saldoTurno: num(base?.saldoTurno, base?.saldo, base?.saldoActual, base?.balanceCaja),
+      ingresos,
+      egresos,
+      balanceNeto,
       totalMovimientos: num(base?.totalMovimientos, base?.cantidadMovimientos, base?.movimientos)
     }
   } catch (err) {
