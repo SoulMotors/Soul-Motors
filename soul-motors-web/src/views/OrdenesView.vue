@@ -162,7 +162,7 @@
                 <button
                   type="button"
                   class="action-btn orange"
-                  @click="ordenPiezas = orden"
+                  @click="abrirPiezas(orden)"
                   title="Solicitar o Aprobar Piezas"
                 >
                   <Cog :size="15" /> Piezas
@@ -612,7 +612,14 @@ const seleccionarOrdenLiquidacion = async (orden) => {
       ordenes.value[idx] = base
       borradorManoObra.value = Number(base.costoManoObra) || 0
     }
-    detallesListos.value = true
+    // Solo se habilita la liquidación si los detalles provienen realmente del backend.
+    // Si desdeApi es false (datos locales/sin sesión de API), queda bloqueada.
+    if (detalles && detalles.desdeApi) {
+      detallesListos.value = true
+    } else {
+      detallesListos.value = false
+      errorDetalles.value = 'Los datos de la orden no se confirmaron con el servidor; la liquidación queda bloqueada hasta obtener datos reales.'
+    }
   } catch (err) {
     if (seq !== liquidacionSeq) return
     detallesListos.value = false
@@ -688,6 +695,34 @@ const actualizarGarantia = async ({ ordenId, garantia }) => {
   } catch (err) {
     tipoFeedback.value = 'error'
     mensajeFeedback.value = err?.message || 'Excepción al guardar el certificado de garantía.'
+  }
+}
+
+// BUG-09: al abrir el modal de piezas se consulta el estado actualizado de la orden
+// (GET /ordenes/{id}) y sus detalles/costos reales (GET /ordenes/{id}/detalles + /costos),
+// de forma independiente de haber abierto antes la liquidación. El modal se abre de
+// inmediato y se actualiza con los datos frescos cuando llegan.
+const abrirPiezas = async (orden) => {
+  ordenPiezas.value = orden
+  try {
+    const [fresca, detalles] = await Promise.all([
+      ordenesService.obtenerOrden(orden.id),
+      ordenesService.obtenerDetallesOrden(orden.id)
+    ])
+    const idx = ordenes.value.findIndex((o) => String(o.id) === String(orden.id))
+    const base = { ...(idx !== -1 ? ordenes.value[idx] : orden), ...(fresca || {}) }
+    if (detalles) {
+      base.solicitudesPiezas = detalles.solicitudesPiezas
+      base.totalOrden = detalles.totalOrden
+    }
+    if (idx !== -1) ordenes.value[idx] = base
+    // Si el modal sigue abierto sobre la misma orden, se le pasan los datos frescos.
+    if (ordenPiezas.value && String(ordenPiezas.value.id) === String(orden.id)) {
+      ordenPiezas.value = base
+    }
+  } catch (err) {
+    tipoFeedback.value = 'error'
+    mensajeFeedback.value = extraerMensajeError(err, 'No se pudieron obtener los datos actualizados de la orden.')
   }
 }
 
