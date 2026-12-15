@@ -1,14 +1,16 @@
 ﻿<template>
+  <AppShell
+    :isDarkMode="isDarkMode"
+    :navItems="navItems"
+    activeKey="mis-tareas"
+    title="Bandeja Personal · Mis Tareas"
+    subtitle="Seguimiento de tareas asignadas, avance de estado y reasignación por inasistencia."
+    @navigate="handleNavigate"
+    @toggle-theme="$emit('toggle-theme')"
+    @logout="$emit('change-view', 'login')"
+  >
   <div class="mt-page">
     <header class="mt-header">
-      <div>
-        <button type="button" class="mt-volver" @click="volverAlPanel">← Volver al panel</button>
-        <h1>Bandeja Personal · Mis Tareas</h1>
-        <p class="mt-subtitle">
-          Seguimiento de tareas asignadas, avance de estado y reasignación por inasistencia.
-        </p>
-      </div>
-
       <div class="mt-controls">
 
         <button
@@ -257,12 +259,16 @@
       </div>
     </div>
   </div>
+  </AppShell>
 </template>
 
 <script setup>
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
+import { ClipboardList, CheckSquare, Package, History } from 'lucide-vue-next';
+import AppShell from '../components/AppShell.vue';
 import { obtenerRolActual } from '../utils/authRol';
+import { navItemsPorRol } from '../config/navItems';
 import {
   avanzarTareaEstado,
   cancelarTarea,
@@ -306,7 +312,43 @@ const formTarea = ref({
 
 const rolActual = computed(() => String(obtenerRolActual() || '').toUpperCase());
 const esAdmin = computed(() => rolActual.value === 'ADMINISTRADOR');
+const esMecanico = computed(() => rolActual.value === 'MECANICO');
 const router = useRouter();
+
+// BUG-05: Mis Tareas vive dentro de AppShell. El menú se adapta al ROL autenticado:
+// el mecánico ve su bandeja (órdenes/repuestos/historial) y el administrador (que
+// también accede a /mis-tareas) ve su menú estándar, sin perder Clientes/Credenciales.
+defineProps({ isDarkMode: Boolean });
+defineEmits(['change-view', 'toggle-theme']);
+const navItemsMecanico = [
+  { key: 'ordenes', label: 'Mis órdenes', icon: ClipboardList },
+  { key: 'mis-tareas', label: 'Mis Tareas', icon: CheckSquare },
+  { key: 'repuestos', label: 'Repuestos', icon: Package },
+  { key: 'historial', label: 'Historial por placa', icon: History }
+];
+const navItems = computed(() =>
+  esMecanico.value ? navItemsMecanico : navItemsPorRol(rolActual.value)
+);
+
+// BUG-05: Repuestos e Historial deben abrir su sección directamente en /mecanico
+// (no solo redirigir a la vista). Se navega con ?tab= y MecanicoView lo interpreta.
+// Sub-pestañas del mecánico que AppShell NO conoce en su routesByKey.
+const TABS_MECANICO = { repuestos: '/mecanico?tab=repuestos', historial: '/mecanico?tab=historial' };
+const SECCIONES_ADMIN = { clientes: true, credenciales: true };
+// Obs #75: evitar la doble navegación. AppShell ya enruta las claves de su routesByKey
+// (ordenes → /ordenes [el guard lo reencamina a /mecanico], mis-tareas, y las rutas del
+// administrador), por lo que aquí NO se vuelve a empujar esas rutas. Solo se resuelven los
+// destinos que AppShell no puede conocer: las sub-pestañas del mecánico y, para el
+// administrador, las secciones de /admin (Clientes/Credenciales).
+const handleNavigate = (key) => {
+  if (key === 'mis-tareas' || key === 'ordenes') return;
+  if (esMecanico.value) {
+    const destino = TABS_MECANICO[key];
+    if (destino) router.push(destino);
+    return;
+  }
+  if (SECCIONES_ADMIN[key]) router.push({ path: '/admin', query: { seccion: key } });
+};
 const volverAlPanel = () => router.push(esAdmin.value ? '/admin' : '/mecanico');
 
 const cargasOrdenadas = computed(() =>

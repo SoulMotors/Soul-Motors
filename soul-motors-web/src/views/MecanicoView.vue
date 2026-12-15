@@ -119,7 +119,6 @@
             <button :class="['toggle-btn', { active: views[activeTab] === 'list' }]" @click="views[activeTab] = 'list'"><List :size="15" /><span>Lista</span></button>
             <button :class="['toggle-btn', { active: views[activeTab] === 'cards' }]" @click="views[activeTab] = 'cards'"><LayoutGrid :size="15" /><span>Tarjetas</span></button>
           </div>
-          <button v-if="activeTab === 'ordenes'" class="btn-primary" @click="openRepairModal"><PlusCircle :size="16" /><span>Añadir reparación</span></button>
         </div>
       </div>
 
@@ -505,6 +504,7 @@
 
 <script setup>
 import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
+import { useRoute } from 'vue-router'
 import {
   ClipboardList, Package, History, Wrench, Timer, PackageSearch, PackagePlus, Search, List, LayoutGrid,
   PlusCircle, Plus, X, Play, Pause, CheckSquare, ShieldCheck, Check, Clock
@@ -530,6 +530,15 @@ const navItems = [
 ]
 const activeTab = ref('ordenes')
 const irATab = (key) => { if (key !== 'mis-tareas') activeTab.value = key }
+
+// BUG-05: al entrar desde Mis Tareas (u otro origen) con ?tab=repuestos|historial se
+// abre directamente esa sección en lugar de quedarse en "Mis órdenes".
+const route = useRoute()
+const TABS_DIRECTOS = ['ordenes', 'repuestos', 'historial']
+onMounted(() => {
+  const tab = String(route.query.tab || '')
+  if (TABS_DIRECTOS.includes(tab)) activeTab.value = tab
+})
 const tabs = {
   ordenes: { title: 'Mis Órdenes de Trabajo', sub: 'Ordenadas por prioridad: solo ves las reparaciones asignadas a ti', placeholder: 'Buscar placa, moto o servicio...' },
   repuestos: { title: 'Consulta Rápida de Repuestos', sub: 'Existencias en bodega. Las solicitudes las aprueba el Administrador', placeholder: 'Buscar repuesto...' },
@@ -1204,35 +1213,11 @@ const saveRepair = async () => {
     return
   }
 
-  // --- Modo demo (sin sesión API): orden local, como antes ---
-  // Id y código claramente locales, nunca numéricos, para no confundirse con una orden real
-  // ni chocar con su id; no se marca fromBackend, así nunca se trata como orden del backend.
-  const nuevoId = `local-${Date.now()}`
-  const order = {
-    id: nuevoId,
-    code: '#OT (local)',
-    fromBackend: false,
-    mechanicId: currentMechanic.value.id,
-    moto: f.moto.trim(),
-    placa: f.placa.trim().toUpperCase(),
-    cliente: f.cliente.trim(),
-    servicio: f.servicio.trim(),
-    prioridad: f.prioridad,
-    km: Number(f.km),
-    estado: 'DIAGNOSTICO',
-    realSec: 0,
-    startedAt: null,
-    checklist: emptyChecklist(),
-    notas: '',
-    fecha: 'Hoy',
-    piezas: []
-  }
-  orders.value.push(order)
-  if (f.startTimer) toggleTimer(orders.value.find(o => o.id === order.id))
-  showRepairModal.value = false
-  repairError.value = ''
-  activeTab.value = 'ordenes'
-  showToast('Reparación registrada a tu nombre.')
+  // BUG-03: la creación de órdenes es exclusiva de ADMINISTRADOR y VENDEDOR. El
+  // mecánico ya no crea órdenes (se retiró el botón «Añadir reparación»), por lo que
+  // se elimina el fallback local que generaba tarjetas fantasma '#OT (local)'. Sin
+  // sesión API ya no se registra ninguna orden en memoria.
+  repairError.value = 'La creación de órdenes es exclusiva de Administrador y Vendedor.'
 }
 
 const requestableOrders = computed(() => myOrders.value.filter(o => !isClosed(o)))

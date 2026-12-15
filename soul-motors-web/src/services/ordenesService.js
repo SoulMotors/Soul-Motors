@@ -140,6 +140,7 @@ const normalizarOrden = (orden, idx = 0) => {
 
   copia.servicio = String(
     copia.servicio ||
+    copia.descripcionIngreso ||
     copia.descripcion ||
     copia.motivo ||
     copia.motivoIngreso ||
@@ -149,10 +150,12 @@ const normalizarOrden = (orden, idx = 0) => {
   )
 
   copia.estado = normalizarEstadoOrden(copia.estado || copia.estadoOrden)
-  copia.mecanicoId = copia.mecanicoId ?? copia.mecanico?.id ?? copia.empleadoId ?? null
+  // BUG-09: campos confirmados del DTO de /ordenes (mecánico asignado y su nombre).
+  copia.mecanicoId = copia.mecanicoId ?? copia.mecanicoAsignadoId ?? copia.mecanico?.id ?? copia.empleadoId ?? null
+  copia.mecanicoNombre = copia.mecanicoNombre || copia.mecanico?.nombre || copia.mecanico?.name || ''
 
   const fechaCruda = String(
-    copia.fechaIngreso || copia.fechaCreacion || copia.fecha || ''
+    copia.fechaIngreso || copia.fechaCreacion || copia.creadoAt || copia.fecha || ''
   ).trim()
   copia.fechaIngreso = fechaCruda
     ? fechaCruda.slice(0, 10)
@@ -168,6 +171,13 @@ const normalizarOrden = (orden, idx = 0) => {
     : Array.isArray(copia.detalles)
       ? copia.detalles.map(mapearDetalleDto)
       : []
+
+  // BUG-09: contadores que el backend ya entrega en el DTO (útiles para el listado sin
+  // cargar los detalles de cada orden). Si no vienen, se derivan de los datos locales.
+  copia.cantidadPiezas = Number.isFinite(Number(copia.cantidadPiezas))
+    ? Number(copia.cantidadPiezas)
+    : copia.solicitudesPiezas.length
+  copia.checklistCompletados = Number(copia.checklistCompletados) || 0
 
   copia.garantia = copia.garantia || {
     estadoGarantia: 'PENDIENTE',
@@ -212,6 +222,21 @@ export const ordenesService = {
       }
     } catch {}
     return ordenesDB.map((o, i) => normalizarOrden(o, i))
+  },
+
+  // BUG-03/#84: fuente única de mecánicos ACTIVOS para el alta de órdenes.
+  // GET /trabajadores/mecanicos-activos (solo ADMIN/VENDEDOR). Devuelve [{ id, nombre }].
+  // Sin fallback: si falla, se propaga el error para bloquear la creación.
+  async obtenerMecanicosActivos() {
+    const { data } = await api.get('/trabajadores/mecanicos-activos')
+    const base = data?.data && typeof data.data === 'object' ? data.data : data
+    const lista = extraerLista(base)
+    return (Array.isArray(lista) ? lista : [])
+      .map((t) => ({
+        id: t?.id ?? t?.mecanicoId ?? t?.trabajadorId ?? null,
+        nombre: t?.nombre || t?.name || t?.nombreCompleto || (t?.id != null ? `Mecánico #${t.id}` : 'Mecánico')
+      }))
+      .filter((m) => m.id != null)
   },
 
   async obtenerMecanicos() {
@@ -379,14 +404,22 @@ export const ordenesService = {
     }
   },
 
-  async crearOrdenTecnico({ vehiculoId, mecanicoAsignadoId, descripcionIngreso, costoManoObra = 0 }) {
+  async crearOrdenTecnico({ vehiculoId, mecanicoAsignadoId, descripcionIngreso, costoManoObra = 0, prioridad, kilometrajeIngreso }) {
     try {
-      const { data } = await api.post('/ordenes', {
+      const payload = {
         vehiculoId,
         mecanicoAsignadoId,
         descripcionIngreso,
         costoManoObra: Math.max(0, Number(costoManoObra) || 0)
-      })
+      }
+      // #69: campos opcionales del alta de Administrador/Vendedor. Solo se envían si
+      // vienen informados, para no alterar el contrato mínimo usado por otros flujos.
+      if (prioridad) payload.prioridad = String(prioridad).toUpperCase()
+      const km = Number(kilometrajeIngreso)
+      if (String(kilometrajeIngreso ?? '').trim() !== '' && Number.isFinite(km) && km >= 0) {
+        payload.kilometrajeIngreso = Math.trunc(km)
+      }
+      const { data } = await api.post('/ordenes', payload)
       return data?.data && typeof data.data === 'object' ? data.data : data
     } catch (err) {
       throw new Error(extraerMensajeErrorApi(err, 'No se pudo registrar la orden.'))
