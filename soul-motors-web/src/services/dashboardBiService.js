@@ -227,11 +227,9 @@ function normalizarResumenBackend(raw, clave, fallback) {
     ? margenNetoPnl
     : ingresos - egresos;
 
+  // Órdenes atendidas = solo órdenes de taller pagadas (no suma ventas de mostrador).
   const ordenesAtendidas = pnlList.reduce(
-    (acc, row) =>
-      acc +
-      Number(row?.cantidadOrdenesPagadas ?? 0) +
-      Number(row?.cantidadVentasMostrador ?? 0),
+    (acc, row) => acc + Number(row?.cantidadOrdenesPagadas ?? 0),
     0
   );
 
@@ -251,6 +249,8 @@ function normalizarResumenBackend(raw, clave, fallback) {
     0
   );
 
+  // Sin fallback simulado: si el backend no trae cumplimiento real, queda null y la vista
+  // muestra «—».
   const cumplimientoEntrega = cumplimientoList.length
     ? Number(
         (
@@ -260,7 +260,7 @@ function normalizarResumenBackend(raw, clave, fallback) {
           ) / cumplimientoList.length
         ).toFixed(1)
       )
-    : fallback.kpis.cumplimientoEntrega;
+    : null;
 
   const series = pnlList.map((row, idx) => ({
     etiqueta: formatearEtiquetaPeriodo(row?.periodo, idx),

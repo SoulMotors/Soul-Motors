@@ -5,6 +5,7 @@ const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 's
 function extraerError(err, porDefecto) {
   const status = err?.response?.status
   const msgBackend =
+    err?.response?.data?.mensaje ||
     err?.response?.data?.message ||
     err?.response?.data?.error ||
     err?.message
@@ -158,6 +159,41 @@ export async function obtenerEstadoCaja() {
     }
   } catch (err) {
     throw new Error(extraerError(err, 'No se pudo consultar la caja.'))
+  }
+}
+
+// BUG-11: resumen del turno de caja. GET /caja/resumen-turno. Lee los campos de forma
+// defensiva (el contrato exacto se confirma con Backend) y cae a 0 si falta alguno.
+export async function obtenerResumenTurno() {
+  try {
+    const { data } = await api.get('/caja/resumen-turno')
+    const base = data?.data && typeof data.data === 'object' ? data.data : data
+    // Distingue un campo AUSENTE (null) de un 0 real: solo se consideran candidatos
+    // presentes (no undefined/null) y finitos; si ninguno aplica, devuelve null.
+    const num = (...candidatos) => {
+      for (const c of candidatos) {
+        if (c === undefined || c === null || c === '') continue
+        const n = Number(c)
+        if (Number.isFinite(n)) return n
+      }
+      return null
+    }
+    const ingresos = num(base?.ingresos, base?.totalIngresos, base?.ingresosTurno)
+    const egresos = num(base?.egresos, base?.totalEgresos, base?.egresosTurno)
+    let balanceNeto = num(base?.balanceNeto, base?.balance, base?.neto)
+    if (balanceNeto === null && ingresos !== null && egresos !== null) {
+      balanceNeto = ingresos - egresos
+    }
+    return {
+      raw: base,
+      saldoTurno: num(base?.saldoTurno, base?.saldo, base?.saldoActual, base?.balanceCaja),
+      ingresos,
+      egresos,
+      balanceNeto,
+      totalMovimientos: num(base?.totalMovimientos, base?.cantidadMovimientos, base?.movimientos)
+    }
+  } catch (err) {
+    throw new Error(extraerError(err, 'No se pudo consultar el resumen del turno de caja.'))
   }
 }
 
