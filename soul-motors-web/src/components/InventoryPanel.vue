@@ -123,7 +123,8 @@
           <span class="inv-admin-actions">
             <template v-if="idRealPieza(p)">
               <button type="button" @click="abrirEditarPieza(p)"><Pencil :size="13" /> Editar</button>
-              <button type="button" @click="abrirEntrada(p)"><PackagePlus :size="13" /> Stock</button>
+              <button type="button" @click="abrirEntrada(p)"><PackagePlus :size="13" /> Entrada</button>
+              <button type="button" @click="abrirSalida(p)"><PackageMinus :size="13" /> Salida</button>
             </template>
             <span v-else class="inv-sin-id" title="El servidor no devolvió un identificador válido para esta pieza; no puede gestionarse.">
               <AlertTriangle :size="12" /> Sin id del servidor
@@ -135,7 +136,7 @@
 
     <ProductDetailModal v-if="selected" :product="selected" @close="selected = null" />
 
-    <BigModal v-if="showPiezaModal" :title="piezaEditando ? 'Editar pieza' : 'Nueva pieza'" :subtitle="piezaEditando ? 'Actualizar producto del inventario' : 'Registrar producto en el inventario'" @close="showPiezaModal = false" wide>
+    <BigModal v-if="showPiezaModal" :title="piezaEditando ? 'Editar pieza' : 'Nueva pieza'" :subtitle="piezaEditando ? 'Actualizar producto del inventario' : 'Registrar producto en el inventario'" @close="cerrarPiezaModal" wide>
       <div class="inv-modal-grid">
         <div class="inv-form">
           <label>Código (SKU) *</label>
@@ -144,13 +145,23 @@
           <input v-model="piezaForm.nombre" class="inv-input" maxlength="80" />
           <label>Categoría</label>
           <input v-model="piezaForm.categoria" class="inv-input" maxlength="40" />
+          <label>Sistema</label>
+          <input v-model="piezaForm.sistema" class="inv-input" maxlength="40" placeholder="Ej: MOTOR, FRENOS…" />
           <template v-if="!piezaEditando">
             <label>Stock inicial</label>
             <input v-model.number="piezaForm.stock" type="number" min="0" class="inv-input" />
           </template>
-          <p v-else class="inv-hint">El stock actual ({{ piezaEditando.stock }}) se ajusta con entradas, no desde la edición.</p>
-          <label>Stock mínimo</label>
-          <input v-model.number="piezaForm.stockMinimo" type="number" min="0" class="inv-input" />
+          <p v-else class="inv-hint">El stock actual ({{ piezaEditando.stock }}) se ajusta con entradas/salidas, no desde la edición.</p>
+          <div class="inv-row-2">
+            <div>
+              <label>Stock mínimo</label>
+              <input v-model.number="piezaForm.stockMinimo" type="number" min="0" class="inv-input" />
+            </div>
+            <div>
+              <label>Stock máximo</label>
+              <input v-model.number="piezaForm.stockMaximo" type="number" min="0" class="inv-input" />
+            </div>
+          </div>
           <label>Precio</label>
           <input v-model.number="piezaForm.precio" type="number" min="0" class="inv-input" />
         </div>
@@ -186,8 +197,8 @@
       </div>
       <p v-if="errorInv" class="inv-error inv-error-foot" role="alert">{{ errorInv }}</p>
       <template #footer>
-        <button type="button" class="inv-btn ghost" :disabled="guardandoInv" @click="showPiezaModal = false">Cancelar</button>
-        <button type="button" class="inv-btn primary" :disabled="guardandoInv" @click="guardarPieza">{{ subiendoImagen ? 'Subiendo imagen…' : (guardandoInv ? 'Guardando…' : 'Guardar pieza') }}</button>
+        <button type="button" class="inv-btn ghost" :disabled="guardandoInv || subiendoImagen" @click="cerrarPiezaModal">Cancelar</button>
+        <button type="button" class="inv-btn primary" :disabled="guardandoInv || subiendoImagen" @click="guardarPieza">{{ subiendoImagen ? 'Subiendo imagen…' : (guardandoInv ? 'Guardando…' : 'Guardar pieza') }}</button>
       </template>
     </BigModal>
 
@@ -209,18 +220,37 @@
         <button type="button" class="inv-btn primary" :disabled="guardandoInv" @click="guardarEntrada">{{ guardandoInv ? 'Registrando…' : 'Registrar entrada' }}</button>
       </template>
     </BigModal>
+
+    <BigModal
+      v-if="showSalidaModal"
+      title="Salida de stock"
+      :subtitle="salidaPieza ? (salidaPieza.name + ' · stock actual ' + salidaPieza.stock) : ''"
+      @close="showSalidaModal = false"
+    >
+      <div class="inv-form">
+        <label>Cantidad a retirar *</label>
+        <input v-model.number="salidaForm.cantidad" type="number" min="1" class="inv-input" />
+        <label>Motivo (opcional)</label>
+        <input v-model="salidaForm.motivo" class="inv-input" maxlength="120" />
+        <p v-if="errorInv" class="inv-error" role="alert">{{ errorInv }}</p>
+      </div>
+      <template #footer>
+        <button type="button" class="inv-btn ghost" :disabled="guardandoInv" @click="showSalidaModal = false">Cancelar</button>
+        <button type="button" class="inv-btn primary" :disabled="guardandoInv" @click="guardarSalida">{{ guardandoInv ? 'Registrando…' : 'Registrar salida' }}</button>
+      </template>
+    </BigModal>
   </section>
 </template>
 
 <script setup>
-import { ref, reactive, computed } from 'vue'
-import { Package, AlertTriangle, DollarSign, Search, List, LayoutGrid, Plus, Pencil, PackagePlus, ImagePlus } from 'lucide-vue-next'
+import { ref, reactive, computed, onUnmounted } from 'vue'
+import { Package, AlertTriangle, DollarSign, Search, List, LayoutGrid, Plus, Pencil, PackagePlus, PackageMinus, ImagePlus } from 'lucide-vue-next'
 import MetricsMenu from './MetricsMenu.vue'
 import ProductCollection from './ProductCollection.vue'
 import ProductDetailModal from './ProductDetailModal.vue'
 import BigModal from './BigModal.vue'
 import { formatCOP } from '../data/productos'
-import { crearPiezaInventario, actualizarPiezaInventario, registrarEntradaStock } from '../services/inventarioService'
+import { crearPiezaInventario, actualizarPiezaInventario, registrarEntradaStock, registrarSalidaStock } from '../services/inventarioService'
 import { subirImagenPieza, validarImagenPieza } from '../services/cloudinaryService'
 import { PLACEHOLDER_PIEZA, usarPlaceholderSiFalla } from '../utils/placeholderPieza'
 import { extraerMensajeError } from '../utils/apiError'
@@ -237,7 +267,7 @@ const selected = ref(null)
 
 // BUG-12: gestión de inventario (solo Administrador). El stock actual NO se edita de forma
 // directa: se incrementa mediante entradas (POST /piezas/{id}/entradas).
-const defaultPiezaForm = () => ({ codigo: '', nombre: '', categoria: 'GENERAL', stock: 0, stockMinimo: 3, precio: 0 })
+const defaultPiezaForm = () => ({ codigo: '', nombre: '', categoria: 'GENERAL', sistema: '', stock: 0, stockMinimo: 3, stockMaximo: 0, precio: 0 })
 // Editar/Entrada necesitan el id real del backend. normalizarProductoInventario cae a un id
 // sintetico ('pieza-N') cuando la respuesta no trae id; en ese caso no hay ruta valida.
 // Las rutas de escritura (PUT /piezas/{id}, POST /piezas/{id}/entradas) requieren un id
@@ -270,6 +300,7 @@ const errorImagen = ref('')
 const revocarPreview = () => {
   if (imagenPreview.value && imagenPreview.value.startsWith('blob:')) URL.revokeObjectURL(imagenPreview.value)
 }
+onUnmounted(revocarPreview)
 const resetImagen = (urlExistente = '') => {
   revocarPreview()
   imagenFile.value = null
@@ -316,8 +347,10 @@ const abrirEditarPieza = (p) => {
     codigo: p.code || p.codigo || '',
     nombre: p.name || p.nombre || '',
     categoria: p.category || p.categoria || 'GENERAL',
+    sistema: p.sistema || '',
     stock: Number(p.stock) || 0,
     stockMinimo: Number(p.stockMinimo ?? 3) || 0,
+    stockMaximo: Number(p.stockMaximo ?? p.maxStock ?? 0) || 0,
     precio: Number(p.price ?? p.precio ?? 0) || 0
   })
   resetImagen(p.imagenUrl || p.imagen || '')
@@ -368,12 +401,15 @@ const guardarPieza = async () => {
     // 2) Persistir la pieza incluyendo imagenUrl.
     if (piezaEditando.value) {
       // En edición NO se modifica el stock: se conserva el actual de la pieza.
+      // Se conservan 'sistema' e 'imagenUrl' de la pieza.
       await actualizarPiezaInventario(piezaEditando.value.id, {
         codigo: piezaForm.codigo,
         nombre: piezaForm.nombre,
         categoria: piezaForm.categoria,
+        sistema: piezaForm.sistema,
         stock: Number(piezaEditando.value.stock) || 0,
         stockMinimo: piezaForm.stockMinimo,
+        stockMaximo: piezaForm.stockMaximo,
         precio: piezaForm.precio,
         imagenUrl
       })
@@ -382,12 +418,15 @@ const guardarPieza = async () => {
         codigo: piezaForm.codigo,
         nombre: piezaForm.nombre,
         categoria: piezaForm.categoria,
+        sistema: piezaForm.sistema,
         stock: piezaForm.stock,
         stockMinimo: piezaForm.stockMinimo,
+        stockMaximo: piezaForm.stockMaximo,
         precio: piezaForm.precio,
         imagenUrl
       })
     }
+    revocarPreview()
     showPiezaModal.value = false
     emit('changed')
   } catch (err) {
@@ -398,6 +437,14 @@ const guardarPieza = async () => {
     guardandoInv.value = false
   }
 }
+// Cierre seguro del modal de pieza: bloquea el cierre durante el guardado/subida y libera
+// la URL temporal de la vista previa.
+const cerrarPiezaModal = () => {
+  if (guardandoInv.value || subiendoImagen.value) return
+  revocarPreview()
+  showPiezaModal.value = false
+}
+
 const abrirEntrada = (p) => {
   if (!idRealPieza(p)) return
   entradaPieza.value = p
@@ -426,6 +473,47 @@ const guardarEntrada = async () => {
     emit('changed')
   } catch (err) {
     errorInv.value = extraerMensajeError(err, 'No se pudo registrar la entrada de stock.')
+  } finally {
+    guardandoInv.value = false
+  }
+}
+
+// Salida de stock (POST /piezas/{id}/salidas, disponible tras el #89).
+const showSalidaModal = ref(false)
+const salidaPieza = ref(null)
+const salidaForm = reactive({ cantidad: null, motivo: '' })
+const abrirSalida = (p) => {
+  if (!idRealPieza(p)) return
+  salidaPieza.value = p
+  salidaForm.cantidad = null
+  salidaForm.motivo = ''
+  errorInv.value = ''
+  showSalidaModal.value = true
+}
+const guardarSalida = async () => {
+  if (guardandoInv.value) return
+  const cant = Math.trunc(Number(salidaForm.cantidad))
+  if (!Number.isFinite(cant) || cant <= 0) {
+    errorInv.value = 'La cantidad debe ser un entero mayor a cero.'
+    return
+  }
+  if (!idRealPieza(salidaPieza.value)) {
+    errorInv.value = 'La pieza no tiene un identificador válido del servidor; no se puede registrar la salida.'
+    return
+  }
+  const disponible = Number(salidaPieza.value?.stock) || 0
+  if (cant > disponible) {
+    errorInv.value = `No hay stock suficiente: disponible ${disponible}.`
+    return
+  }
+  guardandoInv.value = true
+  errorInv.value = ''
+  try {
+    await registrarSalidaStock(salidaPieza.value.id, { cantidad: cant, motivo: salidaForm.motivo })
+    showSalidaModal.value = false
+    emit('changed')
+  } catch (err) {
+    errorInv.value = extraerMensajeError(err, 'No se pudo registrar la salida de stock.')
   } finally {
     guardandoInv.value = false
   }
@@ -540,6 +628,8 @@ const menuItems = computed(() => [
 .inv-admin-actions button:disabled { opacity: 0.4; cursor: not-allowed; }
 .inv-sin-id { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: #E74C3C; font-weight: 600; }
 .inv-form { display: flex; flex-direction: column; gap: 4px; }
+.inv-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.inv-row-2 > div { display: flex; flex-direction: column; gap: 4px; }
 .inv-form label { font-size: 13px; font-weight: 600; color: var(--text-secondary); margin-top: 6px; }
 .inv-input { background: var(--input-bg); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 10px; padding: 9px 12px; font-size: 14px; }
 .inv-input:focus { outline: none; border-color: #E67E22; }
