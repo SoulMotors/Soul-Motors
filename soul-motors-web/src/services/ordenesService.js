@@ -277,6 +277,24 @@ export const ordenesService = {
     return clonar(catalogoDB)
   },
 
+  // BUG-09: estado actualizado de la orden al abrir el modal de piezas. GET /ordenes/{id}
+  // es la fuente del estado/garantía/costos; los repuestos se traen aparte con /detalles.
+  async obtenerOrden(ordenId) {
+    const local = ordenesDB.find((o) => String(o.id) === String(ordenId))
+    if (tieneSesionApi() && esIdNumerico(ordenId)) {
+      try {
+        const { data } = await api.get(`/ordenes/${ordenId}`)
+        const base = data?.data && typeof data.data === 'object' ? data.data : data
+        const normal = normalizarOrden(base)
+        if (local) Object.assign(local, normal)
+        return clonar(normal)
+      } catch (err) {
+        throw new Error(extraerMensajeErrorApi(err, 'No se pudo obtener la orden.'))
+      }
+    }
+    return local ? normalizarOrden(local) : null
+  },
+
   async obtenerDetallesOrden(ordenId) {
     const orden = ordenesDB.find((o) => String(o.id) === String(ordenId))
     if (tieneSesionApi() && esIdNumerico(ordenId)) {
@@ -299,13 +317,37 @@ export const ordenesService = {
         }
         return {
           solicitudesPiezas: clonar(mapeados),
-          totalOrden: orden ? orden.totalOrden : Number(costosData?.totalOrden ?? 0)
+          totalOrden: orden ? orden.totalOrden : Number(costosData?.totalOrden ?? 0),
+          desdeApi: true
         }
-      } catch {}
+      } catch (err) {
+        // BUG-09: no se devuelven datos locales de forma silenciosa cuando falla el backend.
+        // La liquidación necesita detalles y costos reales, así que el error se propaga para
+        // que la vista lo muestre y bloquee las operaciones que dependen de datos actualizados.
+        throw new Error(extraerMensajeErrorApi(err, 'No se pudieron obtener los detalles y costos de la orden.'))
+      }
     }
+    // Sin sesión de API (modo local/mock): se devuelven los datos disponibles.
     return {
       solicitudesPiezas: clonar(orden?.solicitudesPiezas || []),
-      totalOrden: orden ? calcularTotalOrden(orden) : 0
+      totalOrden: orden ? calcularTotalOrden(orden) : 0,
+      desdeApi: false
+    }
+  },
+
+  // Refresco de detalles tras una mutación (solicitud/aprobación de pieza) que YA se aplicó.
+  // Aquí el refresco no es crítico: si la lectura de detalles/costos falla, se devuelve el
+  // estado local sincronizado para no enmascarar una mutación exitosa como error.
+  async sincronizarDetallesTrasMutacion(ordenId) {
+    try {
+      return await this.obtenerDetallesOrden(ordenId)
+    } catch {
+      const ordenLocal = ordenesDB.find((o) => String(o.id) === String(ordenId))
+      return {
+        solicitudesPiezas: clonar(ordenLocal?.solicitudesPiezas || []),
+        totalOrden: ordenLocal ? calcularTotalOrden(ordenLocal) : 0,
+        desdeApi: false
+      }
     }
   },
 
@@ -624,7 +666,7 @@ export const ordenesService = {
           cubiertoPorGarantia: Boolean(cubiertoPorGarantia)
         })
         await this.obtenerRepuestos()
-        const sincronizado = await this.obtenerDetallesOrden(ordenId)
+        const sincronizado = await this.sincronizarDetallesTrasMutacion(ordenId)
         return {
           solicitudesPiezas: sincronizado.solicitudesPiezas,
           repuestos: clonar(catalogoDB),
@@ -692,7 +734,7 @@ export const ordenesService = {
           await api.patch(`/ordenes/${ordenId}/detalles/${solicitudId}/rechazar`)
         }
         await this.obtenerRepuestos()
-        const sincronizado = await this.obtenerDetallesOrden(ordenId)
+        const sincronizado = await this.sincronizarDetallesTrasMutacion(ordenId)
         return {
           solicitudesPiezas: sincronizado.solicitudesPiezas,
           repuestos: clonar(catalogoDB),
