@@ -616,7 +616,7 @@
       </template>
     </template>
 
-    <InventoryPanel v-else-if="activeSection === 'inventario'" :products="inventoryData" />
+    <InventoryPanel v-else-if="activeSection === 'inventario'" :products="inventoryData" :puede-editar="puedeEditarInventario" @changed="cargarInventarioAdmin" />
 
     <ClientesPanel v-else-if="activeSection === 'clientes'" />
 
@@ -801,6 +801,9 @@ const router = useRouter()
 // Menú por rol (centralizado). Si un gerente llega a /admin, no verá los
 // accesos exclusivos de administrador (Clientes/Credenciales).
 const navItems = computed(() => navItemsPorRol(normalizarRol(obtenerRolActual())))
+
+// BUG-12: la escritura de inventario (crear/editar piezas y entradas de stock) es de ADMIN.
+const puedeEditarInventario = computed(() => normalizarRol(obtenerRolActual()) === 'ADMINISTRADOR')
 
 // BUG-11: indicadores reales de Finanzas desde GET /bi/resumen y GET /caja/resumen-turno.
 const esAdministrador = computed(() => normalizarRol(obtenerRolActual()) === 'ADMINISTRADOR')

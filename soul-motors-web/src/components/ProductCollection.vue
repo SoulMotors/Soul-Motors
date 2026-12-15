@@ -10,7 +10,7 @@
       @click="$emit('open', p)"
       @keydown.enter="$emit('open', p)"
     >
-      <div class="pc-thumb"><img :src="p.image" :alt="p.name" loading="lazy" @error="onErr" /></div>
+      <div class="pc-thumb"><img :src="p.imagen || p.image || PLACEHOLDER" :alt="p.name" loading="lazy" @error="onErr" /></div>
       <div class="pc-info">
         <span class="pc-cat">{{ p.category }}</span>
         <h3>{{ p.name }}</h3>
@@ -40,7 +40,7 @@
       @keydown.enter="$emit('open', p)"
     >
       <div class="pc-card-img">
-        <img :src="p.image" :alt="p.name" loading="lazy" @error="onErr" />
+        <img :src="p.imagen || p.image || PLACEHOLDER" :alt="p.name" loading="lazy" @error="onErr" />
         <span :class="['pc-flag', stockLevel(p.stock)]">{{ stockLabel(p.stock) }}</span>
       </div>
       <div class="pc-card-body">
