@@ -171,33 +171,45 @@ const onKmInput = () => {
   kilometrajeIngreso.value = kilometrajeIngreso.value.replace(/[^0-9]/g, '').slice(0, 7)
 }
 
+// Secuencia para descartar respuestas tardías de búsquedas de placa anteriores.
+let busquedaSeq = 0
 const buscarVehiculo = async () => {
   error.value = ''
   vehiculo.value = null
-  const p = placa.value.trim().toUpperCase()
-  if (!/^[A-Z]{3}-(\d{3}|\d{2}[A-Z])$/.test(p)) {
-    error.value = 'Ingresa una placa válida (ej: ABC-123) para buscar el vehículo.'
+  // Acepta la placa con o sin guion; se normaliza a XXX-NNN para la consulta.
+  const limpia = normalizarPlaca(placa.value)
+  if (!/^[A-Z]{3}(\d{3}|\d{2}[A-Z])$/.test(limpia)) {
+    error.value = 'Ingresa una placa válida (ej: ABC-123 o ABC123) para buscar el vehículo.'
     return
   }
+  const canonica = `${limpia.slice(0, 3)}-${limpia.slice(3)}`
+  const seq = ++busquedaSeq
   buscando.value = true
   try {
-    const motos = await motosService.buscarPorPlaca(p)
-    const exacta = (motos || []).find((m) => normalizarPlaca(m.placa) === normalizarPlaca(p))
+    const motos = await motosService.buscarPorPlaca(canonica)
+    if (seq !== busquedaSeq) return // respuesta tardía: ya hay una búsqueda más reciente
+    const exacta = (motos || []).find((m) => normalizarPlaca(m.placa) === limpia)
     if (!exacta) {
-      error.value = `No hay un vehículo registrado con la placa ${p}. Debe registrarse antes de crear la orden.`
+      error.value = `No hay un vehículo registrado con la placa ${canonica}. Debe registrarse antes de crear la orden.`
       return
     }
     vehiculo.value = exacta
   } catch (err) {
+    if (seq !== busquedaSeq) return
     error.value = extraerMensajeError(err, 'No se pudo buscar el vehículo por placa.')
   } finally {
-    buscando.value = false
+    if (seq === busquedaSeq) buscando.value = false
   }
 }
 
 const crear = async () => {
   if (!puedeCrear.value || creando.value) return
   error.value = ''
+  // El mecánico elegido debe pertenecer a la lista de activos vigente.
+  if (!mecanicos.value.some((m) => String(m.id) === String(mecanicoAsignadoId.value))) {
+    error.value = 'El mecánico seleccionado no está en la lista de activos. Elige uno válido.'
+    return
+  }
   creando.value = true
   try {
     // Persistencia real vía POST /api/ordenes (CrearOrdenRequest). Sin fallback local.
@@ -208,12 +220,14 @@ const crear = async () => {
       prioridad: prioridad.value,
       kilometrajeIngreso: kilometrajeIngreso.value
     })
-    // Se confirma el ID real y el estado devueltos por el backend.
-    emit('created', {
-      orden: creada,
-      id: creada?.id ?? creada?.ordenId ?? null,
-      estado: creada?.estado ?? creada?.estadoOrden ?? null
-    })
+    // No se notifica éxito hasta confirmar un id y un estado reales del backend.
+    const id = creada?.id ?? creada?.ordenId ?? null
+    const estado = creada?.estado ?? creada?.estadoOrden ?? null
+    if (id == null || !estado) {
+      error.value = 'El servidor no confirmó el identificador o el estado de la orden. Verifica antes de continuar.'
+      return
+    }
+    emit('created', { orden: creada, id, estado })
   } catch (err) {
     error.value = extraerMensajeError(err, 'No se pudo registrar la orden en el servidor.')
   } finally {
