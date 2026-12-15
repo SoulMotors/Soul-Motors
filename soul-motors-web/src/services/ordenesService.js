@@ -224,6 +224,21 @@ export const ordenesService = {
     return ordenesDB.map((o, i) => normalizarOrden(o, i))
   },
 
+  // BUG-03/#84: fuente única de mecánicos ACTIVOS para el alta de órdenes.
+  // GET /trabajadores/mecanicos-activos (solo ADMIN/VENDEDOR). Devuelve [{ id, nombre }].
+  // Sin fallback: si falla, se propaga el error para bloquear la creación.
+  async obtenerMecanicosActivos() {
+    const { data } = await api.get('/trabajadores/mecanicos-activos')
+    const base = data?.data && typeof data.data === 'object' ? data.data : data
+    const lista = extraerLista(base)
+    return (Array.isArray(lista) ? lista : [])
+      .map((t) => ({
+        id: t?.id ?? t?.mecanicoId ?? t?.trabajadorId ?? null,
+        nombre: t?.nombre || t?.name || t?.nombreCompleto || (t?.id != null ? `Mecánico #${t.id}` : 'Mecánico')
+      }))
+      .filter((m) => m.id != null)
+  },
+
   async obtenerMecanicos() {
     try {
       const { data } = await api.get('/trabajadores')
@@ -389,14 +404,22 @@ export const ordenesService = {
     }
   },
 
-  async crearOrdenTecnico({ vehiculoId, mecanicoAsignadoId, descripcionIngreso, costoManoObra = 0 }) {
+  async crearOrdenTecnico({ vehiculoId, mecanicoAsignadoId, descripcionIngreso, costoManoObra = 0, prioridad, kilometrajeIngreso }) {
     try {
-      const { data } = await api.post('/ordenes', {
+      const payload = {
         vehiculoId,
         mecanicoAsignadoId,
         descripcionIngreso,
         costoManoObra: Math.max(0, Number(costoManoObra) || 0)
-      })
+      }
+      // #69: campos opcionales del alta de Administrador/Vendedor. Solo se envían si
+      // vienen informados, para no alterar el contrato mínimo usado por otros flujos.
+      if (prioridad) payload.prioridad = String(prioridad).toUpperCase()
+      const km = Number(kilometrajeIngreso)
+      if (String(kilometrajeIngreso ?? '').trim() !== '' && Number.isFinite(km) && km >= 0) {
+        payload.kilometrajeIngreso = Math.trunc(km)
+      }
+      const { data } = await api.post('/ordenes', payload)
       return data?.data && typeof data.data === 'object' ? data.data : data
     } catch (err) {
       throw new Error(extraerMensajeErrorApi(err, 'No se pudo registrar la orden.'))
