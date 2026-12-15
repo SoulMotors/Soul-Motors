@@ -2,6 +2,7 @@ package com.soulmotors.api.venta;
 
 import com.soulmotors.api.common.ConflictoException;
 import com.soulmotors.api.common.NoEncontradoException;
+import com.soulmotors.api.garantia.GarantiaOrdenService;
 import com.soulmotors.api.orden.OrdenTrabajo;
 import com.soulmotors.api.usuario.Usuario;
 import com.soulmotors.api.usuario.UsuarioRepository;
@@ -32,13 +33,16 @@ public class CajaFinanzasService {
     private final MovimientoCajaRepository movimientoCajaRepository;
     private final PagoRepository pagoRepository;
     private final UsuarioRepository usuarioRepository;
+    private final GarantiaOrdenService garantiaOrdenService;
 
     public CajaFinanzasService(MovimientoCajaRepository movimientoCajaRepository,
                                PagoRepository pagoRepository,
-                               UsuarioRepository usuarioRepository) {
+                               UsuarioRepository usuarioRepository,
+                               GarantiaOrdenService garantiaOrdenService) {
         this.movimientoCajaRepository = movimientoCajaRepository;
         this.pagoRepository = pagoRepository;
         this.usuarioRepository = usuarioRepository;
+        this.garantiaOrdenService = garantiaOrdenService;
     }
 
     @Transactional(readOnly = true)
@@ -211,13 +215,7 @@ public class CajaFinanzasService {
             throw new ConflictoException("La orden #" + ordenId + " ya cuenta con un pago registrado.");
         }
 
-        Boolean tieneGarantia = (Boolean) em.createNativeQuery(
-                "SELECT EXISTS(SELECT 1 FROM garantia_orden WHERE orden_id = :id)")
-                .setParameter("id", ordenId)
-                .getSingleResult();
-        if (!Boolean.TRUE.equals(tieneGarantia)) {
-            throw new ConflictoException("No se puede cobrar ni marcar como ENTREGADA la orden #" + ordenId + " sin garant\u00eda emitida.");
-        }
+        garantiaOrdenService.validarChecklistYGarantiaCompletos(ordenId, "cobrar y entregar");
 
         MetodoPago metodo = MetodoPago.EFECTIVO;
         if (req != null && req.metodoPago() != null && !req.metodoPago().isBlank()) {

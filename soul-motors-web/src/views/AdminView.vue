@@ -773,7 +773,7 @@ import { listarInventario } from '../services/inventarioService'
 import { obtenerEstadoCaja, registrarMovimientoCaja, obtenerResumenTurno } from '../services/finanzasService'
 import { obtenerResumenDashboardBi } from '../services/dashboardBiService'
 import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { navItemsPorRol } from '../config/navItems'
 import { obtenerRolActual, normalizarRol } from '../utils/authRol'
 import { ClipboardList, LayoutDashboard, List, LayoutGrid, KeyRound } from 'lucide-vue-next'
@@ -793,6 +793,7 @@ defineProps({ isDarkMode: Boolean })
 const emit = defineEmits(['change-view', 'toggle-theme'])
 
 const route = useRoute()
+const router = useRouter()
 
 // Menú por rol (centralizado). Si un gerente llega a /admin, no verá los
 // accesos exclusivos de administrador (Clientes/Credenciales).
@@ -953,6 +954,15 @@ watch(
   { immediate: true }
 )
 
+// #79: sincroniza la URL con la sección activa en AMBOS sentidos. Volver a Finanzas desde
+// Clientes/Credenciales también actualiza ?seccion=, de modo que la sección persiste en F5
+// sin depender de que AppShell empuje la ruta.
+watch(activeSection, (sec) => {
+  if ((route?.query?.seccion || '') !== sec) {
+    router.replace({ path: '/admin', query: { ...route.query, seccion: sec } }).catch(() => {})
+  }
+})
+
 const toastMessage = ref('')
 let toastTimer = null
 const showToast = (msg) => {
@@ -971,8 +981,10 @@ const inventoryData = ref([])
 const cargarInventarioAdmin = async () => {
   try {
     inventoryData.value = await listarInventario()
+    return true
   } catch {
     inventoryData.value = []
+    return false
   }
 }
 
@@ -1008,11 +1020,13 @@ const cargarDatosFinanzas = async () => {
     // BUG-11: indicadores del periodo (bi/resumen) y arqueo del turno, por separado.
     // No bloquean la caja: si alguno falla, el panel muestra "—" con opción de reintentar.
     await Promise.all([cargarResumenBi(), cargarResumenTurno()])
+    return true
   } catch (err) {
     saldoCajaApi.value = null
     financeTransactions.value = []
     gastosBase.value = []
     errorFinanzas.value = err?.message || 'No se pudo consultar la caja en el servidor.'
+    return false
   } finally {
     cargandoFinanzas.value = false
   }
@@ -1515,11 +1529,26 @@ const processFire = () => {
   showToast(`${name} fue desvinculado.`)
 }
 
+// BUG-13: evita la precarga innecesaria de caja e inventario. Cada sección carga sus
+// datos la primera vez que se abre (no al montar), de modo que entrar directamente a
+// Clientes o Credenciales no dispara consultas de Finanzas ni de Inventario.
+const finanzasCargada = ref(false)
+const inventarioCargado = ref(false)
+const asegurarDatosSeccion = async (sec) => {
+  // Obs #80: la sección se marca como cargada SOLO tras una consulta exitosa, de modo que
+  // un fallo permite reintentar al volver a abrirla (no queda bloqueada por el flag).
+  if (sec === 'finanzas' && !finanzasCargada.value) {
+    finanzasCargada.value = (await cargarDatosFinanzas()) === true
+  } else if (sec === 'inventario' && !inventarioCargado.value) {
+    inventarioCargado.value = (await cargarInventarioAdmin()) === true
+  }
+}
+watch(activeSection, (sec) => asegurarDatosSeccion(sec))
+
 onMounted(() => {
   document.addEventListener('click', closeMenus)
   document.addEventListener('click', closeFilter)
-  cargarDatosFinanzas()
-  cargarInventarioAdmin()
+  asegurarDatosSeccion(activeSection.value)
 })
 
 onUnmounted(() => {

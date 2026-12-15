@@ -17,6 +17,7 @@ public record OrdenTecnicoDto(
         String prioridad,
         Integer kilometrajeIngreso,
         Integer tiempoTrabajadoMin,
+        Integer tiempoTrabajadoSeg,
         Boolean cronometroActivo,
         OffsetDateTime cronometroInicioAt,
         String descripcionIngreso,
@@ -44,6 +45,10 @@ public record OrdenTecnicoDto(
                 ? o.getCronometroInicioAt().atOffset(ZoneOffset.UTC)
                 : null;
 
+        Integer seg = o.getTiempoTrabajadoSeg() != null
+                ? o.getTiempoTrabajadoSeg()
+                : (o.getTiempoTrabajadoMin() != null ? o.getTiempoTrabajadoMin() * 60 : 0);
+
         return new OrdenTecnicoDto(
                 o.getId(),
                 o.getId() != null ? "#OT-" + o.getId() : null,
@@ -57,6 +62,7 @@ public record OrdenTecnicoDto(
                 o.getPrioridad(),
                 o.getKilometrajeIngreso(),
                 o.getTiempoTrabajadoMin(),
+                seg,
                 o.getCronometroActivo(),
                 inicioUtc,
                 o.getDescripcionIngreso(),

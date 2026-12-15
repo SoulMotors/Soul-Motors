@@ -1,4 +1,4 @@
- package com.soulmotors.api.trabajador;
+package com.soulmotors.api.trabajador;
 
 import java.util.List;
 
@@ -33,6 +33,12 @@ public class TrabajadorController {
             @RequestParam(required = false) String q,
             @RequestParam(required = false) Boolean activo) {
         return service.listar(q, activo);
+    }
+
+    @GetMapping("/mecanicos-activos")
+    @PreAuthorize("hasAnyRole('ADMINISTRADOR', 'VENDEDOR')")
+    public List<MecanicoResumenDto> listarMecanicosActivos() {
+        return service.listarMecanicosActivos();
     }
 
     @GetMapping("/{id}")

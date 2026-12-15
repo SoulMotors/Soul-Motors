@@ -26,6 +26,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
+import com.soulmotors.api.auditoria.AuditoriaSesionBd;
 import com.soulmotors.api.common.GlobalExceptionHandler;
 import com.soulmotors.api.config.CorsConfig;
 import com.soulmotors.api.config.JwtConfig;
@@ -48,6 +49,9 @@ class UsuarioControllerTest {
 
     @MockitoBean
     private OrdenTrabajoService ordenService;
+
+    @MockitoBean
+    private AuditoriaSesionBd auditoriaSesionBd;
 
     private Usuario admin;
     private Usuario mecanico;
@@ -132,7 +136,6 @@ class UsuarioControllerTest {
 
     @Test
     void validacionPasswordOpcionalConservaValidaORechaza() throws Exception {
-        // 1. Password null -> conserva el hash original
         String bodyNull = """
                 {"nombre":"Carlos Mendoza","correo":"carlos@soulmotors.co","telefono":"3001234567","password":null}
                 """;
@@ -141,7 +144,6 @@ class UsuarioControllerTest {
                 .andExpect(status().isOk());
         assertEquals(HASH_ORIGINAL, mecanico.getPassword());
 
-        // 2. Password "" -> conserva el hash original
         String bodyVacia = """
                 {"nombre":"Carlos Mendoza","correo":"carlos@soulmotors.co","telefono":"3001234567","password":""}
                 """;
@@ -150,7 +152,6 @@ class UsuarioControllerTest {
                 .andExpect(status().isOk());
         assertEquals(HASH_ORIGINAL, mecanico.getPassword());
 
-        // 3. Password < 8 caracteres -> 400 Bad Request
         String bodyCorta = """
                 {"nombre":"Carlos Mendoza","correo":"carlos@soulmotors.co","password":"1234567"}
                 """;
@@ -158,7 +159,6 @@ class UsuarioControllerTest {
                         .contentType(MediaType.APPLICATION_JSON).content(bodyCorta))
                 .andExpect(status().isBadRequest());
 
-        // 4. Password solo espacios -> 400 Bad Request
         String bodyEspacios = """
                 {"nombre":"Carlos Mendoza","correo":"carlos@soulmotors.co","password":"        "}
                 """;
@@ -166,7 +166,6 @@ class UsuarioControllerTest {
                         .contentType(MediaType.APPLICATION_JSON).content(bodyEspacios))
                 .andExpect(status().isBadRequest());
 
-        // 5. Password válida -> actualiza el hash BCrypt
         String bodyValida = """
                 {"nombre":"Carlos Mendoza","correo":"carlos@soulmotors.co","password":"NuevaClave2026*"}
                 """;
