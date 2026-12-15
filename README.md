@@ -1,229 +1,340 @@
-# Soul Motors — Sistema de Gestión en la Nube para Taller y Venta de Piezas de Motocicletas
+# Soul Motors
 
-**Versión:** 1.0 (MVP)  
-**Identificador de Especificación:** SRS-TM-001  
-**Arquitectura:** Cliente-Servidor 100 % en la Nube (Vue 3 + Java 21 / Spring Boot 3 + PostgreSQL 17)
+**Sistema web de gestión de talleres de motocicletas y venta de repuestos y accesorios**
 
----
+**Versión funcional:** MVP 1.0 · cierre de integración y QA (diciembre de 2026)  
+**Especificación de referencia:** SRS-TM-001  
+**Rama de integración:** `develop`  
+**Aplicación de demostración:** [Soul Motors](https://soul-motors.vercel.app/login)
 
-## Tabla de Contenidos
+Soul Motors centraliza la operación de un taller de motocicletas, desde el registro del cliente y el ingreso del vehículo hasta la reparación, el control de repuestos, la garantía, el cobro y la entrega. También incluye ventas de mostrador, abastecimiento, tareas, caja, auditoría e indicadores para la toma de decisiones.
 
-1. [Descripción General](#1-descripción-general)
-2. [Arquitectura y Stack Tecnológico](#2-arquitectura-y-stack-tecnológico)
-3. [Roles y Control de Acceso](#3-roles-y-control-de-acceso)
-4. [Estructura del Repositorio](#4-estructura-del-repositorio)
-5. [Arquitectura de Base de Datos (PostgreSQL / Neon)](#5-arquitectura-de-base-de-datos-postgresql--neon)
-6. [Variables de Entorno](#6-variables-de-entorno)
-7. [Guía de Instalación y Despliegue (Orden Estricto)](#7-guía-de-instalación-y-despliegue-orden-estricto)
-8. [Datos Semilla y Credenciales de Prueba](#8-datos-semilla-y-credenciales-de-prueba)
-9. [Flujo de Trabajo con Git](#9-flujo-de-trabajo-con-git)
-10. [Equipo de Desarrollo](#10-equipo-de-desarrollo)
+La interfaz está diseñada principalmente para **computadores de escritorio y portátiles**, con temas claro y oscuro. No se declara compatibilidad funcional completa con dispositivos móviles.
 
----
+> Este README describe el alcance integrado en `develop` y distingue las mejoras pendientes de fusión. No equivale a una certificación de producción ni a una ejecución de pruebas UAT.
 
-## 1. Descripción General
+## Contenido
 
-**Soul Motors** es una plataforma web orientada a la gestión operativa, comercial y analítica de talleres de motocicletas y venta de repuestos/accesorios. El sistema centraliza en la nube el ciclo de vida de las órdenes de trabajo, el control transaccional de inventario, el abastecimiento con proveedores (incluyendo reasignación ante incumplimientos), la emisión de certificados de garantía con checklist técnico de entrega, las ventas de mostrador, el arqueo de caja y un módulo de Inteligencia de Negocios (BI) para la toma de decisiones gerenciales.
+1. [Alcance funcional](#1-alcance-funcional)
+2. [Roles y permisos](#2-roles-y-permisos)
+3. [Arquitectura y tecnologías](#3-arquitectura-y-tecnologías)
+4. [Estructura del repositorio](#4-estructura-del-repositorio)
+5. [Base de datos](#5-base-de-datos)
+6. [Configuración del entorno](#6-configuración-del-entorno)
+7. [Instalación local](#7-instalación-local)
+8. [Despliegue en la nube](#8-despliegue-en-la-nube)
+9. [API y reglas de negocio](#9-api-y-reglas-de-negocio)
+10. [Pruebas y estado de integración](#10-pruebas-y-estado-de-integración)
+11. [Flujo de trabajo y equipo](#11-flujo-de-trabajo-y-equipo)
 
-### Módulos Principales
-- **Autenticación y Seguridad:** Inicio de sesión basado en JWT (HMAC-SHA256) y contraseñas cifradas con BCrypt.
-- **Clientes y Motocicletas:** Registro de propietarios y relación 1:N con vehículos mediante placa única normalizada.
-- **Catálogo de Piezas e Inventario:** Gestión de repuestos y accesorios, clasificación por sistema mecánico, alertas de stock mínimo/agotado y bitácora inmutable de movimientos.
-- **Proveedores y Abastecimiento:** Directorio de proveedores con prioridades por pieza (Principal y Alternativos) y flujo de pedidos con reasignación atómica ante incumplimientos.
-- **Órdenes de Trabajo (OT) y Tareas:** Ciclo de 6 estados, cronómetro de tiempo trabajado, solicitud y aprobación de repuestos con descuento atómico, reverso automático por cancelación y asignación de tareas por menor carga laboral.
-- **Sistema de Garantías:** Certificados 1:1 vinculados a la OT con cobertura por días y kilometraje, 5 controles técnicos de entrega y soporte para OTs hijas por reclamo a costo cero.
-- **Ventas de Mostrador, Pagos y Caja:** Facturación directa (incluyendo soporte para Consumidor Final), pagos con arco exclusivo (OT o Venta) y trazabilidad de ingresos/egresos en caja.
-- **Inteligencia de Negocios (BI) y Auditoría:** 9 vistas analíticas con granularidad configurable (`DIA`, `SEMANA`, `MES`, `TRIMESTRE`, `ANIO`) y registro automático de auditoría en formato `JSONB`.
+## 1. Alcance funcional
 
----
+| Módulo | Capacidades |
+| --- | --- |
+| Autenticación y usuarios | Inicio de sesión con JWT, contraseñas con hash BCrypt, perfiles por rol, gestión administrativa de credenciales y datos de trabajadores. |
+| Clientes y motocicletas | Registro y consulta de clientes, múltiples vehículos por propietario, búsqueda por placa e historial asociado. |
+| Agenda de citas | Programación de citas persistidas en PostgreSQL, vinculación opcional a un vehículo registrado, observaciones, estados, validación de duplicados y auditoría. |
+| Órdenes de trabajo | Alta desde Administrador o Vendedor, selección del vehículo y del mecánico activo, prioridad, kilometraje de ingreso, seguimiento del estado, liquidación y cancelación. |
+| Operación del mecánico | Órdenes asignadas, cronómetro persistido en segundos, solicitudes de repuestos, checklist técnico, historial por placa y bandeja de tareas. |
+| Inventario | Catálogo de repuestos y accesorios, consulta de existencias, alertas de stock y registro de movimientos. La API permite creación, edición, entradas y salidas; la ampliación de la interfaz administrativa de escritura y carga de imágenes se sigue mediante el PR #88. |
+| Proveedores | Directorio, relación pieza-proveedor, pedidos de abastecimiento y reasignación ante incumplimientos. |
+| Garantías | Certificado asociado a la orden, cobertura temporal y por kilometraje, controles técnicos de entrega y gestión de reclamos. |
+| Ventas y caja | Ventas de mostrador, pagos, cobro de órdenes de trabajo, ingresos, egresos y arqueo de caja. |
+| BI y auditoría | Consultas analíticas, indicadores operativos y financieros, trazabilidad de acciones y cambios de datos. La sustitución de indicadores simulados en Finanzas se sigue mediante el PR #87. |
 
-## 2. Arquitectura y Stack Tecnológico
+### Flujo principal del taller
 
-El sistema opera bajo una arquitectura desacoplada en 3 niveles físicos desplegados en la nube:
+```mermaid
+flowchart LR
+    A[Cliente y motocicleta] --> B[Alta de orden]
+    B --> C[Asignación de mecánico]
+    C --> D[Diagnóstico y reparación]
+    D --> E[Solicitud y aprobación de repuestos]
+    E --> F[Finalización y liquidación]
+    F --> G[Checklist y garantía]
+    G --> H[Cobro y entrega]
+```
 
-| Capa | Tecnología Principal | Infraestructura | Responsabilidad |
-| :--- | :--- | :--- | :--- |
-| **Frontend (SPA)** | Vue 3 (Composition API, Vue Router, Axios, Vite) | Vercel | Interfaz responsiva (móvil, tablet y escritorio) con soporte de Tema Claro y Tema Oscuro. |
-| **Backend (API REST)** | Java 21 LTS, Spring Boot 3, Spring Security + JWT, Spring Data JPA | Render (Docker) | Reglas de negocio, seguridad por roles, exposición de endpoints REST y monitoreo vía `/api/health`. |
-| **Base de Datos** | PostgreSQL 17 Serverless (PL/pgSQL, Triggers, Vistas SQL) | Neon (SSL) | Persistencia relacional normalizada (3FN), integridad transaccional ACID, auditoría y vistas BI. |
-| **Continuidad** | HTTP Ping programado | cron-job.org | Monitoreo periódico al endpoint `/api/health` para mitigar el apagado en frío del plan gratuito. |
+La solicitud de repuestos es opcional según el servicio. La agenda de citas puede utilizarse antes del ingreso, sin que una cita sea requisito para crear una orden.
 
----
+## 2. Roles y permisos
 
-## 3. Roles y Control de Acceso
+Los permisos efectivos se aplican en Spring Security y en las reglas de negocio del backend. Los controles del frontend complementan, pero no sustituyen, la autorización del servidor.
 
-El sistema implementa control de acceso basado en roles (RBAC) validado tanto en la capa de seguridad de Spring Boot como en funciones críticas de PostgreSQL:
+| Rol | Alcance |
+| --- | --- |
+| `ADMINISTRADOR` | Gestión de clientes, usuarios y credenciales, trabajadores, órdenes, inventario, proveedores, tareas, caja y auditoría. Puede crear órdenes, asignar mecánicos, aprobar o rechazar repuestos y efectuar operaciones administrativas autorizadas. |
+| `VENDEDOR` | Gestión de clientes y motocicletas, agenda de citas, consulta de catálogo, ventas de mostrador y alta de órdenes de servicio. No tiene acceso al listado general ni al detalle administrativo de órdenes. |
+| `MECANICO` | Consulta y gestión técnica de sus órdenes asignadas, cronómetro, solicitudes de repuestos, checklist, tareas e historial autorizado. No crea órdenes ni accede a sus costos administrativos. La API permite iniciar atención y completar citas conforme a las transiciones válidas. |
+| `GERENTE` | Perfil de solo lectura para supervisión de órdenes, inventario, proveedores, trabajadores, finanzas, BI y auditoría. No debe realizar operaciones de escritura. |
 
-| Rol | Alcance Operativo |
-| :--- | :--- |
-| `ADMINISTRADOR` | Gestión operativa completa: usuarios, inventario, aprobación de repuestos en OT, proveedores, reasignación de pedidos, cancelaciones, caja y auditoría. |
-| `GERENTE` | Perfil estratégico de **solo lectura**: acceso a dashboards ejecutivos de BI (P&L, rotación, rendimiento comercial, garantías, arqueo de caja) y exportación de reportes. |
-| `MECANICO` | Acceso exclusivo a sus órdenes de trabajo asignadas, cronómetro, solicitud de repuestos, diligenciamiento del checklist técnico de garantía y bandeja de tareas diarias. |
-| `VENDEDOR` | Gestión de clientes y vehículos, consulta de catálogo, registro de ventas de mostrador, registro de pagos y consulta de su propio historial comercial. |
+Rutas principales: `/admin`, `/vendedor`, `/mecanico`, `/gerente`. El router redirige a la vista del rol cuando se intenta acceder a una ruta no autorizada; el backend verifica nuevamente los permisos en cada operación protegida.
 
----
+## 3. Arquitectura y tecnologías
 
-## 4. Estructura del Repositorio
+```mermaid
+flowchart LR
+    U[Usuario en navegador] --> F[Frontend Vue / Vercel]
+    F -->|HTTPS + JSON + JWT| B[API REST Java / Render]
+    B -->|JDBC + SSL| D[(PostgreSQL / Neon)]
+```
+
+| Capa | Tecnología verificada en el repositorio | Infraestructura |
+| --- | --- | --- |
+| Frontend SPA | Vue 3.5, Vue Router 4, Vite 8, Axios, Chart.js y Lucide | Vercel |
+| Backend REST | Java 21, Spring Boot **4.1.2**, Spring MVC, Spring Security, Spring Data JPA, Bean Validation y Maven | Render mediante Docker |
+| Persistencia | PostgreSQL 17, JDBC, SQL, PL/pgSQL, restricciones, funciones, triggers y vistas analíticas | Neon |
+| Seguridad | JWT firmado, BCrypt, RBAC, CORS y conexiones SSL hacia PostgreSQL | API y base de datos |
+| Imágenes | Campo `imagenUrl` soportado en el backend y la base de datos; integración de subida a Cloudinary propuesta en #88 | Cloudinary, sujeto a configuración y fusión |
+
+Las versiones de dependencias tienen como fuente de verdad [pom.xml](soulmotors-api/pom.xml) y [package.json](soul-motors-web/package.json). La versión funcional del MVP no implica que los paquetes tengan ese mismo número de versión.
+
+## 4. Estructura del repositorio
 
 ```text
 Soul-Motors/
-├── Docs/                                   # Documentación oficial (SRS v1.0, modelos MER/Relacional)
-├── soulmotors-api/                         # Backend en Java 21 / Spring Boot 3
-│   ├── database/
-│   │   └── scripts/
-│   │       └── schema_and_seed.sql         # Script maestro consolidado (DDL, Triggers, Funciones, Vistas BI y Seed)
+├── Docs/                            # Documentación del proyecto y modelos
+├── soulmotors-api/                  # Backend Java / Spring Boot
+│   ├── database/scripts/
+│   │   └── schema_and_seed.sql      # DDL, reglas SQL, vistas y datos de prueba
+│   ├── src/main/java/com/soulmotors/api/
+│   ├── src/main/resources/
+│   │   └── application.properties
+│   ├── src/test/                    # Pruebas unitarias y de integración
+│   ├── .env.example
+│   ├── Dockerfile
+│   ├── mvnw / mvnw.cmd
+│   └── pom.xml
+├── soul-motors-web/                 # Frontend Vue / Vite
 │   ├── src/
-│   │   └── main/
-│   │       ├── java/com/soulmotors/        # Controladores, Servicios, Repositorios, Entidades y Seguridad
-│   │       └── resources/
-│   │           └── application.properties  # Configuración basada en variables de entorno
-│   ├── Dockerfile                          # Definición de imagen para despliegue en Render
-│   └── pom.xml                             # Dependencias Maven
-└── vue-project/                            # Frontend SPA en Vue 3 + Vite (desplegado en Vercel)
-    ├── src/
-    ├── package.json
-    └── vite.config.js
+│   │   ├── components/
+│   │   ├── config/
+│   │   ├── router/
+│   │   ├── services/
+│   │   ├── utils/
+│   │   └── views/
+│   ├── package.json
+│   ├── vite.config.js
+│   └── vercel.json
+└── README.md
 ```
 
----
+La carpeta real del frontend es **`soul-motors-web`**, aunque el nombre interno del paquete npm conserva `vue-project`.
 
-## 5. Arquitectura de Base de Datos (PostgreSQL / Neon)
+## 5. Base de datos
 
-El esquema relacional está diseñado en Tercera Forma Normal (3FN) y centralizado en `soulmotors-api/database/scripts/schema_and_seed.sql`. Todas las tablas incorporan columnas de auditoría temporal (`creado_at` y `actualizado_at`) gestionadas mediante el trigger genérico `actualizar_timestamp()`.
+El esquema se administra con [schema_and_seed.sql](soulmotors-api/database/scripts/schema_and_seed.sql). Hibernate utiliza `spring.jpa.hibernate.ddl-auto=validate`: comprueba la compatibilidad del esquema, pero no crea ni migra las tablas.
 
-### 5.1 Tablas del Esquema (18 Tablas Activas)
+### 5.1 Entidades (19 tablas)
 
-1. **Seguridad y Auditoría:** `usuario`, `registro_auditoria`
-2. **Clientes y Vehículos:** `cliente`, `vehiculo`
-3. **Inventario y Proveedores:** `pieza`, `proveedor`, `pieza_proveedor`, `movimiento_inventario`, `pedido_proveedor`, `detalle_pedido_proveedor`
-4. **Taller y Garantías:** `orden_trabajo`, `detalle_orden`, `garantia_orden`, `tarea`
-5. **Comercial y Finanzas:** `venta_mostrador`, `detalle_venta`, `pago`, `mov_caja`
+| Dominio | Tablas |
+| --- | --- |
+| Seguridad y auditoría | `usuario`, `registro_auditoria` |
+| Clientes y motocicletas | `cliente`, `vehiculo` |
+| Agenda | `cita` |
+| Inventario y abastecimiento | `pieza`, `proveedor`, `pieza_proveedor`, `movimiento_inventario`, `pedido_proveedor`, `detalle_pedido_proveedor` |
+| Taller y garantías | `orden_trabajo`, `detalle_orden`, `garantia_orden`, `tarea` |
+| Comercial y finanzas | `venta_mostrador`, `detalle_venta`, `pago`, `mov_caja` |
 
-### 5.2 Reglas de Integridad y Lógica Transaccional (PL/pgSQL)
+### 5.2 Integridad y cambios incorporados
 
-- **`fn_aprobar_pieza_orden(p_detalle_id, p_admin_id)`:** Ejecuta bloqueo pesimista (`FOR UPDATE`) sobre `pieza`, valida rol `ADMINISTRADOR` activo, verifica stock disponible, descuenta inventario, congela `precio_unitario_historico`, inserta la salida en `movimiento_inventario` y registra auditoría.
-- **`trg_reverso_cancelacion_ot` / `fn_reverso_cancelacion_ot()`:** Trigger que, al pasar una `orden_trabajo` a estado `CANCELADA`, revierte automáticamente al inventario todas las piezas en estado `APROBADA`, actualiza su estado a `REVERTIDA` y deja traza contable y de auditoría.
-- **`fn_reasignar_pedido_proveedor(...)`:** Realiza el traspaso atómico (`FOR UPDATE`) de un pedido incumplido hacia un proveedor alternativo activo, recalcula costos pactados desde `pieza_proveedor`, estima la nueva fecha de entrega y registra el evento en `registro_auditoria`.
-- **`fn_obtener_empleado_menor_carga(...)`:** Retorna los empleados activos filtrados por rol, ordenados por menor carga operativa integral (`tareas_activas_dia` + `ordenes_activas`).
-- **`fn_validar_vigencia_garantia(...)`:** Evalúa la vigencia de una garantía contrastando fecha actual y kilometraje contra los límites de cobertura.
-- **`fn_audit_log_generico()`:** Registra operaciones `INSERT`, `UPDATE` y `DELETE` sobre las tablas críticas en `registro_auditoria` con detalle en `JSONB`.
-- **Restricciones Clave:** Arco exclusivo en `pago` (`orden_id` XOR `venta_id`), índice único parcial en `mov_caja(pago_id)` para evitar cobros duplicados, restricción `DEFERRABLE INITIALLY DEFERRED` en prioridades de `pieza_proveedor`, y `CHECK` de stock no negativo.
+- Relación cliente-vehículo 1:N y placa única; unicidad de correo de usuario sin distinción de mayúsculas y minúsculas.
+- Tabla `cita` con referencias a cliente y vehículo, estado, fecha, hora, observaciones y un índice único parcial para impedir citas activas duplicadas por placa, fecha y hora.
+- `orden_trabajo.tiempo_trabajado_seg` para acumulación precisa del cronómetro; se mantiene la compatibilidad con los minutos trabajados.
+- `pieza.imagen_url` para almacenar la URL de la imagen, sin guardar archivos binarios en PostgreSQL.
+- Bloqueos transaccionales para operaciones críticas de inventario, cobros y tareas concurrentes.
+- Descuento de stock al aprobar piezas y reversión de piezas aprobadas al cancelar órdenes, según reglas del sistema.
+- Arco exclusivo de pagos (orden o venta), control de duplicados de caja y validación de stock no negativo.
+- Auditoría de operaciones críticas con actor autenticado, datos de cambio en JSONB y triggers SQL.
 
-### 5.3 Vistas Analíticas de BI (9 Vistas)
+Funciones relevantes: `fn_aprobar_pieza_orden`, `fn_reverso_cancelacion_ot`, `fn_reasignar_pedido_proveedor`, `fn_obtener_empleado_menor_carga`, `fn_validar_vigencia_garantia` y `fn_audit_log_generico`.
 
-Todas las vistas temporales soportan agrupación por `DIA`, `SEMANA`, `MES`, `TRIMESTRE` y `ANIO`:
+### 5.3 Inteligencia de negocios
 
-- `vw_bi_ingresos_pnl`
-- `vw_bi_ventas_vendedor`
-- `vw_bi_rotacion_ritmo_piezas`
-- `vw_bi_top_piezas`
-- `vw_bi_tasa_garantias`
-- `vw_bi_cumplimiento_proveedores`
-- `vw_bi_arqueo_caja`
-- `vw_bi_conteo_estados`
-- `vw_bi_alertas_stock` (incluye cálculo de `ritmo_compra_semanal`)
+El script define nueve vistas analíticas:
 
----
+- `vw_bi_ingresos_pnl`, `vw_bi_ventas_vendedor`, `vw_bi_rotacion_ritmo_piezas`
+- `vw_bi_top_piezas`, `vw_bi_tasa_garantias`, `vw_bi_cumplimiento_proveedores`
+- `vw_bi_arqueo_caja`, `vw_bi_conteo_estados`, `vw_bi_alertas_stock`
 
-## 6. Variables de Entorno
+La disponibilidad de filtros y periodos en la interfaz depende de cada módulo y de su integración con la API. No se garantiza que todos los rangos analíticos estén habilitados en todas las pantallas.
 
-Por seguridad, ninguna credencial real debe almacenarse en el control de versiones.
+## 6. Configuración del entorno
 
-### Backend (`soulmotors-api` en Render / Local)
+No guardar contraseñas, tokens, secretos JWT ni credenciales de infraestructura en Git. Utilizar archivos locales ignorados por Git o las variables de entorno del proveedor de despliegue.
 
-| Variable | Descripción | Ejemplo |
-| :--- | :--- | :--- |
-| `DB_URL` | Cadena JDBC hacia PostgreSQL en Neon con SSL obligatorio | `jdbc:postgresql://<host-neon>/neondb?sslmode=require` |
-| `DB_USER` | Usuario propietario de la base de datos en Neon | `neondb_owner` |
-| `DB_PASSWORD` | Contraseña del usuario de base de datos | `<clave-segura>` |
-| `JWT_SECRET` | Clave secreta para firma HMAC-SHA256 (mínimo 32 caracteres) | `<cadena-aleatoria-32-chars-min>` |
-| `CORS_ORIGINS` | Orígenes permitidos separados por coma (sin barra `/` final) | `https://tu-app.vercel.app,http://localhost:5173` |
+### Backend
 
-### Frontend (`vue-project` en Vercel / Local)
+Copiar [`.env.example`](soulmotors-api/.env.example) a `.env` dentro de `soulmotors-api` y completar los valores de la instancia correspondiente.
 
-| Variable | Descripción | Ejemplo |
-| :--- | :--- | :--- |
-| `VITE_API_URL` | URL base del backend terminada en `/api` | `https://soul-motors-api.onrender.com/api` |
+| Variable | Uso |
+| --- | --- |
+| `DB_URL` | URL JDBC de PostgreSQL, p. ej. `jdbc:postgresql://<host>/neondb?sslmode=require` para Neon. |
+| `DB_USER`, `DB_PASSWORD` | Credenciales de la base de datos. |
+| `JWT_SECRET` | Secreto de firma de al menos 32 caracteres. |
+| `CORS_ORIGINS` | Orígenes permitidos, separados por comas, sin barra final. |
+| `JWT_EXPIRATION_MINUTES` | Opcional; 480 minutos por defecto. |
+| `PORT` | Opcional; 8080 por defecto. Render puede inyectarlo. |
+| `DB_POOL_SIZE` | Opcional; 5 conexiones por defecto. |
+| `KEEPALIVE_ENABLED`, `KEEPALIVE_URL` | Configuración opcional del auto-ping; la URL puede provenir de `RENDER_EXTERNAL_URL`. |
 
----
+Fuente: [application.properties](soulmotors-api/src/main/resources/application.properties).
 
-## 7. Guía de Instalación y Despliegue (Orden Estricto)
+### Frontend
 
-El backend utiliza `spring.jpa.hibernate.ddl-auto=validate`. Por esta razón, el despliegue debe ejecutarse estrictamente de atrás hacia adelante: **Base de Datos -> Backend -> Frontend -> Cierre CORS**.
+Crear `soul-motors-web/.env.local` para desarrollo o configurar la variable correspondiente en Vercel:
 
-### Paso 1: Despliegue de Base de Datos (Neon)
-1. Crear un proyecto PostgreSQL 17 en Neon (región recomendada: AWS US East).
-2. Abrir el **SQL Editor** de Neon sobre la base de datos `neondb`.
-3. Ejecutar el script maestro `soulmotors-api/database/scripts/schema_and_seed.sql`.
-4. Verificar la creación de las 18 tablas, las 9 vistas `vw_bi_*`, las funciones PL/pgSQL y los datos semilla.
-5. Obtener los datos de conexión desde **Dashboard -> Connection Details** para construir `DB_URL`, `DB_USER` y `DB_PASSWORD`.
+```dotenv
+VITE_API_BASE_URL=http://localhost:8080/api
+```
 
-### Paso 2: Despliegue del Backend (Render / Docker)
-1. En Render, crear un nuevo **Web Service** conectado al repositorio.
-2. Configurar los parámetros del servicio:
-   - **Branch:** `develop` (o `main` para producción)
-   - **Root Directory:** `soulmotors-api`
-   - **Runtime:** `Docker`
-3. Cargar las variables de entorno definidas en la [Sección 6](#6-variables-de-entorno).
-4. Desplegar y verificar el estado del servicio accediendo a:
-   ```text
-   GET https://<tu-servicio>.onrender.com/api/health
-   ```
-   Respuesta esperada:
-   ```json
-   {
-     "status": "UP",
-     "service": "Soul Motors API"
-   }
-   ```
+El cliente Axios prioriza `VITE_API_BASE_URL`, admite `VITE_API_URL` como alternativa y utiliza `http://localhost:8080/api` por defecto. Para despliegue, indicar la URL HTTPS de Render terminada en `/api`.
 
-### Paso 3: Despliegue del Frontend (Vercel)
-1. En Vercel, importar el repositorio seleccionando:
-   - **Root Directory:** `vue-project`
-   - **Framework Preset:** `Vite`
-2. Configurar la variable de entorno `VITE_API_URL` apuntando a la URL pública de Render terminada en `/api`.
-3. Ejecutar el despliegue.
+Las variables con prefijo `VITE_` son públicas en el navegador: **nunca deben contener secretos**. Para la integración de imágenes, consultar [PR #88](https://github.com/SoulMotors/Soul-Motors/pull/88) y el archivo de configuración que se incorpore con su fusión.
 
-### Paso 4: Cierre de CORS
-1. Regresar al panel de variables de entorno en Render.
-2. Actualizar `CORS_ORIGINS` incluyendo la URL definitiva de Vercel sin barra inclinada al final.
-3. Guardar cambios para reiniciar el contenedor con la política CORS actualizada.
+## 7. Instalación local
 
----
+Requisitos: Git, JDK 21, Node.js compatible con el campo `engines` del frontend (`^22.18.0 || >=24.12.0`), npm y acceso a una base PostgreSQL 17 de desarrollo.
 
-## 8. Datos Semilla y Credenciales de Prueba
+```bash
+git clone https://github.com/SoulMotors/Soul-Motors.git
+cd Soul-Motors
+git switch develop
+```
 
-El script `schema_and_seed.sql` carga un conjunto consolidado de datos de prueba idempotentes (sin IDs quemados) que incluye usuarios, clientes, motocicletas, catálogo de piezas, proveedores, pedidos reasignados, órdenes de trabajo en los 6 estados, garantías, ventas de mostrador, pagos, caja y tareas.
+### 7.1 Base de datos
 
-Todos los usuarios semilla comparten la contraseña de pruebas **`SoulMotors2026*`** (almacenada con hash BCrypt):
+1. Crear una base vacía de desarrollo en PostgreSQL o una rama aislada de Neon.
+2. Ejecutar `soulmotors-api/database/scripts/schema_and_seed.sql` sobre esa base.
+3. Configurar la conexión y las variables del backend.
 
-| Usuario (`username`) | Rol | Correo Electrónico |
-| :--- | :--- | :--- |
-| `admin` | `ADMINISTRADOR` | `admin@soulmotors.co` |
-| `gerente1` | `GERENTE` | `gerente@soulmotors.co` |
-| `empleado1` | `MECANICO` | `mecanico1@soulmotors.co` |
-| `vendedor1` | `VENDEDOR` | `vendedor@soulmotors.co` |
+**Importante:** el script contiene sentencias DDL de creación sin `IF NOT EXISTS` para tablas iniciales. No debe ejecutarse íntegramente sobre una base existente. En actualizaciones, aplicar únicamente las modificaciones necesarias mediante un procedimiento revisado, con respaldo previo.
 
-*Nota: Estas credenciales son exclusivas para entornos de desarrollo y pruebas UAT. Deben rotarse o deshabilitarse antes de operar en un entorno productivo real.*
+### 7.2 Backend
 
----
+Desde una terminal, después de configurar `.env`:
 
-## 9. Flujo de Trabajo con Git
+```bash
+cd soulmotors-api
+./mvnw spring-boot:run
+```
 
-- **`main`:** Rama estable de producción.
-- **`develop`:** Rama principal de integración continua de sprints.
-- **Ramas de trabajo:** Toda funcionalidad o corrección se desarrolla en ramas aisladas creadas desde `develop` siguiendo las convenciones `feat/<alcance>-<descripcion>` o `fix/<alcance>-<descripcion>`.
-- **Regla de despliegue BD -> Backend:** Todo cambio en `schema_and_seed.sql` debe aplicarse de forma aditiva y validarse en Neon antes de fusionar entidades JPA modificadas en `develop`, para garantizar compatibilidad con `ddl-auto=validate`.
+En Windows: `.\mvnw.cmd spring-boot:run`.
 
----
+Comprobar `GET http://localhost:8080/api/health`.
 
-## 10. Equipo de Desarrollo
+### 7.3 Frontend
 
-| Integrante | Rol en el Proyecto | Responsabilidad Principal |
-| :--- | :--- | :--- |
-| **Josue** | Product Owner | Priorización de backlog, validación de incrementos y aprobación UAT. |
-| **Yohely** | Scrum Master / Project Manager | Facilitación de ceremonias Scrum, seguimiento y gestión de impedimentos. |
-| **Luisa** | Backend 1 (Java 21 / Render) | Autenticación JWT, clientes, vehículos, órdenes de trabajo, garantías, tareas y Docker/Render. |
-| **Neyer** | Backend 2 (Java 21 / Render) | Inventario, proveedores, pedidos, ventas de mostrador, pagos, caja y endpoints de BI. |
-| **Leider** | Base de Datos (PostgreSQL / Neon) | Modelado relacional (18 tablas), funciones ACID, triggers de auditoría/reverso, vistas BI y seed. |
-| **Jhon** | Frontend (Vue 3 / Vercel) | Diseño responsivo, temas Claro/Oscuro, consumo de API REST y vistas por rol. |
+Desde otra terminal, situada en la raíz del repositorio:
+
+```bash
+cd soul-motors-web
+npm install
+npm run dev
+```
+
+Abrir `http://localhost:5173` (o el puerto indicado por Vite). Para una compilación de distribución, ejecutar `npm run build`; la salida se genera en `dist/`.
+
+### 7.4 Usuarios de prueba
+
+El esquema incluye datos semilla para ejercitar los cuatro roles. Utilizar las cuentas de prueba entregadas por el equipo o configurar usuarios de desarrollo en una instancia aislada. No se publican contraseñas en este documento. Rotar o deshabilitar todas las cuentas semilla antes de utilizar el sistema con información real.
+
+## 8. Despliegue en la nube
+
+El orden de instalación es **Neon → Render → Vercel → validación de CORS y pruebas**.
+
+1. **Neon:** crear la base PostgreSQL 17, inicializar una instancia nueva o aplicar exclusivamente los cambios de esquema pendientes. Verificar las 19 tablas, vistas e integridad.
+2. **Render:** conectar el repositorio, seleccionar la rama autorizada, usar `soulmotors-api` como Root Directory y Docker como runtime. Configurar las variables del backend y comprobar `/api/health` y los logs de arranque.
+3. **Vercel:** configurar el proyecto con Root Directory `soul-motors-web`, preset Vite, comando `npm run build`, directorio de salida `dist` y URL base HTTPS de la API. [vercel.json](soul-motors-web/vercel.json) mantiene las rutas de la SPA al recargar.
+4. **CORS y QA:** permitir el origen exacto de Vercel en Render. Verificar login, persistencia de datos y restricciones por rol, así como el commit desplegado en cada plataforma.
+
+No se presupone que un merge implique un despliegue exitoso. Confirmar el estado en los paneles de infraestructura y revisar posibles arranques en frío del backend.
+
+## 9. API y reglas de negocio
+
+La API usa el prefijo `/api`, JSON y autenticación mediante `Authorization: Bearer <token>` en las operaciones protegidas. Los errores de negocio se comunican mediante estados HTTP y el formato común `ApiError` (incluido el campo `mensaje`).
+
+### Endpoints representativos
+
+| Método y ruta (relativa a /api) | Operación |
+| --- | --- |
+| `POST /auth/login`, `GET /auth/me` | Autenticación y perfil de sesión. |
+| `GET /usuarios`, `PUT /usuarios/{id}/credenciales` | Administración de usuarios y credenciales. |
+| `GET /motos`, `GET /clientes/{id}/motos`, `POST /clientes/{id}/motos` | Consulta y registro de motocicletas. |
+| `GET /trabajadores/mecanicos-activos` | Consulta de mecánicos disponibles para asignación. |
+| `GET /citas`, `POST /citas`, `PUT /citas/{id}`, `PATCH /citas/{id}/estado` | Agenda, modificación y transiciones autorizadas. |
+| `POST /ordenes` | Creación de orden por Administrador o Vendedor. |
+| `GET /ordenes/mis-ordenes`, `GET /ordenes/{id}` | Consulta de órdenes según permisos. |
+| `PATCH /ordenes/{id}/cronometro`, `PATCH /ordenes/{id}/avanzar` | Registro de tiempo y avance operativo. |
+| `GET /ordenes/{id}/detalles`, `POST /ordenes/{id}/detalles` | Consulta y solicitud de repuestos. |
+| `POST /ordenes/{id}/pagos` | Cobro de una orden con validaciones de liquidación y garantía. |
+| `GET /piezas`, `POST /piezas`, `PUT /piezas/{id}` | Catálogo y gestión administrativa de piezas. |
+| `POST /piezas/{id}/entradas`, `POST /piezas/{id}/salidas` | Movimientos de stock autorizados. |
+| `GET /bi/resumen`, `GET /caja/resumen-turno` | Resumen analítico y arqueo. |
+
+Esta tabla es una referencia de integración, no un inventario exhaustivo de la API. Los controladores y DTO de Java son la fuente de verdad para rutas, permisos y cuerpos de petición.
+
+### Reglas críticas
+
+- **Órdenes:** estados `DIAGNOSTICO → PENDIENTE → EN_PROCESO → FINALIZADA → ENTREGADA`, con cancelación según permisos y validaciones. Solo Administrador y Vendedor crean órdenes; el mecánico opera las asignadas.
+- **Cierre y cobro:** una orden no puede cerrarse incumpliendo las validaciones de piezas pendientes. El cobro y entrega requieren las validaciones de garantía y checklist aplicables, monto válido y ausencia de pago duplicado.
+- **Citas:** estados `PROGRAMADA`, `CONFIRMADA`, `EN_ATENCION`, `COMPLETADA` y `CANCELADA`. Las dos últimas son finales; el backend valida las transiciones y normaliza la hora a minutos.
+- **Inventario:** las categorías válidas son `Repuesto` y `Accesorio`. El DTO vigente usa `sku`, `nombre`, `categoria`, `sistema`, `imagenUrl`, `precioVenta`, `stockInicial`, `stockMinimo` y `stockMaximo`. Las entradas y salidas reciben `{ "cantidad": 1 }`; las salidas no pueden superar el stock existente.
+- **Stock máximo:** al crear una pieza, omitir el máximo o enviar `null` aplica el valor 50; en una edición, `null` conserva el valor existente. La edición general no modifica el stock actual.
+- **Gerencia:** mantener el perfil de solo lectura; las acciones de escritura se reservan a los roles autorizados.
+
+## 10. Pruebas y estado de integración
+
+### Verificación técnica
+
+```bash
+# Backend (desde soulmotors-api)
+./mvnw clean test
+
+# Frontend (desde soul-motors-web)
+npm run build
+```
+
+En Windows utilizar `.\mvnw.cmd clean test`. El PR [#89](https://github.com/SoulMotors/Soul-Motors/pull/89) reportó **185/185 pruebas de backend satisfactorias**, incluyendo integración con PostgreSQL 17 y validación del esquema. Este resultado corresponde a ese PR; repetir las pruebas sobre el commit de entrega.
+
+### Cierre de integración
+
+Cambios incorporados en `develop`: agenda de citas (#65, #66, #71), cronómetro en segundos (#70, #89), permisos y alta de órdenes (#76, #84), mapeo de órdenes (#81), navegación de tareas (#75) y correcciones transaccionales, de garantía y stock (#86, #89).
+
+Al momento de esta actualización, las siguientes mejoras se encuentran en PR abiertos. Su estado actual se puede consultar en los enlaces:
+
+| PR | Alcance |
+| --- | --- |
+| [#85](https://github.com/SoulMotors/Soul-Motors/pull/85) | Actualización de detalles y estado de órdenes en liquidación. |
+| [#87](https://github.com/SoulMotors/Soul-Motors/pull/87) | Indicadores reales de Finanzas y resumen de turno. |
+| [#88](https://github.com/SoulMotors/Soul-Motors/pull/88) | Escritura de inventario desde la interfaz y carga de imágenes. |
+
+No se presentan como funcionalidades completamente integradas hasta su fusión y verificación funcional. Consultar [PR abiertos](https://github.com/SoulMotors/Soul-Motors/pulls) para el estado vivo.
+
+### Checklist UAT de entrega
+
+- Autenticación, redirección y restricciones de los cuatro roles; comprobar tema claro y oscuro.
+- Alta de clientes y vehículos, búsqueda por placa y creación de citas con y sin vehículo registrado.
+- Crear una orden desde Administrador y Vendedor; verificar asignación, cronómetro, solicitud de piezas, garantía, cobro y entrega.
+- Revisar persistencia de stock, movimientos, ventas de mostrador, caja y auditoría; contrastar indicadores con la API.
+- Recargar la aplicación después de cambios y confirmar persistencia real. Probar respuestas de error, permisos denegados y operaciones duplicadas.
+- Verificar los despliegues de Vercel y Render y registrar el resultado de las pruebas contra el commit final.
+
+## 11. Flujo de trabajo y equipo
+
+- `main`: rama estable de referencia.
+- `develop`: rama de integración del proyecto.
+- Ramas de trabajo: `feat/<alcance>-<descripcion>`, `fix/<alcance>-<descripcion>` y `docs/<descripcion>`.
+- Integrar cambios funcionales mediante PR revisados, comprobar conflictos y respetar la secuencia de base de datos, backend y frontend.
+- No añadir funcionalidades durante el cierre de QA sin aprobación del Product Owner.
+
+| Integrante | Rol | Responsabilidades |
+| --- | --- | --- |
+| **Josué** | Product Owner | Alcance, priorización, revisión de PR y aceptación funcional. |
+| **Yohely** | Scrum Master / Project Manager | Seguimiento del sprint, coordinación y gestión de impedimentos. |
+| **Luisa** | Backend 1 | Autenticación, usuarios, clientes, vehículos, órdenes, garantías, tareas, citas y despliegue de API. |
+| **Neyer** | Backend 2 | Inventario, proveedores, pedidos, ventas, pagos, caja y BI. |
+| **Leider** | Base de datos | Modelo relacional, integridad, funciones, triggers, vistas analíticas y Neon. |
+| **Jhon** | Frontend | Interfaz de escritorio, temas, vistas por rol, integración REST y correcciones de QA. |
+
+La documentación académica de referencia se conserva en el directorio `Docs/`. Ante divergencias entre la especificación inicial y la implementación, consultar los contratos y el código de la rama correspondiente.
