@@ -119,7 +119,6 @@
             <button :class="['toggle-btn', { active: views[activeTab] === 'list' }]" @click="views[activeTab] = 'list'"><List :size="15" /><span>Lista</span></button>
             <button :class="['toggle-btn', { active: views[activeTab] === 'cards' }]" @click="views[activeTab] = 'cards'"><LayoutGrid :size="15" /><span>Tarjetas</span></button>
           </div>
-          <button v-if="activeTab === 'ordenes'" class="btn-primary" @click="openRepairModal"><PlusCircle :size="16" /><span>Añadir reparación</span></button>
         </div>
       </div>
 
@@ -1214,35 +1213,11 @@ const saveRepair = async () => {
     return
   }
 
-  // --- Modo demo (sin sesión API): orden local, como antes ---
-  // Id y código claramente locales, nunca numéricos, para no confundirse con una orden real
-  // ni chocar con su id; no se marca fromBackend, así nunca se trata como orden del backend.
-  const nuevoId = `local-${Date.now()}`
-  const order = {
-    id: nuevoId,
-    code: '#OT (local)',
-    fromBackend: false,
-    mechanicId: currentMechanic.value.id,
-    moto: f.moto.trim(),
-    placa: f.placa.trim().toUpperCase(),
-    cliente: f.cliente.trim(),
-    servicio: f.servicio.trim(),
-    prioridad: f.prioridad,
-    km: Number(f.km),
-    estado: 'DIAGNOSTICO',
-    realSec: 0,
-    startedAt: null,
-    checklist: emptyChecklist(),
-    notas: '',
-    fecha: 'Hoy',
-    piezas: []
-  }
-  orders.value.push(order)
-  if (f.startTimer) toggleTimer(orders.value.find(o => o.id === order.id))
-  showRepairModal.value = false
-  repairError.value = ''
-  activeTab.value = 'ordenes'
-  showToast('Reparación registrada a tu nombre.')
+  // BUG-03: la creación de órdenes es exclusiva de ADMINISTRADOR y VENDEDOR. El
+  // mecánico ya no crea órdenes (se retiró el botón «Añadir reparación»), por lo que
+  // se elimina el fallback local que generaba tarjetas fantasma '#OT (local)'. Sin
+  // sesión API ya no se registra ninguna orden en memoria.
+  repairError.value = 'La creación de órdenes es exclusiva de Administrador y Vendedor.'
 }
 
 const requestableOrders = computed(() => myOrders.value.filter(o => !isClosed(o)))
