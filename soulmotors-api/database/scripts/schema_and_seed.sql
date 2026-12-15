@@ -2744,4 +2744,68 @@ BEGIN
     RAISE NOTICE 'Seed operativo consolidado S4-T01 cargado exitosamente.';
 END $$;
 
+
+-- ============================================================================
+-- INTEGRACIÓN DE IMÁGENES DE INVENTARIO (CLOUDINARY)
+-- Garantiza columna nullable, restricción HTTPS de Cloudinary y URLs semilla
+-- ============================================================================
+
+ALTER TABLE pieza
+    ADD COLUMN IF NOT EXISTS imagen_url TEXT;
+
+UPDATE pieza
+SET imagen_url = NULL
+WHERE imagen_url IS NOT NULL AND BTRIM(imagen_url) = '';
+
+ALTER TABLE pieza DROP CONSTRAINT IF EXISTS chk_pieza_imagen_url;
+ALTER TABLE pieza
+    ADD CONSTRAINT chk_pieza_imagen_url
+    CHECK (
+        imagen_url IS NULL
+        OR imagen_url ~ '^https://res\.cloudinary\.com/[A-Za-z0-9_-]+/image/upload/[^\s]+$'
+    );
+
+WITH imagenes_catalogo (sku, imagen_url) AS (
+    VALUES
+        ('ACC-001', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308045/wuwmdjwo4bhyebzmgqxi.webp'),
+        ('ACC-002', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308048/tu8gklpxur1zfvkw4jx5.webp'),
+        ('ACC-003', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308049/umg5ontg2j3ehnylhkzt.webp'),
+        ('ACC-004', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308051/axfck3eldycbj4uwejgg.webp'),
+        ('ACC-005', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308043/dovix0up6lgjytacy8xq.png'),
+        ('ACC-006', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308053/dl8d8ecdkxeuqjmelakp.webp'),
+        ('ACC-007', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308055/xr7j17chn0yta8wziqcj.webp'),
+        ('ACC-008', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308038/y3j9kyiu3fscq2df36ft.jpg'),
+        ('ACC-009', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308057/oy4uhrrnjsmcdl2i8prc.webp'),
+        ('REP-001', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308085/ykpeknjymoycovrfl6yx.webp'),
+        ('REP-002', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308059/uk1igrc3hsa09jdcmh4v.jpg'),
+        ('REP-003', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308063/gxom5pikwtorkhuvmci2.jpg'),
+        ('REP-004', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308083/xzcyet0gxi6e5urg8cq5.png'),
+        ('REP-005', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308087/sv69szi9hpk9jafl8wmc.webp'),
+        ('REP-006', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308064/z3ykkxmrbxfsyae3obqw.jpg'),
+        ('REP-007', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308090/m11smlpnlrngnwajojsi.webp'),
+        ('REP-008', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308091/s699vhtrl491flozy7kf.webp'),
+        ('REP-009', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308093/pcxohamkxfybg5yj771g.webp'),
+        ('REP-010', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308066/zkmvjwqp80xhobknjszl.jpg'),
+        ('REP-011', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308067/d3myvvjw18ktha7tfira.jpg'),
+        ('REP-012', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308069/mang0qxbvd3xdlopbfex.jpg'),
+        ('REP-013', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308070/rlixhhbrgpuvf1pp5cle.jpg'),
+        ('REP-014', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308072/kbecsnaa5uggm2nufhav.jpg'),
+        ('REP-015', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308074/fxqvzwei3tssjdx5lzer.jpg'),
+        ('REP-016', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308095/rja8f18yxosk96nvfia4.webp'),
+        ('REP-017', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308076/qivgl5hzmimrls8w7zgm.jpg'),
+        ('REP-018', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308097/d8v5zxe4orsqguvk42na.webp'),
+        ('REP-019', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308099/ibbymcvjviwta8jcr1ok.webp'),
+        ('REP-020', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308078/y6oqldiv7xskzdrxtz0o.jpg'),
+        ('REP-021', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308079/ph0cojavz9bklogs7bhf.jpg'),
+        ('REP-022', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308100/qtbm7nahxsnask5zq2fo.webp'),
+        ('REP-023', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308102/fi0zpp6lkmp4yb4ghs7s.webp'),
+        ('REP-024', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308103/cixwtnrk0ovsp3dbrdaw.webp'),
+        ('REP-025', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308104/zidevgg01j2xamsnsedz.webp'),
+        ('REP-026', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308106/jw7xt1dtiwrpqhgp6vdr.webp'),
+        ('REP-027', 'https://res.cloudinary.com/ss5hg3g2/image/upload/v1797308107/gdtt8qln91wwn3vzjpdh.webp')
+)
+UPDATE pieza p
+SET imagen_url = ic.imagen_url
+FROM imagenes_catalogo ic
+WHERE p.sku = ic.sku;
 COMMIT;

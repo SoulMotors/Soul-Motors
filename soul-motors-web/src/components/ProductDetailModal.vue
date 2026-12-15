@@ -4,7 +4,7 @@
       <button class="pd-close" aria-label="Cerrar" @click="$emit('close')"><X :size="20" /></button>
 
       <div class="pd-media">
-        <img :src="product.image" :alt="product.name" @error="onErr" />
+        <img :src="product.imagen || product.image || PLACEHOLDER" :alt="product.name" loading="lazy" @error="onErr" />
       </div>
 
       <div class="pd-info">

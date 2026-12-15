@@ -92,12 +92,14 @@ export function normalizarProductoInventario(raw, index = 0) {
       ? stockMaxBruto
       : Math.max(stock, stockMinimo * 3, 10)
   const price = Math.max(0, precioBruto)
+  const sistema = String(fuente?.sistema || fuente?.system || '').trim()
 
   return {
     id,
     code,
     name,
     category,
+    sistema,
     stock,
     stockMinimo,
     maxStock,
@@ -107,7 +109,8 @@ export function normalizarProductoInventario(raw, index = 0) {
     nombre: name,
     categoria: category,
     precio: price,
-    imagen: fuente?.imagen || fuente?.image || fuente?.foto || fuente?.urlImagen || '',
+    imagen: fuente?.imagenUrl || fuente?.imagen || fuente?.image || fuente?.foto || fuente?.urlImagen || '',
+    imagenUrl: fuente?.imagenUrl || fuente?.imagen || fuente?.image || fuente?.foto || fuente?.urlImagen || '',
     raw: fuente
   }
 }
@@ -147,32 +150,63 @@ export async function listarPiezasTaller() {
   }
 }
 
+// TipoPieza del contrato admite exclusivamente 'Repuesto' y 'Accesorio'. No se fuerza a
+// mayúsculas ni se usa un valor por defecto: la categoría la elige el selector del formulario.
+const CATEGORIAS_PIEZA = ['Repuesto', 'Accesorio']
+function categoriaValida(valor) {
+  return CATEGORIAS_PIEZA.includes(String(valor || '').trim())
+}
+// stockMaximo: entero positivo o null.
+function enteroPositivoONull(valor) {
+  const n = Number(valor)
+  return Number.isInteger(n) && n > 0 ? n : null
+}
+// cantidad de movimientos: entero > 0; se rechazan decimales (no se truncan).
+function cantidadEntera(valor) {
+  const n = Number(valor)
+  if (!Number.isInteger(n) || n <= 0) {
+    throw new Error('La cantidad debe ser un número entero mayor a cero.')
+  }
+  return n
+}
+
 export async function crearPiezaInventario(payload) {
-  const codigo = String(payload?.codigo || payload?.code || payload?.sku || '').trim()
+  const codigo = String(payload?.codigo || payload?.code || '').trim()
   const nombre = String(payload?.nombre || payload?.name || '').trim()
-  const categoria = String(payload?.categoria || payload?.category || 'GENERAL').trim().toUpperCase()
-  const stock = Math.max(0, Number(payload?.stock ?? payload?.stockActual ?? 0) || 0)
-  const stockMinimo = Math.max(0, Number(payload?.stockMinimo ?? payload?.minStock ?? 3) || 0)
-  const precio = Math.max(0, Number(payload?.precio ?? payload?.price ?? 0) || 0)
+  const categoria = String(payload?.categoria || payload?.category || '').trim()
+  const sistema = String(payload?.sistema || '').trim()
+  const stockInicial = Math.max(0, Number(payload?.stockInicial ?? payload?.stock ?? 0) || 0)
+  const stockMinimo = Math.max(0, Number(payload?.stockMinimo ?? 0) || 0)
+  const stockMaximo = enteroPositivoONull(payload?.stockMaximo)
+  const precio = Math.max(0, Number(payload?.precio ?? 0) || 0)
+  if (!categoriaValida(categoria)) {
+    throw new Error('La categoría debe ser "Repuesto" o "Accesorio".')
+  }
+  // BUG-12 imágenes: se incluye imagenUrl solo si viene en el payload (puede ser null para
+  // crear sin imagen). Si no viene, no se toca el campo.
+  const incluyeImagen = Object.prototype.hasOwnProperty.call(payload || {}, 'imagenUrl')
+  const imagenUrl = incluyeImagen ? (payload.imagenUrl || null) : undefined
 
   try {
+    // Campos exactos de PiezaRequest: sku y precioVenta (no codigo/precio), sin alias.
     const { data } = await api.post('/piezas', {
-      codigo,
       sku: codigo,
       nombre,
       categoria,
-      stock,
-      stockActual: stock,
+      sistema,
+      stockInicial,
       stockMinimo,
-      precio,
-      precioVenta: precio
+      stockMaximo,
+      precioVenta: precio,
+      ...(incluyeImagen ? { imagenUrl } : {})
     })
     const item = data?.data && typeof data.data === 'object' ? data.data : data
     return normalizarProductoInventario(item && typeof item === 'object' ? item : {
       codigo,
       nombre,
       categoria,
-      stock,
+      sistema,
+      stock: stockInicial,
       stockMinimo,
       precio
     })
@@ -182,24 +216,36 @@ export async function crearPiezaInventario(payload) {
 }
 
 export async function actualizarPiezaInventario(id, payload) {
-  const codigo = String(payload?.codigo || payload?.code || payload?.sku || '').trim()
+  const codigo = String(payload?.codigo || payload?.code || '').trim()
   const nombre = String(payload?.nombre || payload?.name || '').trim()
-  const categoria = String(payload?.categoria || payload?.category || 'GENERAL').trim().toUpperCase()
-  const stock = Math.max(0, Number(payload?.stock ?? payload?.stockActual ?? 0) || 0)
-  const stockMinimo = Math.max(0, Number(payload?.stockMinimo ?? payload?.minStock ?? 3) || 0)
-  const precio = Math.max(0, Number(payload?.precio ?? payload?.price ?? 0) || 0)
+  const categoria = String(payload?.categoria || payload?.category || '').trim()
+  // El stock no se edita directamente (se ajusta con entradas/salidas): se conserva el actual.
+  const stockInicial = Math.max(0, Number(payload?.stockInicial ?? payload?.stock ?? 0) || 0)
+  const stockMinimo = Math.max(0, Number(payload?.stockMinimo ?? 0) || 0)
+  const stockMaximo = enteroPositivoONull(payload?.stockMaximo)
+  const precio = Math.max(0, Number(payload?.precio ?? 0) || 0)
+  const sistema = String(payload?.sistema || '').trim()
+  if (!categoriaValida(categoria)) {
+    throw new Error('La categoría debe ser "Repuesto" o "Accesorio".')
+  }
+  // BUG-12 imágenes: en edición se envía imagenUrl solo si viene en el payload. La vista
+  // conserva la URL existente cuando no se cambia la imagen y envía null al retirarla.
+  const incluyeImagen = Object.prototype.hasOwnProperty.call(payload || {}, 'imagenUrl')
+  const imagenUrl = incluyeImagen ? (payload.imagenUrl || null) : undefined
 
   try {
+    // Campos exactos de PiezaRequest: sku y precioVenta (no codigo/precio), sin alias.
+    // Se conservan 'sistema' e 'imagenUrl'.
     const { data } = await api.put(`/piezas/${id}`, {
-      codigo,
       sku: codigo,
       nombre,
       categoria,
-      stock,
-      stockActual: stock,
+      sistema,
+      stockInicial,
       stockMinimo,
-      precio,
-      precioVenta: precio
+      stockMaximo,
+      precioVenta: precio,
+      ...(incluyeImagen ? { imagenUrl } : {})
     })
     const item = data?.data && typeof data.data === 'object' ? data.data : data
     return normalizarProductoInventario(item && typeof item === 'object' ? item : {
@@ -207,12 +253,39 @@ export async function actualizarPiezaInventario(id, payload) {
       codigo,
       nombre,
       categoria,
-      stock,
+      sistema,
+      stock: stockInicial,
       stockMinimo,
       precio
     })
   } catch (err) {
     throw new Error(extraerError(err, 'No se pudo actualizar la pieza en el servidor.'))
+  }
+}
+
+// BUG-12: entrada de stock de una pieza. POST /piezas/{id}/entradas. El contrato recibe
+// únicamente { cantidad } (el motivo aún no se persiste en Backend).
+export async function registrarEntradaStock(id, { cantidad } = {}) {
+  const cant = cantidadEntera(cantidad)
+  try {
+    const { data } = await api.post(`/piezas/${id}/entradas`, { cantidad: cant })
+    const item = data?.data && typeof data.data === 'object' ? data.data : data
+    return item && typeof item === 'object' ? normalizarProductoInventario(item) : null
+  } catch (err) {
+    throw new Error(extraerError(err, 'No se pudo registrar la entrada de stock.'))
+  }
+}
+
+// BUG-12: salida de stock de una pieza. POST /piezas/{id}/salidas (integrado en develop vía #89).
+// El contrato recibe únicamente { cantidad }.
+export async function registrarSalidaStock(id, { cantidad } = {}) {
+  const cant = cantidadEntera(cantidad)
+  try {
+    const { data } = await api.post(`/piezas/${id}/salidas`, { cantidad: cant })
+    const item = data?.data && typeof data.data === 'object' ? data.data : data
+    return item && typeof item === 'object' ? normalizarProductoInventario(item) : null
+  } catch (err) {
+    throw new Error(extraerError(err, 'No se pudo registrar la salida de stock.'))
   }
 }
 

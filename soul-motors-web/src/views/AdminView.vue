@@ -45,6 +45,8 @@
                     :key="t"
                     type="button"
                     :class="['time-tab', { active: activeTimeframe === t && !customMode }]"
+                    :disabled="!periodoBiSoportado(t)"
+                    :title="periodoBiSoportado(t) ? '' : 'Periodo no disponible (pendiente de contrato en Backend)'"
                     @click="selectTimeframe(t)"
                   >
                     {{ t }}
@@ -137,28 +139,41 @@
             </div>
           </div>
 
+          <div v-if="cargandoBi" class="fin-aviso fin-cargando">
+            <span>Cargando indicadores del periodo…</span>
+          </div>
+          <div v-else-if="resumenBiError" class="fin-aviso">
+            <span>No se pudieron obtener los indicadores del periodo desde el servidor.</span>
+            <button type="button" class="fin-retry" @click="cargarResumenBi">Reintentar</button>
+          </div>
+
           <div class="kpi-top-strip">
             <div class="kpi-top-item">
-              <span>EXPERIENCIA GENERAL</span>
-              <div class="kpi-top-val">
-                <strong>94%</strong>
-                <span class="kpi-badge up">↗ +2.4%</span>
-              </div>
+              <span>INGRESOS DEL PERIODO ({{ activeTimeframe.toLowerCase() }})</span>
+              <div class="kpi-top-val"><strong>{{ kpisResumen.ingresos }}</strong></div>
             </div>
             <div class="kpi-top-item">
-              <span>SERVICIOS ATENDIDOS</span>
-              <div class="kpi-top-val">
-                <strong>51,205</strong>
-                <span class="kpi-badge up">↗ +5.1%</span>
-              </div>
+              <span>ÓRDENES ATENDIDAS ({{ activeTimeframe.toLowerCase() }})</span>
+              <div class="kpi-top-val"><strong>{{ kpisResumen.ordenesAtendidas }}</strong></div>
             </div>
             <div class="kpi-top-item">
-              <span>MOTOS EN SEGUIMIENTO</span>
-              <div class="kpi-top-val">
-                <strong>1,056,104</strong>
-                <span class="kpi-badge up">↗ +12%</span>
-              </div>
+              <span>CUMPLIMIENTO DE ENTREGA</span>
+              <div class="kpi-top-val"><strong>{{ kpisResumen.cumplimiento }}</strong></div>
             </div>
+          </div>
+
+          <div v-if="resumenTurno" class="turno-strip">
+            <span class="turno-title">TURNO DE CAJA (arqueo)</span>
+            <span class="turno-metric">Saldo: <strong>{{ fmtDineroTurno(resumenTurno.saldoTurno) }}</strong></span>
+            <span class="turno-metric">Ingresos: <strong class="text-success">{{ fmtDineroTurno(resumenTurno.ingresos) }}</strong></span>
+            <span class="turno-metric">Egresos: <strong class="text-danger">{{ fmtDineroTurno(resumenTurno.egresos) }}</strong></span>
+            <span class="turno-metric">Balance neto: <strong>{{ fmtDineroTurno(resumenTurno.balanceNeto) }}</strong></span>
+            <span class="turno-metric">Movimientos: <strong>{{ fmtNumTurno(resumenTurno.totalMovimientos) }}</strong></span>
+          </div>
+          <div v-else-if="resumenTurnoError" class="turno-strip fin-aviso">
+            <span class="turno-title">TURNO DE CAJA (arqueo)</span>
+            <span>No disponible desde el servidor.</span>
+            <button type="button" class="fin-retry" @click="cargarResumenTurno">Reintentar</button>
           </div>
 
           <div class="mode-stage">
@@ -296,25 +311,10 @@
           </div>
 
           <div class="kpi-bottom-grid">
-            <div class="kpi-bottom-card">
-              <div class="kpi-bottom-head"><span>Efectividad Percibida</span><small class="up">↗ +10%</small></div>
-              <strong>45</strong>
-              <div class="kpi-bar"><i style="width: 45%"></i></div>
-            </div>
-            <div class="kpi-bottom-card">
-              <div class="kpi-bottom-head"><span>Satisfacción del Cliente</span><small class="up">↗ +27%</small></div>
-              <strong>75</strong>
-              <div class="kpi-bar"><i style="width: 75%"></i></div>
-            </div>
-            <div class="kpi-bottom-card">
-              <div class="kpi-bottom-head"><span>Efectividad de Repuestos</span><small class="up">↗ +17%</small></div>
-              <strong>98</strong>
-              <div class="kpi-bar"><i style="width: 98%"></i></div>
-            </div>
-            <div class="kpi-bottom-card">
-              <div class="kpi-bottom-head"><span>Rentabilidad Taller</span><small class="up">↗ +2.4%</small></div>
-              <strong>34</strong>
-              <div class="kpi-bar"><i style="width: 34%"></i></div>
+            <div v-for="ind in indicadoresFinanzas" :key="ind.label" class="kpi-bottom-card">
+              <div class="kpi-bottom-head"><span>{{ ind.label }}</span></div>
+              <strong>{{ ind.valor }}</strong>
+              <div v-if="ind.pct != null" class="kpi-bar"><i :style="{ width: ind.pct + '%' }"></i></div>
             </div>
           </div>
 
@@ -405,7 +405,7 @@
                     <div class="mm-stat"><span>Neto ({{ activeTimeframe.toLowerCase() }})</span><strong class="mm-green">$ {{ formatCOP(chartTotals.income - chartTotals.expense) }}</strong></div>
                   </div>
                   <div class="mm-seg">
-                    <button v-for="t in timeframes" :key="t" type="button" :class="{ active: activeTimeframe === t }" @click="activeTimeframe = t">{{ t }}</button>
+                    <button v-for="t in timeframes" :key="t" type="button" :class="{ active: activeTimeframe === t }" :disabled="!periodoBiSoportado(t)" :title="periodoBiSoportado(t) ? '' : 'Periodo no disponible (pendiente de contrato en Backend)'" @click="activeTimeframe = t">{{ t }}</button>
                   </div>
                   <h4 class="mm-section-title">Últimos movimientos</h4>
                   <div class="mm-list">
@@ -474,7 +474,7 @@
 
             <div class="header-right">
               <div class="timeframe">
-                <button v-for="t in timeframes" :key="t" type="button" :class="['time-tab', { active: activeTimeframe === t && !customMode }]" @click="selectTimeframe(t)">{{ t }}</button>
+                <button v-for="t in timeframes" :key="t" type="button" :class="['time-tab', { active: activeTimeframe === t && !customMode }]" :disabled="!periodoBiSoportado(t)" :title="periodoBiSoportado(t) ? '' : 'Periodo no disponible (pendiente de contrato en Backend)'" @click="selectTimeframe(t)">{{ t }}</button>
               </div>
               <div class="date-filter-wrap" @click.stop>
                 <button type="button" :class="['btn-filter', { active: customMode || filterOpen }]" @click="toggleFilter">
@@ -596,7 +596,7 @@
               <h3>Registro de Movimientos Financieros</h3>
               <p>Historial detallado de entradas y salidas de caja</p>
             </div>
-            <button type="button" class="btn-hire-direct" @click="openMovementModal"><PlusCircle :size="16" /><span>Nuevo Movimiento</span></button>
+            <button v-if="esAdministrador" type="button" class="btn-hire-direct" @click="openMovementModal"><PlusCircle :size="16" /><span>Nuevo Movimiento</span></button>
           </div>
           <p v-if="cargandoFinanzas" class="empty-state">Cargando movimientos financieros...</p>
           <p v-else-if="errorFinanzas" class="empty-state text-danger">{{ errorFinanzas }}</p>
@@ -616,7 +616,7 @@
       </template>
     </template>
 
-    <InventoryPanel v-else-if="activeSection === 'inventario'" :products="inventoryData" />
+    <InventoryPanel v-else-if="activeSection === 'inventario'" :products="inventoryData" :puede-editar="puedeEditarInventario" @changed="cargarInventarioAdmin" />
 
     <ClientesPanel v-else-if="activeSection === 'clientes'" />
 
@@ -773,7 +773,8 @@
 
 <script setup>
 import { listarInventario } from '../services/inventarioService'
-import { obtenerEstadoCaja, registrarMovimientoCaja } from '../services/finanzasService'
+import { obtenerEstadoCaja, registrarMovimientoCaja, obtenerResumenTurno } from '../services/finanzasService'
+import { obtenerResumenDashboardBi } from '../services/dashboardBiService'
 import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { navItemsPorRol } from '../config/navItems'
@@ -800,6 +801,93 @@ const router = useRouter()
 // Menú por rol (centralizado). Si un gerente llega a /admin, no verá los
 // accesos exclusivos de administrador (Clientes/Credenciales).
 const navItems = computed(() => navItemsPorRol(normalizarRol(obtenerRolActual())))
+
+// BUG-12: la escritura de inventario (crear/editar piezas y entradas de stock) es de ADMIN.
+const puedeEditarInventario = computed(() => normalizarRol(obtenerRolActual()) === 'ADMINISTRADOR')
+
+// BUG-11: indicadores reales de Finanzas desde GET /bi/resumen y GET /caja/resumen-turno.
+const esAdministrador = computed(() => normalizarRol(obtenerRolActual()) === 'ADMINISTRADOR')
+const resumenBi = ref(null)
+const resumenBiError = ref(false)   // true = no se pudo obtener del servidor (no es un 0 real)
+const cargandoBi = ref(false)       // true mientras se consulta el periodo (evita ver datos previos)
+const resumenTurno = ref(null)
+const resumenTurnoError = ref(false)
+const kpiFin = computed(() => resumenBi.value?.kpis || {})
+
+// Periodos realmente soportados por /bi/resumen (7d, 30d, mes). Trimestre y Año no tienen
+// contrato propio: se deshabilitan temporalmente para no mostrar datos mensuales como si
+// fueran trimestrales/anuales (coordinar el contrato con Backend para habilitarlos).
+const PERIODOS_BI = { Semana: '7d', Mes: '30d' }
+const periodoBiSoportado = (t) => Object.prototype.hasOwnProperty.call(PERIODOS_BI, t)
+const periodoBi = computed(() => PERIODOS_BI[activeTimeframe.value] || '30d')
+
+// Arqueo del turno: un campo ausente (null) se muestra como "—", distinto de un 0 real.
+const fmtDineroTurno = (v) => (v === null || v === undefined ? '—' : '$ ' + formatCOP(v))
+const fmtNumTurno = (v) => (v === null || v === undefined ? '—' : String(v))
+
+// Indicadores del periodo seleccionado. Solo se consideran válidos si vienen del backend
+// (desdeApi); el respaldo local se trata como "no disponible" para no confundir un 0 real.
+const biDisponible = computed(() => !resumenBiError.value && !!resumenBi.value)
+const ETIQUETAS_INDICADORES = ['Cumplimiento de entrega', 'Margen del periodo', 'Órdenes en proceso', 'Piezas en alerta de stock']
+// Formatea cumplimientoEntrega: null/sin dato → «—» (sin fallback simulado).
+const fmtCumplimiento = (v) => (v == null || !Number.isFinite(Number(v))) ? '—' : `${Math.round(Number(v))}%`
+const kpisResumen = computed(() => {
+  // Al cambiar de periodo se muestra estado de carga, no los indicadores del periodo anterior.
+  if (cargandoBi.value) return { ingresos: '…', ordenesAtendidas: '…', cumplimiento: '…' }
+  if (!biDisponible.value) return { ingresos: '—', ordenesAtendidas: '—', cumplimiento: '—' }
+  const k = kpiFin.value
+  return {
+    ingresos: '$ ' + formatCOP(Number(k.ingresos || 0)),
+    ordenesAtendidas: String(Number(k.ordenesAtendidas || 0)),
+    cumplimiento: fmtCumplimiento(k.cumplimientoEntrega)
+  }
+})
+const indicadoresFinanzas = computed(() => {
+  if (cargandoBi.value) return ETIQUETAS_INDICADORES.map((label) => ({ label, valor: '…', pct: 0 }))
+  if (!biDisponible.value) return ETIQUETAS_INDICADORES.map((label) => ({ label, valor: '—', pct: 0 }))
+  const k = kpiFin.value
+  const ingresos = Number(k.ingresos || 0)
+  const egresos = Number(k.egresos || 0)
+  const balance = Number.isFinite(Number(k.balanceNeto)) ? Number(k.balanceNeto) : ingresos - egresos
+  const margen = ingresos > 0 ? Math.round((balance / ingresos) * 100) : 0
+  const atendidas = Number(k.ordenesAtendidas || 0)
+  const enProceso = Number(k.ordenesEnProceso || 0)
+  const totalOrd = atendidas + enProceso
+  const clamp = (n) => Math.max(0, Math.min(100, Math.round(Number(n) || 0)))
+  const cumple = k.cumplimientoEntrega
+  return [
+    // Cumplimiento: «—» sin dato real; la barra solo si hay porcentaje real.
+    { label: ETIQUETAS_INDICADORES[0], valor: fmtCumplimiento(cumple), pct: (cumple == null || !Number.isFinite(Number(cumple))) ? null : clamp(cumple) },
+    { label: ETIQUETAS_INDICADORES[1], valor: `${margen}%`, pct: clamp(margen) },
+    { label: ETIQUETAS_INDICADORES[2], valor: String(enProceso), pct: totalOrd > 0 ? clamp((enProceso / totalOrd) * 100) : 0 },
+    // Piezas en alerta de stock es un conteo, no un porcentaje: sin barra (pct null) para no
+    // inventar una referencia (antes se multiplicaba el número de alertas por 20).
+    { label: ETIQUETAS_INDICADORES[3], valor: String(Number(k.stockCritico || 0)), pct: null }
+  ]
+})
+
+// Indicadores del periodo (BI) y arqueo del turno se cargan por separado.
+// biSeq descarta respuestas tardías al cambiar de periodo rápidamente.
+let biSeq = 0
+const cargarResumenBi = async () => {
+  const seq = ++biSeq
+  cargandoBi.value = true
+  try {
+    const r = await obtenerResumenDashboardBi(periodoBi.value)
+    if (seq !== biSeq) return
+    if (r?.desdeApi) { resumenBi.value = r.datos; resumenBiError.value = false }
+    else { resumenBi.value = null; resumenBiError.value = true }
+  } catch {
+    if (seq !== biSeq) return
+    resumenBi.value = null; resumenBiError.value = true
+  } finally {
+    if (seq === biSeq) cargandoBi.value = false
+  }
+}
+const cargarResumenTurno = async () => {
+  try { resumenTurno.value = await obtenerResumenTurno(); resumenTurnoError.value = false }
+  catch { resumenTurno.value = null; resumenTurnoError.value = true }
+}
 
 const activeSection = ref('finanzas')
 const apartadoFinanzas = ref('gerencial')
@@ -947,6 +1035,10 @@ const cargarDatosFinanzas = async () => {
       }, {})
 
     gastosBase.value = Object.entries(gastosDesdeApi).map(([cat, amount]) => ({ cat, amount }))
+
+    // BUG-11: indicadores del periodo (bi/resumen) y arqueo del turno, por separado.
+    // No bloquean la caja: si alguno falla, el panel muestra "—" con opción de reintentar.
+    await Promise.all([cargarResumenBi(), cargarResumenTurno()])
     return true
   } catch (err) {
     saldoCajaApi.value = null
@@ -1025,6 +1117,11 @@ const openMovementModal = () => {
 
 const addMovement = async () => {
   if (guardandoMovimiento.value) return
+  // BUG-11: el registro de movimientos de caja es exclusivo del ADMINISTRADOR.
+  if (!esAdministrador.value) {
+    movementError.value = 'Solo el administrador puede registrar movimientos de caja.'
+    return
+  }
   const m = newMovement.value
   const monto = Number(m.amount)
 
@@ -1210,6 +1307,12 @@ const applyFilter = () => {
 }
 const clearCustom = () => { customMode.value = null }
 const selectTimeframe = (t) => { activeTimeframe.value = t }
+
+// BUG-11: al cambiar el periodo se recargan solo los indicadores del periodo (BI),
+// no el arqueo del turno, que es independiente del selector.
+watch(activeTimeframe, () => {
+  if (activeSection.value === 'finanzas') cargarResumenBi()
+})
 watch(activeTimeframe, () => { customMode.value = null })
 
 const hash01 = (str) => {
@@ -1635,6 +1738,46 @@ onUnmounted(() => {
   padding: 16px 20px;
 }
 
+.turno-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  margin-top: 10px;
+  padding: 10px 16px;
+  background: var(--input-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  font-size: 13px;
+}
+.fin-aviso {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 10px;
+  padding: 10px 16px;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: rgba(231, 76, 60, 0.08);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.fin-retry {
+  background: transparent;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 4px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--text-primary);
+}
+.fin-retry:hover { border-color: #E67E22; color: #E67E22; }
+.turno-strip .turno-title { font-weight: 700; letter-spacing: 0.04em; color: var(--text-secondary); font-size: 11px; }
+.turno-strip .turno-metric { color: var(--text-secondary); }
+.turno-strip .turno-metric strong { color: var(--text-primary); }
+
 .kpi-top-item {
   display: flex;
   flex-direction: column;
@@ -1812,6 +1955,9 @@ onUnmounted(() => {
 .time-tab { background: transparent; border: none; color: var(--text-secondary); padding: 6px 12px; border-radius: 6px; font-size: 12px; cursor: pointer; transition: all 0.2s; }
 .time-tab:hover { color: #E67E22; }
 .time-tab.active { background-color: #E67E22; color: #FFFFFF; font-weight: 600; }
+.time-tab:disabled { opacity: 0.4; cursor: not-allowed; }
+.time-tab:disabled:hover { color: var(--text-secondary); }
+.mm-seg button:disabled { opacity: 0.4; cursor: not-allowed; }
 .chart-legend { display: flex; flex-wrap: wrap; gap: 20px; font-size: 12px; color: var(--text-secondary); }
 .legend-item { display: flex; align-items: center; gap: 6px; }
 .legend-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
