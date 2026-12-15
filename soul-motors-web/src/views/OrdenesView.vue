@@ -75,7 +75,10 @@
                     {{ etiquetaGarantia(orden) }}
                   </span>
                   <span class="mini-tag">
-                    <Wrench :size="12" /> {{ (orden.solicitudesPiezas || []).length }} pieza(s)
+                    <Wrench :size="12" /> {{ orden.cantidadPiezas ?? (orden.solicitudesPiezas || []).length }} pieza(s)
+                  </span>
+                  <span v-if="orden.checklistCompletados" class="mini-tag">
+                    <ClipboardCheck :size="12" /> {{ orden.checklistCompletados }} de checklist
                   </span>
                   <span class="mini-tag total-pill">
                     Total: {{ formatCOP(calcularTotalOrden(orden)) }}
@@ -92,7 +95,7 @@
                     @click="toggleDropdown(orden.id)"
                   >
                     <div class="mech-info">
-                      <strong>{{ getMecanico(orden.mecanicoId)?.nombre || 'Sin asignar' }}</strong>
+                      <strong>{{ getMecanico(orden.mecanicoId)?.nombre || orden.mecanicoNombre || 'Sin asignar' }}</strong>
                       <div class="load-bar">
                         <div
                           class="load-fill"
