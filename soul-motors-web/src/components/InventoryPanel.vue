@@ -143,8 +143,11 @@
           <input v-model="piezaForm.codigo" class="inv-input" :disabled="!!piezaEditando" />
           <label>Nombre *</label>
           <input v-model="piezaForm.nombre" class="inv-input" maxlength="80" />
-          <label>Categoría</label>
-          <input v-model="piezaForm.categoria" class="inv-input" maxlength="40" />
+          <label>Categoría *</label>
+          <select v-model="piezaForm.categoria" class="inv-input">
+            <option value="Repuesto">Repuesto</option>
+            <option value="Accesorio">Accesorio</option>
+          </select>
           <label>Sistema</label>
           <input v-model="piezaForm.sistema" class="inv-input" maxlength="40" placeholder="Ej: MOTOR, FRENOS…" />
           <template v-if="!piezaEditando">
@@ -210,9 +213,7 @@
     >
       <div class="inv-form">
         <label>Cantidad a ingresar *</label>
-        <input v-model.number="entradaForm.cantidad" type="number" min="1" class="inv-input" />
-        <label>Motivo (opcional)</label>
-        <input v-model="entradaForm.motivo" class="inv-input" maxlength="120" />
+        <input v-model.number="entradaForm.cantidad" type="number" min="1" step="1" class="inv-input" />
         <p v-if="errorInv" class="inv-error" role="alert">{{ errorInv }}</p>
       </div>
       <template #footer>
@@ -229,9 +230,7 @@
     >
       <div class="inv-form">
         <label>Cantidad a retirar *</label>
-        <input v-model.number="salidaForm.cantidad" type="number" min="1" class="inv-input" />
-        <label>Motivo (opcional)</label>
-        <input v-model="salidaForm.motivo" class="inv-input" maxlength="120" />
+        <input v-model.number="salidaForm.cantidad" type="number" min="1" step="1" class="inv-input" />
         <p v-if="errorInv" class="inv-error" role="alert">{{ errorInv }}</p>
       </div>
       <template #footer>
@@ -267,7 +266,12 @@ const selected = ref(null)
 
 // BUG-12: gestión de inventario (solo Administrador). El stock actual NO se edita de forma
 // directa: se incrementa mediante entradas (POST /piezas/{id}/entradas).
-const defaultPiezaForm = () => ({ codigo: '', nombre: '', categoria: 'GENERAL', sistema: '', stock: 0, stockMinimo: 3, stockMaximo: 0, precio: 0 })
+// TipoPieza admite solo 'Repuesto' y 'Accesorio'.
+const categoriaOpcion = (c) => {
+  const u = String(c || '').trim().toUpperCase()
+  return u === 'ACCESORIO' ? 'Accesorio' : 'Repuesto'
+}
+const defaultPiezaForm = () => ({ codigo: '', nombre: '', categoria: 'Repuesto', sistema: '', stock: 0, stockMinimo: 3, stockMaximo: null, precio: 0 })
 // Editar/Entrada necesitan el id real del backend. normalizarProductoInventario cae a un id
 // sintetico ('pieza-N') cuando la respuesta no trae id; en ese caso no hay ruta valida.
 // Las rutas de escritura (PUT /piezas/{id}, POST /piezas/{id}/entradas) requieren un id
@@ -346,11 +350,13 @@ const abrirEditarPieza = (p) => {
   Object.assign(piezaForm, {
     codigo: p.code || p.codigo || '',
     nombre: p.name || p.nombre || '',
-    categoria: p.category || p.categoria || 'GENERAL',
+    categoria: categoriaOpcion(p.category || p.categoria),
     sistema: p.sistema || '',
     stock: Number(p.stock) || 0,
     stockMinimo: Number(p.stockMinimo ?? 3) || 0,
-    stockMaximo: Number(p.stockMaximo ?? p.maxStock ?? 0) || 0,
+    // Se toma el stockMaximo real del backend (p.raw), no el derivado del normalizador, para
+    // conservar null cuando no está definido.
+    stockMaximo: (Number.isInteger(Number(p.raw?.stockMaximo)) && Number(p.raw.stockMaximo) > 0) ? Number(p.raw.stockMaximo) : null,
     precio: Number(p.price ?? p.precio ?? 0) || 0
   })
   resetImagen(p.imagenUrl || p.imagen || '')
@@ -449,15 +455,14 @@ const abrirEntrada = (p) => {
   if (!idRealPieza(p)) return
   entradaPieza.value = p
   entradaForm.cantidad = null
-  entradaForm.motivo = ''
   errorInv.value = ''
   showEntradaModal.value = true
 }
 const guardarEntrada = async () => {
   if (guardandoInv.value) return
-  const cant = Math.trunc(Number(entradaForm.cantidad))
-  if (!Number.isFinite(cant) || cant <= 0) {
-    errorInv.value = 'La cantidad debe ser un entero mayor a cero.'
+  const cant = Number(entradaForm.cantidad)
+  if (!Number.isInteger(cant) || cant <= 0) {
+    errorInv.value = 'La cantidad debe ser un número entero mayor a cero.'
     return
   }
   // Validación de id también aquí, independiente de las restricciones visuales.
@@ -468,7 +473,7 @@ const guardarEntrada = async () => {
   guardandoInv.value = true
   errorInv.value = ''
   try {
-    await registrarEntradaStock(entradaPieza.value.id, { cantidad: cant, motivo: entradaForm.motivo })
+    await registrarEntradaStock(entradaPieza.value.id, { cantidad: cant })
     showEntradaModal.value = false
     emit('changed')
   } catch (err) {
@@ -481,20 +486,19 @@ const guardarEntrada = async () => {
 // Salida de stock (POST /piezas/{id}/salidas, disponible tras el #89).
 const showSalidaModal = ref(false)
 const salidaPieza = ref(null)
-const salidaForm = reactive({ cantidad: null, motivo: '' })
+const salidaForm = reactive({ cantidad: null })
 const abrirSalida = (p) => {
   if (!idRealPieza(p)) return
   salidaPieza.value = p
   salidaForm.cantidad = null
-  salidaForm.motivo = ''
   errorInv.value = ''
   showSalidaModal.value = true
 }
 const guardarSalida = async () => {
   if (guardandoInv.value) return
-  const cant = Math.trunc(Number(salidaForm.cantidad))
-  if (!Number.isFinite(cant) || cant <= 0) {
-    errorInv.value = 'La cantidad debe ser un entero mayor a cero.'
+  const cant = Number(salidaForm.cantidad)
+  if (!Number.isInteger(cant) || cant <= 0) {
+    errorInv.value = 'La cantidad debe ser un número entero mayor a cero.'
     return
   }
   if (!idRealPieza(salidaPieza.value)) {
@@ -509,7 +513,7 @@ const guardarSalida = async () => {
   guardandoInv.value = true
   errorInv.value = ''
   try {
-    await registrarSalidaStock(salidaPieza.value.id, { cantidad: cant, motivo: salidaForm.motivo })
+    await registrarSalidaStock(salidaPieza.value.id, { cantidad: cant })
     showSalidaModal.value = false
     emit('changed')
   } catch (err) {
