@@ -191,6 +191,14 @@
         <button type="button" class="btn-ghost" @click="ordenSeleccionadaId = null">Ocultar detalle</button>
       </div>
 
+      <!-- BUG-09: estado de los datos de liquidación. Mientras cargan o si fallan, se bloquean
+           las operaciones (mano de obra y pago) que dependen de datos actualizados. -->
+      <p v-if="cargandoDetalles" class="liq-banner info">Cargando detalles y costos actualizados…</p>
+      <div v-else-if="errorDetalles" class="liq-banner error" role="alert">
+        <span>{{ errorDetalles }}</span>
+        <button type="button" class="btn-ghost sm" @click="reintentarDetallesLiquidacion">Reintentar</button>
+      </div>
+
       <div class="liq-grid">
         <div class="liq-box">
           <div class="liq-box-head">
@@ -208,13 +216,13 @@
                 min="0"
                 step="1000"
                 v-model.number="borradorManoObra"
-                :disabled="esEstadoTerminal(ordenLiquidacionActiva.estado) || !esAdministrador || guardandoManoObra"
+                :disabled="esEstadoTerminal(ordenLiquidacionActiva.estado) || !esAdministrador || guardandoManoObra || !detallesListos"
                 required
               />
               <button
                 type="submit"
                 class="btn-primary"
-                :disabled="esEstadoTerminal(ordenLiquidacionActiva.estado) || !esAdministrador || guardandoManoObra"
+                :disabled="esEstadoTerminal(ordenLiquidacionActiva.estado) || !esAdministrador || guardandoManoObra || !detallesListos"
               >
                 Guardar
               </button>
@@ -300,7 +308,7 @@
             <button
               type="button"
               class="btn-primary"
-              :disabled="registrandoPago || ordenLiquidacionActiva.estado !== 'FINALIZADA'"
+              :disabled="registrandoPago || ordenLiquidacionActiva.estado !== 'FINALIZADA' || !detallesListos"
               @click="registrarPago"
             >
               {{ registrandoPago ? 'Registrando...' : 'Registrar pago y entregar' }}
@@ -400,6 +408,14 @@ const ordenSeleccionadaId = ref(null)
 const liquidacionRef = ref(null)
 const borradorManoObra = ref(0)
 const guardandoManoObra = ref(false)
+// BUG-09: control de concurrencia y validez de datos de la liquidación.
+// - liquidacionSeq descarta respuestas tardías de una orden que ya no es la seleccionada.
+// - detallesListos indica que los detalles/costos reales se cargaron; mientras sea false
+//   (carga en curso o fallo) se bloquean las operaciones de liquidación.
+let liquidacionSeq = 0
+const detallesListos = ref(false)
+const cargandoDetalles = ref(false)
+const errorDetalles = ref('')
 const mensajeFeedback = ref('')
 const tipoFeedback = ref('ok')
 const metodoPagoOrden = ref('EFECTIVO')
@@ -412,6 +428,11 @@ const pagoError = ref('')
 const registrarPago = async () => {
   const orden = ordenLiquidacionActiva.value
   if (!orden || registrandoPago.value) return
+  // BUG-09: no se cobra sobre datos sin confirmar del backend.
+  if (!detallesListos.value) {
+    pagoError.value = 'Esperando los datos actualizados de la orden. Recárgalos antes de registrar el pago.'
+    return
+  }
   // BUG-09: el cobro solo procede sobre una orden FINALIZADA (evita el 409 silencioso
   // al intentar cobrar en DIAGNOSTICO u otros estados).
   if (orden.estado !== 'FINALIZADA') {
@@ -558,10 +579,15 @@ const asignarMecanico = (orden, nuevoMecanicoId) => {
 }
 
 const seleccionarOrdenLiquidacion = async (orden) => {
+  const seq = ++liquidacionSeq
   ordenSeleccionadaId.value = orden.id
   borradorManoObra.value = Number(orden.costoManoObra) || 0
   mensajeFeedback.value = ''
   pagoExitosoMsg.value = ''
+  // Hasta recibir detalles/costos válidos, la liquidación queda bloqueada.
+  detallesListos.value = false
+  cargandoDetalles.value = true
+  errorDetalles.value = ''
   // Trae el apartado de Liquidación a la vista (deja de quedar "escondido" abajo).
   nextTick(() => {
     liquidacionRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -573,6 +599,9 @@ const seleccionarOrdenLiquidacion = async (orden) => {
       ordenesService.obtenerOrden(orden.id),
       ordenesService.obtenerDetallesOrden(orden.id)
     ])
+    // Respuesta tardía: el usuario ya cambió a otra orden. Se descarta para no sobrescribir
+    // el borrador de la orden ahora seleccionada.
+    if (seq !== liquidacionSeq) return
     const idx = ordenes.value.findIndex((o) => String(o.id) === String(orden.id))
     if (idx !== -1) {
       const base = { ...ordenes.value[idx], ...(fresca || {}) }
@@ -583,10 +612,22 @@ const seleccionarOrdenLiquidacion = async (orden) => {
       ordenes.value[idx] = base
       borradorManoObra.value = Number(base.costoManoObra) || 0
     }
+    detallesListos.value = true
   } catch (err) {
+    if (seq !== liquidacionSeq) return
+    detallesListos.value = false
+    errorDetalles.value = extraerMensajeError(err, 'No se pudieron obtener los datos actualizados de la orden.')
     tipoFeedback.value = 'error'
-    mensajeFeedback.value = err?.message || 'No se pudo actualizar la orden.'
+    mensajeFeedback.value = errorDetalles.value
+  } finally {
+    if (seq === liquidacionSeq) cargandoDetalles.value = false
   }
+}
+
+// Reintenta la carga de detalles/costos de la orden seleccionada (tras un fallo).
+const reintentarDetallesLiquidacion = () => {
+  const orden = ordenLiquidacionActiva.value
+  if (orden) seleccionarOrdenLiquidacion(orden)
 }
 
 const guardarManoObra = async () => {
@@ -594,6 +635,12 @@ const guardarManoObra = async () => {
   if (!esAdministrador.value) {
     tipoFeedback.value = 'error'
     mensajeFeedback.value = 'Solo el rol ADMINISTRADOR puede editar la mano de obra.'
+    return
+  }
+  // BUG-09: no se liquida sobre datos sin confirmar del backend.
+  if (!detallesListos.value) {
+    tipoFeedback.value = 'error'
+    mensajeFeedback.value = 'Esperando los datos actualizados de la orden. Recárgalos antes de editar la mano de obra.'
     return
   }
 
@@ -778,6 +825,10 @@ const formatCOP = (valor) =>
 .btn-ghost { background: transparent; border: 1px solid var(--border-color); color: var(--text-secondary); padding: 7px 12px; border-radius: 8px; font-size: 12px; cursor: pointer; }
 .btn-ghost:hover { color: var(--text-primary); border-color: #E67E22; }
 
+.liq-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; padding: 10px 14px; border-radius: 10px; font-size: 13px; }
+.liq-banner.info { background: rgba(59, 130, 246, 0.12); color: #2563eb; }
+.liq-banner.error { background: rgba(239, 68, 68, 0.12); color: #ef4444; }
+.btn-ghost.sm { padding: 4px 10px; font-size: 12px; }
 .liq-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .liq-box { background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
 .total-box { border-color: rgba(230, 126, 34, 0.45); }
