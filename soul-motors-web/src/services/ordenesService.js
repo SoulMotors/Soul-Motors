@@ -140,6 +140,7 @@ const normalizarOrden = (orden, idx = 0) => {
 
   copia.servicio = String(
     copia.servicio ||
+    copia.descripcionIngreso ||
     copia.descripcion ||
     copia.motivo ||
     copia.motivoIngreso ||
@@ -149,10 +150,12 @@ const normalizarOrden = (orden, idx = 0) => {
   )
 
   copia.estado = normalizarEstadoOrden(copia.estado || copia.estadoOrden)
-  copia.mecanicoId = copia.mecanicoId ?? copia.mecanico?.id ?? copia.empleadoId ?? null
+  // BUG-09: campos confirmados del DTO de /ordenes (mecánico asignado y su nombre).
+  copia.mecanicoId = copia.mecanicoId ?? copia.mecanicoAsignadoId ?? copia.mecanico?.id ?? copia.empleadoId ?? null
+  copia.mecanicoNombre = copia.mecanicoNombre || copia.mecanico?.nombre || copia.mecanico?.name || ''
 
   const fechaCruda = String(
-    copia.fechaIngreso || copia.fechaCreacion || copia.fecha || ''
+    copia.fechaIngreso || copia.fechaCreacion || copia.creadoAt || copia.fecha || ''
   ).trim()
   copia.fechaIngreso = fechaCruda
     ? fechaCruda.slice(0, 10)
@@ -168,6 +171,13 @@ const normalizarOrden = (orden, idx = 0) => {
     : Array.isArray(copia.detalles)
       ? copia.detalles.map(mapearDetalleDto)
       : []
+
+  // BUG-09: contadores que el backend ya entrega en el DTO (útiles para el listado sin
+  // cargar los detalles de cada orden). Si no vienen, se derivan de los datos locales.
+  copia.cantidadPiezas = Number.isFinite(Number(copia.cantidadPiezas))
+    ? Number(copia.cantidadPiezas)
+    : copia.solicitudesPiezas.length
+  copia.checklistCompletados = Number(copia.checklistCompletados) || 0
 
   copia.garantia = copia.garantia || {
     estadoGarantia: 'PENDIENTE',
